@@ -83,12 +83,34 @@ def _active_outer_resources(program: SdfProgram, role: str):
             )
 
 
+def _sdf_names_for_renamed_slots(contract: ShaderContract, program: SdfProgram, role: str) -> ShaderContract:
+    """local-mhws: a texture slot renamed in the SDF only (MMTR Workbench rename of a reused slot) keeps its old name
+    in the shader's reflection. The game binds by slot, so the SDF name wins when the slot matches and the reflected
+    name is not bound elsewhere."""
+    sdf_names: dict[int, str] = {}
+    for kind, metadata, _binding, slot in _active_outer_resources(program, role):
+        if kind == "shader_resource" and metadata.name:
+            sdf_names[slot] = metadata.name
+    if not sdf_names:
+        return contract
+    bound = {name.casefold() for name in sdf_names.values()}
+    resources, changed = [], False
+    for resource in contract.resources:
+        name = sdf_names.get(int(resource.bind_point))
+        if (resource.register_class == "t" and int(resource.register_space) == 0 and name
+                and name.casefold() != resource.name.casefold() and resource.name.casefold() not in bound):
+            resource, changed = replace(resource, name=name), True
+        resources.append(resource)
+    return replace(contract, resources=tuple(resources)) if changed else contract
+
+
 def _reconcile_outer_contract(
     contract: ShaderContract,
     program: SdfProgram,
     role: str,
     profile: SdfGameProfile,
 ) -> ShaderContract:
+    contract = _sdf_names_for_renamed_slots(contract, program, role)
     reflected_by_name: dict[str, list] = {}
     for resource in contract.resources:
         reflected_by_name.setdefault(resource.name.casefold(), []).append(resource)

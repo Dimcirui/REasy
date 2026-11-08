@@ -2266,12 +2266,23 @@ class ReEngineShaderGraphProfile:
             for item in routes
             if isinstance(item, dict)
         } if isinstance(routes, list) else set()
+        # local-mhws: a project re-applied to a master whose shaders changed (e.g. a re-spliced template) must recover
+        # them again; the cached semantics would silently rebuild the old shaders.
+        stored = {
+            (int(item.get("target", -1)), int(item.get("program", -1)), str(item.get("role", "pixel"))):
+                str(item.get("source_sha256", ""))
+            for item in routes if isinstance(item, dict)
+        } if isinstance(routes, list) else {}
+        native_changed = any(
+            stored.get(route) != str(_route_record(document, *route)["source_sha256"]) for route in expected
+        )
         if (
             (
                 int(master.properties.get("semantic_bundle_version", 0)) >= SEMANTIC_BUNDLE_VERSION
                 or project._prepare_semantics is not None
             )
             and expected.issubset(represented)
+            and not native_changed
         ):
             return changed
         if document.material_family is not None:
