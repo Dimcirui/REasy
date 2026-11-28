@@ -1647,6 +1647,11 @@ def _augment_material_textures(
                     f"{definition.name} is {definition.dimension}, but the target slot is {resource.dimension}."
                 )
             continue
+        if same_profile and (target_name in source_names or str(definition.source_name or "") in source_names):
+            # A texture of the master that this pass does not bind: the native code reads it another way (bindless
+            # table) or not at all, so it gets no fixed slot. An unused slot still lands in dx.resources / PSV0 and
+            # in the record's SRV table, and RE9 renders the pass black with it (tested 2026-11-28).
+            continue
 
         bind_point = free_register(document, replace(contract, resources=tuple(resources)), stage, "t")
         if bind_point is None:
@@ -1944,8 +1949,24 @@ def _place_parameters(project, profile, original: ShaderContractBuffer, names: t
         place(definition, target_name, resolved_offset, size)
 
     parameter_names = {name.casefold() for name in names}
+    # Parameters the recovered master material reads but the project deleted (their pins are baked constants): their
+    # words stay a hole, but they leave the buffer's declaration, so the rebuilt reflection matches the new MDF layout.
+    # Native variables that never were parameters (CAPCOM_MATERIAL_RESERVE*, ...) stay.
+    kept = parameter_names | {
+        logical_name(str(value)).casefold()
+        for definition in project.parameters
+        for value in (definition.source_name, definition.name) if value
+    }
+    deleted = {
+        logical_name(str(pin.get("source_name"))).casefold()
+        for node in getattr(getattr(project, "graph", None), "nodes", ())
+        for pin in ((node.properties or {}).get("input_pins") or ())
+        if isinstance(pin, dict) and pin.get("input_kind") == "parameter" and pin.get("source_name")
+    } - kept
     for variable in original.variables:
         if logical_name(variable.name).casefold() in parameter_names:
+            continue
+        if logical_name(variable.name).casefold() in deleted:
             continue
         if any(variable.byte_offset < stop and variable.byte_offset + variable.byte_size > start for start, stop in occupied):
             continue
@@ -1961,6 +1982,10 @@ def _place_parameters(project, profile, original: ShaderContractBuffer, names: t
         place(definition, target_name, cursor, size)
         cursor += size
     byte_size = max(original.byte_size, align(cursor, 16))
+    if not pending and project.parameters and all(d.source_byte_offset is not None for d in project.parameters):
+        # Every parameter placed at an explicit offset (a relayout): the buffer ends after the last variable, so a
+        # repacked interface shrinks instead of keeping the old size as a hole (the tail words follow it).
+        byte_size = align(max(v.byte_offset + v.byte_size for v in variables), 16)
     replacement_buffer = replace(
         original,
         byte_size=byte_size,

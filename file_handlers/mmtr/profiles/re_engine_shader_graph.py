@@ -2561,16 +2561,27 @@ class ReEngineShaderGraphProfile:
                 raise ShaderGraphError("Material parameter allocation needs one exact MDF size.")
             native_buffer = recovered.contract.buffer(self.user_buffer_name)
             bind_point = native_buffer.bind_point if native_buffer else 0
+            # Native variables that are no parameter (CAPCOM_MATERIAL_RESERVE*): kept in the declared buffer so the
+            # rebuilt reflection still lists them as the template's metadata does.
+            pin_names = {self.logical_parameter_name(str(pin["source_name"])).casefold() for pin in original.values()}
+            reserved = tuple(
+                variable for variable in (native_buffer.variables if native_buffer else ())
+                if self.logical_parameter_name(variable.name).casefold() not in pin_names
+                and int(variable.byte_offset) + int(variable.byte_size) <= int(sizes[0])
+            )
 
             def material_buffer():
                 return ShaderContractBuffer(
                     self.user_buffer_name, int(sizes[0]), bind_point, 1,
-                    tuple(ShaderContractVariable(self.shader_parameter_name(pin["source_name"]),
-                                                 int(pin["source_byte_offset"]), value_width(pin["value_type"]) * 4,
-                                                 pin["value_type"], pin["value_type"])
-                          for pin in original.values()),
+                    tuple(sorted((*(ShaderContractVariable(self.shader_parameter_name(pin["source_name"]),
+                                                           int(pin["source_byte_offset"]),
+                                                           value_width(pin["value_type"]) * 4,
+                                                           pin["value_type"], pin["value_type"])
+                                    for pin in original.values()), *reserved),
+                                 key=lambda item: (item.byte_offset, item.name.casefold()))),
                 )
-            semantic_buffer = per_build_of("semantic_material_buffers", (self, master), bind_point, material_buffer)
+            semantic_buffer = per_build_of("semantic_material_buffers", (self, master), (bind_point, reserved),
+                                           material_buffer)
         if bindless or raw_copy:
             adjusted, layout = _augmented_contract(
                 project, recovered.contract, self, document, semantics.shader_role, material_buffer=semantic_buffer,

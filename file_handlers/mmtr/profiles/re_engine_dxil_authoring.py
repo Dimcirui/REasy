@@ -69,6 +69,7 @@ _DXIL_BUILD_CONFIGURATION = ("material-dxil-v1", "REasyShaderGraph.hlsl", "-Ges"
 # Entry shader-flag bits DXC's validator does not compare with the shader's use: skip optimization, no math
 # refactoring, early depth, all resources bound, level-9 comparison filtering, ROVs, native low precision, reserved.
 _UNCOLLECTED_SHADER_FLAGS = sum(1 << bit for bit in (0, 1, 3, 8, 14, 18, 23, 36))
+_CONSTANT_FOLD_PASSES = ("-sccp", "-simplifycfg", "-dce", "-adce", "-globaldce")
 _NATIVE_BUILD_CACHE = NativeBuildCache()
 _NATIVE_ACTIVITY = {"compile": 0, "validate": 0}
 _LAST_NATIVE_BATCH = {}
@@ -972,9 +973,55 @@ def _collected_flags_cleared(assembly: str) -> str:
     return rewritten
 
 
+_TYPE_ANNOTATIONS = re.compile(r"^!dx\.typeAnnotations = !\{(.*)\}$", re.M)
+_METADATA_ROW = re.compile(r"^!(\d+) = (?:distinct )?!\{(.*)\}$", re.M)
+# Templated HLSL object classes (StructuredBuffer<T>, hostlayout.class.StructuredBuffer<T>, ...); user structs are struct.*
+_OBJECT_CLASS = re.compile(r'%"(?:hostlayout\.)?class\.\w+<')
+
+
+def _drop_object_template_arguments(assembly: str) -> str:
+    """Remove the template-argument node from the type annotations of templated object classes.
+
+    The carrier's reflection (STAT, validator 0.0) annotates StructuredBuffer<T> with its template arguments
+    (``!{i32 size, !fields, !{i32 0, !{!{i32 0, %T undef}}}}``). In a DXIL program (validator other than 0.0) DXC
+    1.8.2505 and later assert on that node while assembling or reading the module; DXC's own programs and RE Engine's
+    shaders carry no such annotation. Fields and plain struct annotations stay."""
+    rows = {int(m[1]): (m.start(), m.end(), m[2]) for m in _METADATA_ROW.finditer(assembly)}
+    edits = {}
+    for named in _TYPE_ANNOTATIONS.finditer(assembly):
+        for ref in re.findall(r"!(\d+)", named[1]):
+            row = rows.get(int(ref))
+            if not row or not row[2].startswith("i32 0, "):
+                continue
+            for annotation in re.findall(r'(%"[^"]+"|%[\w.]+) undef, !(\d+)', row[2]):
+                if not _OBJECT_CLASS.match(annotation[0]):
+                    continue
+                number = int(annotation[1])
+                start, end, body = rows[number]
+                operands = [item.strip() for item in body.split(",")]
+                kept = []
+                for item in operands:
+                    child = re.fullmatch(r"!(\d+)", item)
+                    node = child and rows.get(int(child[1]))
+                    if node and re.fullmatch(r"i32 0, !\d+", node[2]):
+                        continue            # the template-argument property: kDxilTemplateArgumentsTag (0) + list
+                    kept.append(item)
+                if len(kept) != len(operands):
+                    edits[number] = (start, end, f"!{number} = !{{{', '.join(kept)}}}")
+    if not edits:
+        return assembly
+    out, last = [], 0
+    for start, end, text in sorted(edits.values()):
+        out.append(assembly[last:start])
+        out.append(text)
+        last = end
+    out.append(assembly[last:])
+    return "".join(out)
+
+
 def _attach_reflection(assembly: str, carrier: bytes, *, prepared: _PreparedCarrier | None = None) -> str:
     prepared = prepared or _prepare_carrier(carrier)
-    return fastdxiltext.attach_reflection(assembly, prepared, DXIL_RESOURCE_CLASSES)
+    return _drop_object_template_arguments(fastdxiltext.attach_reflection(assembly, prepared, DXIL_RESOURCE_CLASSES))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1084,6 +1131,10 @@ def _prepare_dxil_job(
     passes = list(_DXIL_OPTIMIZER_PASSES)
     if surface_plan:
         passes[passes.index("-always-inline") + 1:passes.index("-always-inline") + 1] = optimizer_passes(surface_plan)
+    if material_expressions or expressions:
+        # Material words / cbuffer words overridden (deleted parameters baked to constants): fold them through the native code
+        # so the branches they decide and the reads they make dead are removed, not just left unused.
+        passes[passes.index("-hlsl-dxilfinalize"):passes.index("-hlsl-dxilfinalize")] = _CONSTANT_FOLD_PASSES
     if added_inputs or added_outputs:
         # The native view-ID state describes the native signature; the added rows need it recomputed.
         passes.insert(passes.index("-hlsl-dxilemit"), "-viewid-state")
