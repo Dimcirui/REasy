@@ -1215,6 +1215,8 @@ def _material_buffer_metadata_variables(
         stop = start + int(variable.byte_size)
         if any(start < other_stop and stop > other_start for other_start, other_stop in occupied):
             continue
+        if stop > int(layout.byte_size):
+            continue   # a private word past a repacked (shrunk) buffer, e.g. CAPCOM_MATERIAL_RESERVE*
         rows.append(
             {
                 "name": variable.name,
@@ -1985,7 +1987,12 @@ def _place_parameters(project, profile, original: ShaderContractBuffer, names: t
     if not pending and project.parameters and all(d.source_byte_offset is not None for d in project.parameters):
         # Every parameter placed at an explicit offset (a relayout): the buffer ends after the last variable, so a
         # repacked interface shrinks instead of keeping the old size as a hole (the tail words follow it).
-        byte_size = align(max(v.byte_offset + v.byte_size for v in variables), 16)
+        # The engine's unread reserve words (CAPCOM_MATERIAL_RESERVE*, at the end of the native buffer) do not hold
+        # the old size: past the packed parameters they leave the declaration (MHWilds DetailColLayer, 2026-11-28).
+        reserve = lambda v: str(v.name).upper().startswith("CAPCOM_MATERIAL_RESERVE")
+        end = max(v.byte_offset + v.byte_size for v in variables if not reserve(v))
+        variables = [v for v in variables if not reserve(v) or v.byte_offset + v.byte_size <= end]
+        byte_size = align(end, 16)
     replacement_buffer = replace(
         original,
         byte_size=byte_size,
