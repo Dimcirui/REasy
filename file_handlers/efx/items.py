@@ -120,7 +120,9 @@ def _shaped(kind: str, item, extra) -> None:
         if words is not None:
             first, count = shape.get("floats", (0, elements))
             row[shapes["value"]] = words[first:first + count]
-        if (elements, words) != row_words(shape, row.get(shapes["value"]), len(words or ())) or \
+        # Words outside the value are not read; files made by other tools may leave them set, and they are written back
+        # as the engine's files have them.
+        if elements != row_words(shape, row.get(shapes["value"]), len(words or ()))[0] or \
                 fixed != shape.get("fixed", {}):
             raise EfxFormatError(f"{kind}.{extra['name']}: a row of type {row['type']} holds more than its value: "
                                  f"{elements} elements, {words}, {fixed}")
