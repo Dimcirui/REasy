@@ -540,6 +540,13 @@ def get_path_prefix_for_game(game: str) -> str:
     return "/".join(GAME_NATIVE_PATHS.get(game, ("natives", "stm")))
 
 
+def _game_root(pak_cached_reader) -> str:
+    """The game folder the reader's paks are in: the game loads the loose files of its natives folder over them,
+    as mods installed loose are."""
+    paks = getattr(pak_cached_reader, "pak_file_priority", None) or ()
+    return min((os.path.dirname(os.fspath(pak)) for pak in paks), key=len, default="")
+
+
 def _locations(
     resource_path: str,
     project_dir: str,
@@ -555,10 +562,11 @@ def _locations(
     tails = _localized_tails(resource_path, language)
     resource_path = build_resource_path(resource_path, game)
     candidates = _resource_path_candidates(resource_path)
-    for c in candidates:
-        found = _locate_in_root(c, project_dir, path_prefix, require_unique=require_unique, tails=tails)
-        if found:
-            yield ResourceLocation(found)
+    for root in (project_dir, _game_root(pak_cached_reader)):
+        for c in candidates:
+            found = _locate_in_root(c, root, path_prefix, require_unique=require_unique, tails=tails)
+            if found:
+                yield ResourceLocation(found)
     match = find_matching_pak_path(
         pak_cached_reader,
         candidates,
