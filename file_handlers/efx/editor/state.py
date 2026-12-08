@@ -20,11 +20,13 @@ class EditorState(QObject):
     relaid = Signal()
     refused = Signal(str)
     played = Signal()
+    previewed = Signal()
     staging = Signal()
 
     def __init__(self, document: EfxDocument, library, parent: QObject | None = None):
         super().__init__(parent)
         self.document, self.rules, self.library, self.timeline = document, document.rules, library, None
+        self.preview = None   # the frames drawn so far up to the playhead, while the timeline is made
         self.selection: list = []
         self.staged, self.playback, self.camera, self.owner, self.cast = False, Playback(self), None, {}, None
         self.owner_mesh = None

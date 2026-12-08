@@ -143,6 +143,7 @@ class StagePanel(QWidget):
                            ("F", self.fit)):
             QShortcut(keys, self, slot).setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         state.played.connect(self._played)
+        state.previewed.connect(self._played)
         state.selection_changed.connect(self.draw)
         state.playback.frame_changed.connect(self.draw)
         state.playback.frame_changed.connect(self._pose)
@@ -205,11 +206,15 @@ class StagePanel(QWidget):
             self.state.staging.emit()
         self._played()
 
+    def shown(self):
+        """The timeline drawn: the frames made so far up to the playhead while the rest are made."""
+        return self.state.timeline if self.state.preview is None else self.state.preview
+
     def shots(self) -> list:
-        return [] if self.state.timeline is None else self.state.timeline.shots
+        return [] if (timeline := self.shown()) is None else timeline.shots
 
     def _effects(self) -> tuple:
-        timeline, host = self.state.timeline, self.state.library.host
+        timeline, host = self.shown(), self.state.library.host
         context = resource_context_for_handler(host)
         if timeline is None or timeline.packs is None or context is None or not any(
                 timeline.draws) and not any(timeline.gpu_draws) and not any(timeline.mesh_draws):
@@ -218,11 +223,12 @@ class StagePanel(QWidget):
                                  timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource),
 
     def _played(self) -> None:
-        timeline, shots = self.state.timeline, self.shots()
+        timeline, shots = self.shown(), self.shots()
         owner = None if timeline is None else timeline.owner
         self.trail = None if owner is None or len(self.state.owner) < 2 else np.array(
             [owner(now)[12:15] for now in range(len(shots))], np.float32)
-        self.state.playback.set_end_frame(float(max(len(shots) - 1, 0)))
+        if self.state.preview is None:   # the frames so far end at the playhead, not where the effect does
+            self.state.playback.set_end_frame(float(max(len(shots) - 1, 0)))
         self.told = "" if timeline is None else self._report(timeline)
         if shots and not self.fitted:
             self.fit()
@@ -233,7 +239,7 @@ class StagePanel(QWidget):
         self.draw()
 
     def _tell(self) -> None:
-        timeline = self.state.timeline
+        timeline = self.shown()
         hint = timeline is not None and self.view is not None and self.view.lighting_mode != "game" and (any(
             timeline.draws) or any(timeline.gpu_draws) or any(timeline.mesh_draws))
         text = self.told + (" " + html.escape(self.tr("The effects draw with Game lighting.")) if hint else "")
@@ -267,7 +273,7 @@ class StagePanel(QWidget):
         return html.escape(text)
 
     def fit(self, *_) -> None:
-        timeline, shots = self.state.timeline, self.shots()
+        timeline, shots = self.shown(), self.shots()
         if self.view is None or not shots:
             return
         loci = timeline.loci
@@ -291,7 +297,7 @@ class StagePanel(QWidget):
         now = min(int(self.state.playback.frame), len(shots) - 1)
         shot = shots[now] if shots else ()
         self.view.set_time_effects({_EFFECT: now} if shots else {})
-        chosen, loci = self.state.container_of(self.state.current), self.state.timeline.loci if shots else {}
+        chosen, loci = self.state.container_of(self.state.current), self.shown().loci if shots else {}
         reach, marks = self.view.extent * _REACH, []
         if self.state.world is not None:
             marks.append(LitLines(ground(self.view.extent, self.state.world), 1.0, _GROUND, False))

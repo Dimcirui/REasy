@@ -584,6 +584,8 @@ class PlayerList(QFrame):
 
 
 class TimelinePanel(QWidget):
+    _early = Signal(object)   # (stopping, frames drawn so far), from the job's thread
+
     def __init__(self, state, parent: QWidget | None = None):
         super().__init__(parent)
         self.state, self.rules, self.stale = state, playback_rules(state.rules.version), True
@@ -596,6 +598,7 @@ class TimelinePanel(QWidget):
                                                   "pause, resume, step, finish or kill it."), self._open_player,
                                   text=self.tr("Player"))
         self.jobs, self.stopping = BackgroundJobs(self), Event()
+        self._early.connect(self._previewed)
         self.busy = styled_label(self.tr("Building the timeline…"), tone="subtle")
         self.busy.hide()
         self.sample.setRange(0, 999)
@@ -657,7 +660,9 @@ class TimelinePanel(QWidget):
         self.stopping.set()
         self.stopping = Event()
         self.waiting.start()
-        staged = self.state.staged
+        staged, stopping, now = self.state.staged, self.stopping, int(self.state.playback.frame)
+        # The Stage shows the playhead's frame once it is made, and the frames after it when they all are.
+        early = (now, lambda held: self._early.emit((stopping, held))) if staged and 0 <= now < shown - 1 else None
         self.jobs.start(partial(
             _timeline, self.state.document.effect, self.rules, self.sample.value(), shown, actions, uvs=library.uvs,
             found=library.found, files=library.effect, tables=library.table, stop=self.stopping.is_set, motion=motion,
@@ -668,15 +673,21 @@ class TimelinePanel(QWidget):
             world=self.state.world, solid=self.state.solid,
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,
-            mesh=self.state.owner_mesh()() if staged and self.state.owner_mesh else None),
+            mesh=self.state.owner_mesh()() if staged and self.state.owner_mesh else None, early=early),
             partial(self._built, actions, shown), self._failed)
+
+    def _previewed(self, given: tuple) -> None:
+        stopping, held = given
+        if stopping is self.stopping and not stopping.is_set():
+            self.state.preview = held
+            self.state.previewed.emit()
 
     def _built(self, actions: dict[int, str], shown: int, timeline: Timeline) -> None:
         self.waiting.stop()
         self.busy.hide()
         self.view.show_timeline(timeline, actions)
         self.player.mark(timeline.length, shown)
-        self.state.timeline = None if self.stale else timeline
+        self.state.timeline, self.state.preview = None if self.stale else timeline, None
         self.state.played.emit()
         self._selected()
 
@@ -684,7 +695,7 @@ class TimelinePanel(QWidget):
         self.waiting.stop()
         self.busy.hide()
         self.view.show_timeline(None)
-        self.state.timeline = None
+        self.state.timeline = self.state.preview = None
         self.state.played.emit()
         self.details.setText(html.escape(self.tr("The timeline cannot be shown. {0}").format(error)))
 
