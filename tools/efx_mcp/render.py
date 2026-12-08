@@ -48,7 +48,8 @@ def _editor(session, held, size):
     tabs = stage.parentWidget()
     while tabs is not None and not hasattr(tabs, "setCurrentWidget"):
         tabs = tabs.parentWidget()
-    tabs.setCurrentWidget(stage)
+    if tabs is not None:   # the stage stands beside the overview, in no tabs of its own
+        tabs.setCurrentWidget(stage)
     _pump(app, 0.3)
     for _ in range(4):   # the window grows until the Stage's own view is the size asked for
         view = stage.view

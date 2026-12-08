@@ -170,12 +170,16 @@ class Workbench(QSplitter):
     def __init__(self, state, parent: QWidget | None = None):
         super().__init__(Qt.Orientation.Vertical, parent)
         self.state = state
-        self.upper, self.lower = QTabWidget(self), QTabWidget(self)
-        self.upper.setDocumentMode(True)
+        # The overview and the stage side by side, so an edit read in one is seen in the other.
+        self.upper, self.lower = QSplitter(Qt.Orientation.Horizontal, self), QTabWidget(self)
         self.lower.setDocumentMode(True)
         self.overview, self.stage = Overview(state, self.upper), StagePanel(state, self.upper)
-        self.upper.addTab(self.overview, self.tr("Overview"))
-        self.upper.addTab(self.stage, self.tr("Stage"))
+        self.upper.addWidget(self.overview)
+        self.upper.addWidget(self.stage)
+        self.overview.setMinimumWidth(220)
+        self.upper.setChildrenCollapsible(False)
+        self.upper.setStretchFactor(1, 1)
+        self.upper.setSizes([360, 640])
         self.timeline, self.curves = TimelinePanel(state, self.lower), CurvePanel(state, self.lower)
         self.lower.addTab(self.timeline, self.tr("Timeline"))
         self.lower.addTab(self.curves, self.tr("Curves"))
