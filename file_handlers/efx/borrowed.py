@@ -29,12 +29,18 @@ def borrowed(version: int) -> bool:
     return version in LENDERS
 
 
+def gpu_runs(version: int) -> bool:
+    """Whether the game's GPU particle programs take the lender's buffers: Wilds' read an Emitter block of their
+    own where DD2's read GpuEmitter."""
+    return version not in LENDERS
+
+
 def own_packs(version: int, rules: dict | None) -> dict | None:
     """DD2's rules with every shader pack path moved to the borrowing game's files."""
     if rules is None or version not in _PACKS:
         return rules
     theirs, ours, listed = _PACKS[version]
-    rules = json.loads(json.dumps(rules).replace(theirs, ours))
+    rules = json.loads(json.dumps(rules).replace(theirs, ours)) | {"borrower": version}
     if "draw" in rules:
         rules["draw"]["list"], rules["draw"]["suffix"] = listed, ours
         rules["draw"]["bindings"] |= _BINDINGS.get(version, {})

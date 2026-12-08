@@ -11,7 +11,6 @@ from .constant import Constant
 from .fluid import FluidParticles, FluidRecord
 from .node import texture_inputs
 from .plan import F, Instance, flat, members, resolved, zeros
-from .rules import gpu_rules
 from .vertex import columns, unported, uv_words
 from .words import emitter_words, material_state, mesh_inputs, passes as word_passes, uv_bytes, visible
 
@@ -317,7 +316,7 @@ class Motion:
                 "children": tuple(fields["children"])}
             self.instances[name] = Instance(rule["exported"], {}, staged.parameters)
             self.rect = rule["rect"] if extras["running"][0] else None
-            self.fluid = FluidRecord(gpu_rules(staged.version)["fluid"], fields, staged.uvs, self.keys.index(key),
+            self.fluid = FluidRecord(staged.gpu["fluid"], fields, staged.uvs, self.keys.index(key),
                                      self.words.field("kind"))
         elif rule["model"] == "fluid_source":
             extras = {key: (value,) for key, value in rule["constants"].items()}
@@ -327,7 +326,7 @@ class Motion:
             extras = {key: (int(held == family and self.constant.items[item][member]),)
                       for key, (held, item, member) in rule["frames"].items()} | {
                 "family": (family,), "targets": (any(self.constant.inputs[name] for name in rule["targets"]),)}
-            self.fluid = FluidParticles(gpu_rules(staged.version)["fluid"], fields)
+            self.fluid = FluidParticles(staged.gpu["fluid"], fields)
             self.rect = rule["rect"] if family else None
         elif rule["model"] == "recolor":
             extras = {"locked": (rule["clip"] in steps,)}

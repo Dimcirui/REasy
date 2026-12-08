@@ -17,7 +17,7 @@ lazy from ..motion.capture import locus, resolved, shot
 lazy from ..motion.draws import frame_draws
 lazy from ..motion.engine import unbuilt
 lazy from ..motion.fluid import FluidRecord
-lazy from ..motion.rules import Staged, gpu_rules
+lazy from ..motion.rules import Staged
 lazy from ..motion.words import resources_loaded
 from .actions import IDLE, KILL, START, STOP, Branch, Collider, EffectRun, EmitterRun, Launcher, Tick, holds
 from .emitter import Step, binds_last, gpu_kind, late, slots
@@ -393,7 +393,7 @@ class Timeline:
             kind = gpu_kind(fields, self.rules)
             loaded = None if kind is None else field_kind(fields, effect.fields, self.rules["gpu"]["frozen"],
                                                            late(fields, self.rules, kind))
-            rule = None if self.motion is None or (packing := gpu_rules(effect.version)) is None else packing["field"]
+            rule = None if self.motion is None or (packing := self.motion.gpu) is None else packing["field"]
             at = fields[rule["item"]][rule["index"]] if rule is not None and rule["item"] in fields else -1
             referenced = {item.type: item.fields | item.extras for item in effect.fields[at].items[::-1]} if (
                 0 <= at < len(effect.fields)) else {}

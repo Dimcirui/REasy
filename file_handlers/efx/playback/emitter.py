@@ -12,7 +12,6 @@ lazy from file_handlers.uvs.uvs_file import UvsFile
 lazy from ..motion.engine import Motion
 lazy from ..motion.gpu import Items
 lazy from ..motion.node import NodeChain
-lazy from ..motion.rules import gpu_rules
 lazy from ..motion.words import first_material
 
 from ..errors import EfxFormatError
@@ -293,21 +292,22 @@ class Emitter:
                 items, rule, self.motion.words, options), options, formula)
         if self.materials is not None and (refused := self.materials.unbuilt()):
             self.motion, self.materials, self.unbuilt = None, None, [*self.unbuilt, *refused]
-        packing = gpu_rules(rules["version"]) if self.motion is not None and gpu else None
+        packing = motion.gpu if self.motion is not None and gpu else None
         self.item_buffer = None if packing is None else Items(seen, packing, rules, self.after, self.motion, member(
             items[gpu_kind(items, rules)], rules["gpu"]["capacity"]) & MASK, referenced, motion.device, uvs,
             motion.resources, motion.world, motion.solid, motion.view, tables or {}, motion.mesh)
         self.solving = None if self.item_buffer is None or ITEMS[2] not in solved else patterns or GpuSequence(
             seen, rules["sequence"], uvs, 0, blank=rules["sequence"]["item"] in self.after)
-        programs = [] if packing is None else list(dict.fromkeys(
-            [*(name for name in packing["device"]["unbuilt"] if name in items), *self.item_buffer.unwritten]))
+        programs = [] if packing is None else [gpu_kind(items, rules)] if not motion.gpu_runs else list(
+            dict.fromkeys([*(name for name in packing["device"]["unbuilt"] if name in items),
+                           *self.item_buffer.unwritten]))
         self.unbuilt = [*self.unbuilt, *programs]
         self.unfound = [] if packing is None or programs else [packing["device"]["pack"]] if motion.device is None \
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.drawn = self.motion is not None and (packing is None or self.device is not None)
         node = None if self.motion is None else self.motion.rules["draw"]["node"]
-        self.node = NodeChain(self.motion, node, gpu_rules(rules["version"])["device"]["random"], self.life,
+        self.node = NodeChain(self.motion, node, motion.gpu["device"]["random"], self.life,
                               self.solved.get(node["expression"]["item"])) if (
             node is not None and node["item"] in items) else None
         self.projects = self.motion is not None and self.motion.projects

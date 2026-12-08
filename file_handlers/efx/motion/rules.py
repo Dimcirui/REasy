@@ -10,7 +10,7 @@ lazy import numpy as np
 lazy from file_handlers.engine_math import camera_view
 lazy from file_handlers.layout_codec import load_table, merged
 
-from ..borrowed import lender, own_packs
+from ..borrowed import gpu_runs, lender, own_packs
 from ..errors import EfxFormatError
 from ..rules import DATA_DIRECTORY
 from ..schema import name_hash
@@ -37,6 +37,9 @@ class Staged:
                  mirror: bool = False, partners: dict | None = None, world: float | None = None, solid=None,
                  uvs=None, view=None, mesh=None):
         self.rules, self.version, self.device, self.resources, self.uvs = rules, effect.version, device, resources, uvs
+        # A borrowed effect plays in the lender's version, with the borrower's shader packs.
+        own = rules.get("borrower", effect.version)
+        self.gpu, self.gpu_runs = gpu_rules(own), gpu_runs(own)
         self.view, self.mesh = view, mesh
         self.mirror, self.partners, self.world, self.solid = mirror, {} if partners is None else partners, world, solid
         self.parameters = {name_hash(parameter.name): (parameter.values.get("value", 0.0), tuple(
