@@ -1,0 +1,184 @@
+"""local-mhws: an MCP server (stdio) over tools/efx_mcp/session.py, for agents that edit, play and look at .efx.
+
+    <REasy>/.venv/Scripts/python.exe -X utf8 <REasy>/tools/efx_mcp/server.py
+
+Game files come from EFX_GAME_DIR / EFX_FILE_LIST / EFX_GAME (see session.py); the defaults are MH Wilds'.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import sys
+import traceback
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROTOCOL = "2025-06-18"
+
+_ADDRESS = {
+    "name": {"type": "string", "description": "the open effect's name, as efx_open gave it"},
+    "kind": {"type": "string", "enum": ["emitters", "actions", "fields"]},
+    "container": {"type": ["integer", "string"], "description": "index or name of the emitter / action / field"},
+}
+_ITEM = {"type": ["integer", "string"],
+         "description": "item type name (e.g. Spawn, Life, RgbCommon), its index, or Type#n for a repeated type"}
+_ACTIONS = {"type": "object", "additionalProperties": {"type": "string"},
+            "description": "frame -> start | pause_start | step | finish | kill; omitted = start at frame 0"}
+
+
+def _schema(properties: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": properties, "required": required}
+
+
+TOOLS = {
+    "efx_open": ("open", "Open a .efx file (path ends in .efx.<version>). Returns its outline: emitters, actions, "
+                 "fields with their item types, and extern parameters.",
+                 _schema({"path": {"type": "string"}, "name": {"type": "string"}}, ["path"])),
+    "efx_close": ("close", "Close an open effect.", _schema({"name": _ADDRESS["name"]}, ["name"])),
+    "efx_outline": ("outline", "The effect's emitters, actions and fields with their item types.",
+                    _schema({"name": _ADDRESS["name"]}, ["name"])),
+    "efx_get": ("get", "Without item: a container's header and item list. With item: the item's fields (exact "
+                "file keys), its formulas as text, and its other data.",
+                _schema({**_ADDRESS, "item": _ITEM}, ["name", "kind", "container"])),
+    "efx_set": ("set", "Set an item's fields: {field key: value}. Keys as efx_get shows them; tuples as lists.",
+                _schema({**_ADDRESS, "item": _ITEM, "values": {"type": "object"}},
+                        ["name", "kind", "container", "item", "values"])),
+    "efx_set_header": ("set_header", "Set fields of a container's header.",
+                       _schema({**_ADDRESS, "values": {"type": "object"}}, ["name", "kind", "container", "values"])),
+    "efx_set_formula": ("set_formula", "Set (text) or clear (null) the formula of one field slot of an item, as "
+                        "the editor's expression box does; the Expression companion item is made or pruned.",
+                        _schema({**_ADDRESS, "item": _ITEM, "slot": {"type": "string"},
+                                 "text": {"type": ["string", "null"]}},
+                                ["name", "kind", "container", "item", "slot", "text"])),
+    "efx_add_item": ("add_item", "Add a blank item of a type to a container (efx_types lists what fits).",
+                     _schema({**_ADDRESS, "type": {"type": "string"}}, ["name", "kind", "container", "type"])),
+    "efx_remove_items": ("remove_items", "Remove items (and their companions) from a container.",
+                         _schema({**_ADDRESS, "items": {"type": "array", "items": _ITEM}},
+                                 ["name", "kind", "container", "items"])),
+    "efx_copy_items": ("copy_items", "Copy items from one container into another, in the same or another open "
+                       "effect of the same version.",
+                       _schema({"source": _ADDRESS["name"], "kind": _ADDRESS["kind"],
+                                "container": _ADDRESS["container"], "items": {"type": "array", "items": _ITEM},
+                                "target": _ADDRESS["name"], "to_kind": _ADDRESS["kind"],
+                                "to_container": _ADDRESS["container"]},
+                               ["source", "kind", "container", "items", "target", "to_kind", "to_container"])),
+    "efx_copy_container": ("copy_container", "Copy a whole emitter / action / field (with its items) into an "
+                           "open effect of the same version, at the end.",
+                           _schema({"source": _ADDRESS["name"], "kind": _ADDRESS["kind"],
+                                    "container": _ADDRESS["container"], "target": _ADDRESS["name"],
+                                    "rename": {"type": "string"}}, ["source", "kind", "container", "target"])),
+    "efx_add_container": ("add_container", "Add an empty emitter / action / field.",
+                          _schema({"name": _ADDRESS["name"], "kind": _ADDRESS["kind"], "title": {"type": "string"}},
+                                  ["name", "kind"])),
+    "efx_remove_container": ("remove_container", "Remove an emitter / action / field.",
+                             _schema(dict(_ADDRESS), ["name", "kind", "container"])),
+    "efx_move_container": ("move_container", "Move an emitter / action / field to another index; references "
+                           "to it are renumbered.", _schema({**_ADDRESS, "to": {"type": "integer"}},
+                                                            ["name", "kind", "container", "to"])),
+    "efx_rename": ("rename", "Rename an emitter / action / field.",
+                   _schema({**_ADDRESS, "title": {"type": "string"}}, ["name", "kind", "container", "title"])),
+    "efx_set_parameter": ("set_parameter", "Set an extern parameter's values (e.g. {value: 1}); playback reads "
+                          "them as the game would get them from its caller.",
+                          _schema({"name": _ADDRESS["name"], "parameter": {"type": "string"},
+                                   "values": {"type": "object"}}, ["name", "parameter", "values"])),
+    "efx_types": ("types", "Item types of this version; with kind, those that belong in that kind of container.",
+                  _schema({"name": _ADDRESS["name"], "kind": _ADDRESS["kind"]}, ["name"])),
+    "efx_undo": ("undo", "Undo edits.", _schema({"name": _ADDRESS["name"], "steps": {"type": "integer"}}, ["name"])),
+    "efx_redo": ("redo", "Redo edits.", _schema({"name": _ADDRESS["name"], "steps": {"type": "integer"}}, ["name"])),
+    "efx_save": ("save", "Write the effect (to its own path, or to path).",
+                 _schema({"name": _ADDRESS["name"], "path": {"type": "string"}}, ["name"])),
+    "efx_simulate": ("simulate", "Play the effect offline as REasy's Stage does (MH Wilds through DD2's motion "
+                     "rules). Per emitter: what was not built / drawn / run and why, first and last frame, peak "
+                     "count, and every `every` frames the particles' count, bounds, mean size, base colour, alpha, "
+                     "speed and oldest age.",
+                     _schema({"name": _ADDRESS["name"], "frames": {"type": "integer"},
+                              "sample": {"type": "integer", "description": "random-number sample, 0..999"},
+                              "every": {"type": "integer"}, "only": {"type": "array", "items": _ITEM},
+                              "actions": _ACTIONS}, ["name"])),
+    "efx_render": ("render", "Draw frames as REasy's Stage does, with the game's own shaders, into PNG files under "
+                   "out; images come back inline unless inline is false. fit: frame (aim at each frame's "
+                   "particles), all (one camera for all frames), none (keep the last camera). yaw / pitch in "
+                   "degrees (yaw 0 looks along -Z, 90 along -X; pitch -80..80), zoom > 1 steps back. not_drawn "
+                   "lists what the renderer refused, e.g. lit (Dl) programs.",
+                   _schema({"name": _ADDRESS["name"], "frames": {"type": "array", "items": {"type": "integer"}},
+                            "out": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"},
+                            "yaw": {"type": "number"}, "pitch": {"type": "number"}, "zoom": {"type": "number"},
+                            "fit": {"type": "string", "enum": ["frame", "all", "none"]},
+                            "sample": {"type": "integer"}, "markers": {"type": "boolean"},
+                            "inline": {"type": "boolean"}}, ["name", "frames", "out"])),
+}
+
+
+class Server:
+    def __init__(self, out):
+        from tools.efx_mcp.session import Session
+        self.session, self.out = Session(), out
+
+    def send(self, message: dict) -> None:
+        self.out.write((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
+        self.out.flush()
+
+    def call(self, tool: str, arguments: dict) -> dict:
+        method, _, _ = TOOLS[tool]
+        arguments = dict(arguments)
+        inline = arguments.pop("inline", True)
+        if tool == "efx_render":
+            arguments["size"] = (arguments.pop("width", 960), arguments.pop("height", 540))
+        if tool == "efx_add_item":
+            arguments["type_name"] = arguments.pop("type")
+        arguments = {{"container": "which", "to_container": "to_which"}.get(k, k): v for k, v in arguments.items()}
+        result = getattr(self.session, method)(**arguments)
+        content = [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]
+        if tool == "efx_render" and inline:
+            for image in result.get("images", []):
+                if "path" in image:
+                    with open(image["path"], "rb") as handle:
+                        content.append({"type": "image", "data": base64.b64encode(handle.read()).decode("ascii"),
+                                        "mimeType": "image/png"})
+        return {"content": content}
+
+    def handle(self, message: dict) -> None:
+        method, ident = message.get("method"), message.get("id")
+        if ident is None:
+            return
+        if method == "initialize":
+            result = {"protocolVersion": message.get("params", {}).get("protocolVersion", PROTOCOL),
+                      "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "reasy-efx", "version": "0.1.0"}}
+        elif method == "tools/list":
+            result = {"tools": [{"name": name, "description": text, "inputSchema": schema}
+                                for name, (_, text, schema) in TOOLS.items()]}
+        elif method == "tools/call":
+            params = message.get("params", {})
+            try:
+                result = self.call(params["name"], params.get("arguments") or {})
+            except Exception as error:   # the agent reads the reason and tries again
+                traceback.print_exc(file=sys.stderr)
+                result = {"content": [{"type": "text", "text": f"{type(error).__name__}: {error}"}], "isError": True}
+        elif method == "ping":
+            result = {}
+        else:
+            self.send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"no method {method}"}})
+            return
+        self.send({"jsonrpc": "2.0", "id": ident, "result": result})
+
+
+def main() -> None:
+    os.chdir(ROOT)
+    sys.path.insert(0, ROOT)
+    out = sys.stdout.buffer
+    sys.stdout = sys.stderr   # REasy's own prints must not reach the protocol stream
+    server = Server(out)
+    for line in sys.stdin.buffer:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        server.handle(message)
+
+
+if __name__ == "__main__":
+    main()
