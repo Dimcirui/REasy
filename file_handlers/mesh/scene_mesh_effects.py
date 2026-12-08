@@ -41,6 +41,16 @@ def mesh_kinds(draws: Sequence) -> dict[tuple, object]:
     return out
 
 
+def mesh_plan(effects: Sequence) -> tuple:
+    """What a mesh phase makes its steps from: each kind with what its first draw sets, over all frames."""
+    return tuple(frozenset((kind, draw.phase, draw.stage, draw.prepass, draw.precalc, draw.ring, draw.lighting,
+                            draw.run is None, draw.temporal is None, bool(draw.lights), draw.root, draw.slot,
+                            len(draw.world), len(draw.constant), len(draw.user), len(draw.rows), len(draw.offsets),
+                            len(draw.template))
+                           for frame in effect.source.meshes for kind, draw in mesh_kinds(frame).items())
+                 for effect in effects)
+
+
 def master_document(lit, masters: dict, path: str):
     if path not in masters:
         data = lit.scene.load_file(path)
@@ -89,14 +99,17 @@ def mesh_surface(source, draw, files: dict) -> tuple | str:
     return mesh, surface
 
 
+def _capacity(effects: Sequence) -> int:
+    return sum(max((sum(len(lights) for lights in {draw.track: draw.lights for draw in frame if draw.lights}.values())
+                    for frame in effect.source.meshes), default=0) for effect in effects)
+
+
 class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
     def __init__(self, lit, effects: Sequence, programs, values, refuse):
         super().__init__(lit, effects, programs, values, refuse)
         rule, number = self.rule, self.number
         self.record = rule["lighting"]["compute"]["record"]
-        self.capacity = sum(max((sum(len(lights) for lights in {draw.track: draw.lights for draw in frame
-                                                                if draw.lights}.values())
-                                 for frame in effect.source.meshes), default=0) for effect in self.effects)
+        self.capacity = _capacity(self.effects)
         self._lighting: list[int] | None = None
         self._temporal = [any(draw.temporal is not None for frame in effect.source.meshes for draw in frame)
                           for effect in self.effects]
@@ -128,6 +141,25 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             self._target()
             lit.add(self.at, self._precalcs, segment=order["precalc"][0], keyed=True)
         lit.add_start(partial(self._frame, GBUFFER_PURPOSE, None), keyed=True)
+        self._plan_of = mesh_plan(self.effects)
+
+    def retarget(self, effects: Sequence) -> bool:
+        """Draws ``effects`` from now on when their meshes are drawn as before; False when the scene must be made
+        again."""
+        effects = tuple(effects)
+        if len(effects) != len(self.effects) or any(
+                new.source.game != held.source.game or new.source.rule != held.source.rule or new.meshes.keys()
+                != held.meshes.keys() for new, held in zip(effects, self.effects)) or self._replays \
+                or mesh_plan(effects) != self._plan_of or _capacity(effects) > self.capacity:
+            return False
+        # The kinds refused are made again, to say why again.
+        self._steps = {kind: steps for kind, steps in self._steps.items() if steps is not None}
+        self._passes = {kind: steps for kind, steps in self._passes.items() if steps is not None}
+        self.effects, self._now, self._shown = effects, None, {}
+        self._temporal = [any(draw.temporal is not None for frame in effect.source.meshes for draw in frame)
+                          for effect in effects]
+        self._last, self._born, self._feeds = {}, set(), {}
+        return True
 
     def _current(self) -> dict[tuple, object]:
         now = tuple(self.values.now.get(effect.source.key, -1) for effect in self.effects)

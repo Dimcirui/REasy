@@ -164,6 +164,11 @@ class Resident:
             found = self._following[key] = (self.scene.buffer(data, 0, packing), make, data)
         return found[0]
 
+    def unfollow(self, test: Callable[[Hashable], bool]) -> None:
+        """Stops refreshing the buffers whose key passes ``test``; they live as long as the scene."""
+        for key in [key for key in self._following if test(key)]:
+            del self._following[key]
+
     def refresh(self) -> None:
         for key, (buffer, make, held) in self._following.items():
             data = make()

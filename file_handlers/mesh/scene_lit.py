@@ -626,6 +626,9 @@ class SceneLitDrawer(LitDrawer):
         # The content and owners of the frame's meshes, which ``_frame`` names by owner.
         self._owner_meshes: tuple[object, int, list[int], list[int]] | None = None
         self._held: _Held | None = None
+        # The effect phases of the scene drawn, and the content given that only its effects told apart from it.
+        self._effect_phases: list = []
+        self._retargeted: SceneLitContent | None = None
         # The content, key and error of the last scene made that raised: frames of them raise it again, unmade.
         self._failed: tuple[SceneLitContent, tuple, Exception] | None = None
         self._scenes = SceneOverlay(self._scene_cull)
@@ -848,6 +851,11 @@ class SceneLitDrawer(LitDrawer):
              overlays: LitOverlays, rate: float, materials: Mapping[str, Mapping[str, float]] = frozendict(),
              decals: Mapping[str, Mapping[str, tuple[float, ...]]] = frozendict(), buffers: Mapping = frozendict(),
              gravity: Callable | None = None, effects: Mapping[str, int] = frozendict()) -> SceneLitFrame:
+        if content is not self._scene:
+            if content is self._retargeted:
+                content = self._scene
+            elif (merged := self._effects_only(content)) is not None:
+                self._retargeted, self._scene, content = content, merged, merged
         content.values.now, content.decal_values.now, content.effect_values.now = materials, decals, effects
         self._rate, self._buffers, self._gravity = rate, buffers, gravity
         kept = None
@@ -1011,6 +1019,29 @@ class SceneLitDrawer(LitDrawer):
                     self._unweighed[number] = exc
             self._weighed = placements
         return self._unweighed
+
+    def _effects_only(self, content: SceneLitContent) -> SceneLitContent | None:
+        """The scene drawn with ``content``'s effects, when only they changed and its effect phases take them; else
+        None, and the scene is made again."""
+        held, drawn = self._scene, self._drawn
+        if held is None or self._bound is None or drawn is None or drawn[1] is None or not content.effects \
+                or not self._effect_phases \
+                or not all(isinstance(phase, (EffectDraws, MeshEffectDraws)) for phase in self._effect_phases):
+            return None
+        same = content.game == held.game and content.strands is None and held.strands is None \
+            and content.effect_values is held.effect_values and len(content.objects) == len(held.objects) \
+            and all(new is old and content.meshes[new.mesh] is held.meshes[old.mesh]
+                    for new, old in zip(content.objects, held.objects)) \
+            and (content.decals, content.primitives, content.render_targets, content.shallow_waters) == (
+                held.decals, held.primitives, held.render_targets, held.shallow_waters)
+        if not same:
+            return None
+        files = getattr(content.files, "_files", content.files)
+        if not held.files.holds(files) or not all(phase.retarget(content.effects) for phase in self._effect_phases):
+            return None
+        held.files.add(files)
+        self._effects_refused = ""
+        return replace(held, effects=content.effects, effects_refused=content.effects_refused)
 
     def _kept(self, content: SceneLitContent) -> int | None:
         """How many objects of the scene ``content`` holds first, as they were, when it only adds others to them;
@@ -1191,6 +1222,7 @@ class SceneLitDrawer(LitDrawer):
         failures: dict[int, Exception] = {}
         self._lods_refused = {}
         self._render_targets_refused = self._shallow_waters_refused = self._effects_refused = ""
+        self._effect_phases, self._retargeted = [], None
         camera = view.camera()
         streams = self._streams = _Streams(content, placements)
         hidden = self._hidden_objects(content, view)
@@ -1233,11 +1265,11 @@ class SceneLitDrawer(LitDrawer):
                 if not alone and content.effects:
                     shared = (passes, content.effects, SystemPrograms(profile, partial(scene_file, content)),
                               content.effect_values, self._refuse_effects)
-                    EffectDraws(*shared)
+                    self._effect_phases = [EffectDraws(*shared)]
                     if any(any(effect.source.gpu) for effect in content.effects):
-                        GpuEffectDraws(*shared)
+                        self._effect_phases.append(GpuEffectDraws(*shared))
                     if any(any(effect.source.meshes) for effect in content.effects):
-                        MeshEffectDraws(*shared)
+                        self._effect_phases.append(MeshEffectDraws(*shared))
                 owner = next((owner for owner, entry in enumerate(entries)
                               if entry.number == content.strands_object), None)
                 strands = None if content.strands is None or owner is None else StrandView(

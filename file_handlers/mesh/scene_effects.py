@@ -5,7 +5,7 @@ from __future__ import annotations
 import struct
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import NamedTuple
 
@@ -56,6 +56,7 @@ class SceneLitEffect:
     temporal: bool
     meshes: Mapping[tuple, tuple | str]
     materials: Mapping[tuple, object]
+    firsts: Mapping[tuple, object] = field(default_factory=dict)   # each kind's first draw
 
 
 class Kind(NamedTuple):
@@ -97,8 +98,10 @@ def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict)
             other += 1
             continue
         kinds: dict[tuple, tuple[int, int, int]] = {}
+        firsts: dict[tuple, object] = {}
         for draws in source.frames:
             for kind, draw in kinds_of(draws).items():
+                firsts.setdefault(kind, draw)
                 most = kinds.get(kind, (0, 0, 0))
                 kinds[kind] = (max(most[0], len(draw.instances)), max(most[1], len(draw.columns)),
                                max(most[2], len(draw.indices)))
@@ -135,7 +138,7 @@ def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict)
         for draw in (draw for draws in source.frames for draw in draws if draw.material):
             if (key := (draw.material, draw.rows)) not in materials:
                 materials[key] = material_surface(source, draw.material, draw.rows, files)
-        gathered.append(SceneLitEffect(source, kinds, lights, temporal, meshes, materials))
+        gathered.append(SceneLitEffect(source, kinds, lights, temporal, meshes, materials, firsts))
     return tuple(gathered), "" if not other else str(MaterialPreviewError(QT_TRANSLATE_NOOP(
         "MaterialPreview", "{count} effects of another game build than the meshes."), {"count": other}))
 
@@ -327,6 +330,24 @@ class LitFrames:
 _KEPT_MOST = 256 << 20   # bytes of packed frames an effect phase keeps
 
 
+def _passes_of(effects: Sequence[SceneLitEffect]) -> tuple:
+    """What an EffectDraws adds to the light passes for ``effects``."""
+    draws = [draw for effect in effects for frame in effect.source.frames for draw in frame]
+    return (tuple(effect.source.key for effect in effects), tuple(effect.temporal for effect in effects),
+            any(draw.precalc or draw.lit_target for draw in draws), frozenset(draw.layer for draw in draws),
+            any(draw.prepass for draw in draws), any(draw.flat for draw in draws),
+            any(draw.haze and not draw.layer for draw in draws),
+            any(any(effect.source.gpu) or any(effect.source.meshes) for effect in effects))
+
+
+def _baked(draw) -> tuple | None:
+    """What a kind's steps take from its first draw, as against what they read each frame; None: made anew."""
+    if draw is None or draw.fluid is not None:
+        return None
+    return (draw.cutouts, draw.material, draw.rows, draw.layer, draw.haze, draw.over, draw.sub, draw.flat,
+            draw.prepass, len(draw.constant), len(draw.vertex_constant), len(draw.user))
+
+
 class EffectDraws(EffectPhase, LitFrames, HazeFrames):
     def __init__(self, lit, effects: Sequence[SceneLitEffect], programs, values, refuse: Callable[[str], None]):
         super().__init__(lit, effects, programs, values, refuse)
@@ -382,6 +403,40 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                for draw in frame):
             for part, segment in (("start", haze["before"]), ("composite", haze["segment"])):
                 lit.add(self.at, partial(self._hazed, part), segment=segment, keyed=True)
+        self._plan = _passes_of(self.effects)
+
+    def retarget(self, effects: Sequence[SceneLitEffect]) -> bool:
+        """Draws ``effects`` from now on, if they add the same to the light passes; the steps of a kind stay when its
+        buffers hold it and what it takes from its first draw is the same. False when the scene must be made again."""
+        effects, old = tuple(effects), self.effects
+        if len(effects) != len(old) or any(new.source.game != held.source.game or new.source.rule != held.source.rule
+                                           for new, held in zip(effects, old)):
+            return False
+        if sum(effect.lights for effect in effects) > self.capacity or _passes_of(effects) != self._plan:
+            return False
+        stale = set()
+        for kind in {*self._steps, *self._passes, *self._depths}:
+            given, held, key = effects[kind.number], old[kind.number], kind._replace(number=0)
+            sizes, baked = given.kinds.get(key), _baked(given.firsts.get(key))
+            if sizes is None or any(new > most for new, most in zip(sizes, held.kinds[key])) or baked is None \
+                    or baked != _baked(held.firsts.get(key)) or self._steps.get(kind, True) is None \
+                    or self._passes.get(kind, True) is None or self._depths.get(kind, True) is None:
+                stale.add(kind)
+        for kind in stale:
+            for made in (self._steps, self._passes, self._depths):
+                made.pop(kind, None)
+        mine = id(self)
+        self.lit.device.unfollow(lambda key: isinstance(key, tuple) and len(key) > 2 and key[0] == mine
+                                 and key[1] in stale)
+        self.effects, self._keys = effects, [effect.source.key for effect in effects]
+        self._temporal = [effect.temporal for effect in effects]
+        self._now, self._sorted, self._fluids = None, (None, {}), {}
+        # The temporal history is of the frames played before: it plays again from the start, with its feeds anew,
+        # whose sizes are the counts they were made for.
+        self._last, self._born, self._feeds = {}, set(), {}
+        self._kept.clear()
+        self._kept_bytes = 0
+        return True
 
     def _current(self) -> dict[tuple, object]:
         held = self.values.now   # called once a buffer each draw, so kept lean
