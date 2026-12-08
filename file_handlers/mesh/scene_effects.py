@@ -356,6 +356,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         self.capacity = sum(effect.lights for effect in self.effects)
         self._lighting: list[int] | None = None
         self._unlit = False
+        self._no_atlas: int | None = None
         self._temporal = [effect.temporal for effect in self.effects]
         self._feeds: dict[tuple, tuple] = {}
         self._born: set[tuple] = set()
@@ -807,7 +808,17 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             return self._entry(stage, resource, contract, before, Source("file", rule["dissolve"]["texture"]))
         if bound == "down":
             return 0, *self._down_target()
+        if bound == "unlit":
+            return 0, 0, lit.stride(resource, contract), self._unlit_indices()
         return None if bound == "none" else UNGIVEN
+
+    def _unlit_indices(self) -> int:
+        """A light index of none (all bits set) for every index a draw's vertices name: a particle lighting atlas
+        read through it is skipped, and the particle is lit at full strength, as when no lighting is drawn."""
+        if self._no_atlas is None:
+            count = self.capacity // self.rule["lighting"]["compute"]["record"] + 1
+            self._no_atlas = self.lit.device.buffer(b"\xff" * 4 * count)
+        return self._no_atlas
 
 
 __all__ = ["UNGIVEN", "EffectDraws", "EffectPhase", "Kind", "LitFrames", "SceneEffectSource", "SceneLitEffect",

@@ -825,7 +825,10 @@ def programmed(motion, packs: Packs, key: int) -> tuple[str, int, tuple, int, bo
     picked = perpixel["slots"][bool(motion.constant.inputs[perpixel["switch"]])]
     slot = (picked if key >> held["perpixel"] & 1 else held["slot"]) if held_test(motion, *held["test"]) else (
         0 if key & 1 else 2 * rule["ssr"] + (not key >> rule["soft"] & 1))
-    precalc = shader[rule["shader"]["programs"]][picked] if all(key >> bit & 1 for bit in perpixel["bits"]) else 0
+    # A family whose lit programs read their per-pixel lighting from elsewhere (an atlas) draws no pass for it.
+    drawn = perpixel.get("drawn", True)
+    precalc = shader[rule["shader"]["programs"]][picked] if drawn and all(
+        key >> bit & 1 for bit in perpixel["bits"]) else 0
     texture, uvs = rule["texture"], motion.constant.uvs
     index, unit = words[texture["word"]] >> texture["low"] & 0xFF, texture["unit"]
     textures, fluid = (), passes(texture["fluid"], {}, words)
@@ -840,7 +843,7 @@ def programmed(motion, packs: Packs, key: int) -> tuple[str, int, tuple, int, bo
     if key >> unit["key"] & 1:
         textures += tuple((name, unit["default"]) for name in unit["slots"] if name not in dict(textures))
     return (packs.paths[shader[rule["shader"]["pack"]]], shader[rule["shader"]["programs"]][slot], textures, precalc,
-            bool(key >> perpixel["lit"] & 1))
+            drawn and bool(key >> perpixel["lit"] & 1))
 
 
 def word(constant, member: str) -> int:
