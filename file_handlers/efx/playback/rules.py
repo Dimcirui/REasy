@@ -6,6 +6,7 @@ import functools
 
 lazy from file_handlers.layout_codec import load_table, merged
 
+from ..borrowed import borrowed, lender, topped_up
 from ..errors import EfxFormatError
 from ..rules import DATA_DIRECTORY
 
@@ -17,7 +18,10 @@ _BOUNDED = {"Spawn": ("burst", "interval", "delay"), "Life": ("appear", "keep", 
 @functools.cache
 def playback_rules(version: int) -> dict:
     table = load_table(DATA_DIRECTORY, "playback", EfxFormatError)
-    return merged(table["families"], table["versions"][str(version)], _PARTS) | {"version": version}
+    own = merged(table["families"], table["versions"][str(version)], _PARTS)
+    if borrowed(version):
+        own = topped_up(own, merged(table["families"], table["versions"][str(lender(version))], _PARTS))
+    return own | {"version": lender(version)}
 
 
 @functools.cache

@@ -21,6 +21,7 @@ lazy from ui.curve_view import CURVE_COLORS
 lazy from ui.editor_widgets import editor_strip, set_invalid, styled_label, tool_button
 lazy from ui.search_popup import below
 
+from ..borrowed import borrowed, lifted, restored
 from ..errors import EfxFormatError
 from ..motion import motion_rules
 from ..playback import playback_rules
@@ -240,9 +241,15 @@ def spread(values: list) -> str:
     return text if real.size == held.size else translate("EfxTimeline", "{0}, or NaN").format(text)
 
 
-def _timeline(*given, **named) -> Timeline:
+def _timeline(effect, *given, **named) -> Timeline:
+    back = None
+    if borrowed(effect.version):
+        effect, back = lifted(effect)
     try:
-        return Timeline(*given, **named)
+        timeline = Timeline(effect, *given, **named)
+        if back is not None:
+            restored(timeline.tracks, back)
+        return timeline
     except EfxFormatError:
         raise
     except Exception as error:

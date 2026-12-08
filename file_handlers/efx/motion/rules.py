@@ -10,6 +10,7 @@ lazy import numpy as np
 lazy from file_handlers.engine_math import camera_view
 lazy from file_handlers.layout_codec import load_table, merged
 
+from ..borrowed import lender, own_packs
 from ..errors import EfxFormatError
 from ..rules import DATA_DIRECTORY
 from ..schema import name_hash
@@ -20,15 +21,15 @@ _PARTS = ("constants", "doubles", "options", "steps", "types", "engine")
 @functools.cache
 def motion_rules(version: int) -> dict | None:
     table = load_table(DATA_DIRECTORY, "motion", EfxFormatError)
-    family = table["versions"].get(str(version))
-    return None if family is None else merged(table["families"], family, _PARTS)
+    family = table["versions"].get(str(lender(version)))
+    return None if family is None else own_packs(version, merged(table["families"], family, _PARTS))
 
 
 @functools.cache
 def gpu_rules(version: int) -> dict | None:
     table = load_table(DATA_DIRECTORY, "gpu_motion", EfxFormatError)
-    family = table["versions"].get(str(version))
-    return None if family is None else merged(table["families"], family, ())
+    family = table["versions"].get(str(lender(version)))
+    return None if family is None else own_packs(version, merged(table["families"], family, ()))
 
 
 class Staged:

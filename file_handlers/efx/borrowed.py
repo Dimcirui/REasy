@@ -1,0 +1,118 @@
+"""local-mhws: play MH Wilds .efx through DD2's motion rules.
+
+Wilds (5571972) has no motion family of its own. Its 279 item types are all in DD2 (5965310), 217 with the
+same layout; the others gained fields in DD2. A Wilds effect is played as a deep copy lifted to DD2's
+layouts: DD2's new switches stay off, Noise's per-frame decay coefficients stay 1 (no decay), and
+TypeGpuPolygon's rotation pairs move to DD2's per-axis members. The game's shader packs are Wilds' own.
+The timeline's tracks are pointed back at the document's containers and items afterwards.
+"""
+
+from __future__ import annotations
+
+import copy
+import functools
+import json
+
+from .model import Container, Effect, Item
+
+LENDERS = {5571972: 5965310}
+_PACKS = {5571972: (".260511277", ".250206180", "natives/stm/art/vfx/vsdf/vfxshaderlist.vsdflist.1")}
+
+
+def lender(version: int) -> int:
+    return LENDERS.get(version, version)
+
+
+def borrowed(version: int) -> bool:
+    return version in LENDERS
+
+
+def own_packs(version: int, rules: dict | None) -> dict | None:
+    """DD2's rules with every shader pack path moved to the borrowing game's files."""
+    if rules is None or version not in _PACKS:
+        return rules
+    theirs, ours, listed = _PACKS[version]
+    rules = json.loads(json.dumps(rules).replace(theirs, ours))
+    if "draw" in rules:
+        rules["draw"]["list"], rules["draw"]["suffix"] = listed, ours
+    return rules
+
+
+def topped_up(own: dict, lent: dict) -> dict:
+    """The borrower's playback rules, with the parts and options only the lender's family has."""
+    out = dict(own)
+    for key, value in lent.items():
+        if key not in out:
+            out[key] = value
+        elif isinstance(value, dict) and isinstance(out[key], dict):
+            out[key] = {**{name: part for name, part in value.items() if name not in out[key]}, **out[key]}
+    return out
+
+
+@functools.cache
+def _defaults(version: int, kind: str) -> dict:
+    from .rules import effect_rules
+    codec = effect_rules(lender(version)).items.get(kind)
+    if codec is None:
+        return {}
+    layout = codec.record
+    return {name: value for name, value in layout.decode(bytes(layout.size), 0).items() if name not in codec.derived}
+
+
+def _lifted_fields(version: int, kind: str, fields: dict) -> dict:
+    defaults = _defaults(version, kind)
+    out = {**defaults, **fields}
+    if kind == "Noise":
+        out.update({name: 1.0 for name in defaults if name.endswith("Coef.s") and name not in fields})
+    if kind == "TypeGpuPolygon" and "rotation" in fields:
+        for axis, (value, spread) in zip("XYZ", out.pop("rotation")):
+            out[f"rotation{axis}.s"], out[f"rotation{axis}.r"] = value, spread
+    return out
+
+
+def _lift(effect: Effect, version: int) -> None:
+    for group in (effect.actions, effect.fields, effect.emitters):
+        for container in group:
+            for item in container.items:
+                item.fields = _lifted_fields(version, item.type, item.fields)
+                for value in item.extras.values():
+                    if isinstance(value, Effect) and value.version == version:
+                        _lift(value, version)
+    effect.version = lender(version)
+
+
+def lifted(effect: Effect) -> tuple[Effect, dict[int, object]]:
+    """A copy of the effect in the lender's layouts, and the map from its containers and items back."""
+    memo: dict[int, object] = {}
+    copied = copy.deepcopy(effect, memo)
+    back = {id(made): original for original, made in _originals(effect, memo)}
+    _lift(copied, effect.version)
+    return copied, back
+
+
+def _originals(effect: Effect, memo: dict[int, object]):
+    for group in (effect.actions, effect.fields, effect.emitters):
+        for container in group:
+            yield container, memo[id(container)]
+            for item in container.items:
+                yield item, memo[id(item)]
+                for value in item.extras.values():
+                    if isinstance(value, Effect):
+                        yield value, memo[id(value)]
+                        yield from _originals(value, memo)
+    yield effect, memo[id(effect)]
+
+
+def restored(tracks, back: dict[int, object]) -> None:
+    """Point the timeline's tracks and launches at the document's own objects again."""
+    from .playback.timeline import tracked
+
+    def mapped(value):
+        return back.get(id(value), value) if isinstance(value, (Container, Item, Effect)) else value
+
+    for track in tracked(tracks):
+        track.container = mapped(track.container)
+        for launch in (track.launch, track.branch, track.collide):
+            if launch is not None:
+                launch.item, launch.action = mapped(launch.item), mapped(launch.action)
+                launch.plays[:] = [(mapped(effect), nested, flag) for effect, nested, flag in launch.plays]
