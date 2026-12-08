@@ -25,6 +25,10 @@ _BINDINGS = {5571972: {"FlowMapTex": "none", "LightIndexBuffer": "unlit", "Parti
 _LIGHTING = {5571972: {"zero": ["DPGITransCB"], "none": ["DPGITransGIDSRV", "BlueNoise32", "CubemapSRV"]}}
 # Families whose lit programs take their per-pixel lighting from the atlas, so draw no per-pixel pass.
 _ATLASED = {5571972}
+# The borrower's GPU draw programs, from the lender's names: Wilds has no SSR variants and no deferred-lit ones, so
+# those draw as the plain program does (their lighting is the atlas', left out as for the CPU draws).
+_GPU_PROGRAMS = {5571972: (("DeferredLighting_StochasticTransparent", "StochasticTransparent"),
+                           ("DeferredLighting", "Shader"), ("_SSR", ""))}
 _PACKS = {5571972: (".260511277", ".250206180", "natives/stm/art/vfx/vsdf/vfxshaderlist.vsdflist.1")}
 # The borrower's names for the lender's GPU buffers: Wilds' programs read the GpuEmitter block as Emitter, in the
 # same layout.
@@ -62,6 +66,9 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         for compute in (rules["draw"]["lighting"]["compute"], rules["draw"]["gpu"]["lighting"]):
             for part, names in _LIGHTING.get(version, {}).items():
                 compute[part] = [*compute[part], *names]
+        for kind in rules["draw"]["gpu"]["types"].values():
+            kind["names"] = [functools.reduce(lambda held, pair: held.replace(*pair), _GPU_PROGRAMS.get(version, ()),
+                                              name) if name else name for name in kind["names"]]
         lighting = rules["draw"]["gpu"]["lighting"]
         lighting["run"] = [*lighting["run"], *(name for name, lent in renamed.items() if lent in lighting["run"])]
     if "writers" in rules:
