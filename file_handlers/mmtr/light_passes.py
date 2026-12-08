@@ -23,7 +23,8 @@ lazy from file_handlers.tex.dxgi import DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FOR
 lazy from file_handlers.tex.qt_image_utils import parse_tex_bytes
 
 lazy from .view_fields import camera_settings, effects_on, texture_size_words, view_field_catalog_for, view_field_words
-from .engine_buffers import FRAME_BUFFERS, Camera, camera_key, frame_values, laid_out, scene_values, with_words
+from .engine_buffers import (
+    CHECKER_BOARD_BUFFER, FRAME_BUFFERS, Camera, camera_key, frame_values, laid_out, scene_values, with_words)
 lazy from .frame_clock import clock_words, follows_clock
 lazy from .game_light import display_response_catalog_for, float_word, game_light_catalog_for
 lazy from .material_preview import (
@@ -375,6 +376,9 @@ _STRUCTURED_BUFFERS = ("structured-buffer", "rw-structured-buffer")
 _BUFFERS = (*_STRUCTURED_BUFFERS, "byte-address-buffer", "rw-byte-address-buffer")
 _LIGHT_BUFFERS = ("LightInfo", "DirectionalLightParameter")
 _ENGINE_BUFFERS = ("SceneInfo", *_LIGHT_BUFFERS, *FRAME_BUFFERS, "ImageSize")
+# Words of engine buffers a game's catalog may not have captured: with no checkerboard rendering, as the volume
+# decals are drawn (checker_board_values).
+_UNCAPTURED = {CHECKER_BOARD_BUFFER: {"cbr": (0x3F800000, 0x3F800000)}}
 # The lit-image blurs clamp to these, so they hold size - 1.
 IMAGE_SIZE_FIELDS = ("ImageWidth", "ImageHeight")
 
@@ -1036,7 +1040,8 @@ class LightPasses:
         return self._copies[number, depth]
 
     def _view(self, name: str) -> dict:
-        return {**captured_constants(self.catalog).get(name, {}), **self._derived.get(name, {})}
+        return {**_UNCAPTURED.get(name, {}), **captured_constants(self.catalog).get(name, {}),
+                **self._derived.get(name, {})}
 
     def gives(self, name: str) -> bool:
         return name in _ENGINE_BUFFERS or bool(self._view(name)) or follows_clock(self.scene.clock, name) or (
