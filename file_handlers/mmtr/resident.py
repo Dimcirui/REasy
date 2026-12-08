@@ -167,7 +167,7 @@ class Resident:
     def refresh(self) -> None:
         for key, (buffer, make, held) in self._following.items():
             data = make()
-            if data != held:
+            if data is not held and data != held:   # makers that keep their bytes give the same object
                 self.scene.write(buffer, data)
                 self._following[key] = (buffer, make, data)
 

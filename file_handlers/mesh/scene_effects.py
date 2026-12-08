@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import struct
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
@@ -324,6 +324,9 @@ class LitFrames:
         return self._feeds[identity]
 
 
+_KEPT_MOST = 256 << 20   # bytes of packed frames an effect phase keeps
+
+
 class EffectDraws(EffectPhase, LitFrames, HazeFrames):
     def __init__(self, lit, effects: Sequence[SceneLitEffect], programs, values, refuse: Callable[[str], None]):
         super().__init__(lit, effects, programs, values, refuse)
@@ -337,6 +340,11 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         self._last: dict[int, int] = {}
         self._masters: dict[str, object] = {}
         self._fluids: dict[int, list] = {}
+        # a played frame draws two or three times and loops; what it packs is kept, see _bytes
+        self._kept: OrderedDict = OrderedDict()
+        self._kept_bytes = 0
+        self._sorted: tuple = (None, {})
+        self._keys = [effect.source.key for effect in self.effects]
         order = rule["order"]
         lit.colour_copy(number, order["copy"])
         lit.depth_copy(number, order["depth"])
@@ -376,7 +384,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                 lit.add(self.at, partial(self._hazed, part), segment=segment, keyed=True)
 
     def _current(self) -> dict[tuple, object]:
-        now = tuple(self.values.now.get(effect.source.key, -1) for effect in self.effects)
+        held = self.values.now   # called once a buffer each draw, so kept lean
+        now = (held.get(self._keys[0], -1),) if len(self._keys) == 1 else tuple(held.get(key, -1) for key in self._keys)
         if self._now is None or self._now[0] != now:
             self._now = self._gathered(now)
         return self._now[1]
@@ -410,7 +419,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                 made.append((draw, self._steps[kind] or []))
         drawn = [draw for draw, _ in made]
         steps = [(flat_priority(self.rule, draw) if draw.flat else priority, held) for draw, priority, (_, held)
-                 in zip(drawn, sort_priorities(self.rule, self.lit.scene.camera, drawn), made)]
+                 in zip(drawn, self._priorities(drawn), made)]
         held = {draw.layer for draw in self._now[1].values()}
         first = next((name for name in ("under", "solid") if name in held), "")
         if (layer == first if first else sub == self._first and not layer) and self._now[3] and any(
@@ -422,6 +431,23 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                 return []
         return steps
 
+    def _camera(self) -> tuple:
+        camera = self.lit.scene.camera
+        return (np.asarray(camera.view, np.float32).tobytes(), float(camera.near), float(camera.far),
+                bool(camera.orthographic))
+
+    def _priorities(self, draws: list, precalc: str = "") -> list[int]:
+        """sort_priorities of ``draws``, once a frame and view; precalc ones sort as if unbiased and behind."""
+        stamp = (self._now[0], self._camera())
+        if self._sorted[0] != stamp:
+            self._sorted = stamp, {}
+        key = (precalc, *map(id, draws))
+        held = self._sorted[1].get(key)
+        if held is None:
+            shown = [replace(draw, bias=0.0, front=False) for draw in draws] if precalc else draws
+            held = self._sorted[1][key] = sort_priorities(self.rule, self.lit.scene.camera, shown)
+        return held
+
     def _sized(self) -> None:
         if self._size != tuple(self.lit.scene.size):
             self._size, self._steps, self._passes = tuple(self.lit.scene.size), {}, {}
@@ -430,10 +456,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
     def _precalcs(self) -> list[tuple[int, list[int]]]:
         self._sized()
         self._flowed()
-        made = [(replace(draw, bias=0.0, front=False), self._precalc(kind)) for kind, draw in self._current().items()
-                if draw.precalc]
-        return list(zip(sort_priorities(self.rule, self.lit.scene.camera, [draw for draw, _ in made]),
-                        [steps for _, steps in made]))
+        made = [(draw, self._precalc(kind)) for kind, draw in self._current().items() if draw.precalc]
+        return list(zip(self._priorities([draw for draw, _ in made], "precalc"), [steps for _, steps in made]))
 
     def _dissolver(self) -> bytes:
         held = self.rule["dissolve"]
@@ -445,8 +469,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
     def _prepasses(self) -> list[tuple[int, list[int]]]:
         self._sized()
         made = [(draw, self._prepass(kind)) for kind, draw in self._current().items() if draw.prepass]
-        return list(zip(sort_priorities(self.rule, self.lit.scene.camera, [draw for draw, _ in made]),
-                        [steps for _, steps in made]))
+        return list(zip(self._priorities([draw for draw, _ in made]), [steps for _, steps in made]))
 
     def _prepass(self, kind: tuple) -> list[int]:
         if kind not in self._depths:
@@ -501,19 +524,47 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
     def _layer_size(self) -> tuple[int, int]:
         return int(self.lit.scene.size[0] * self._layer[3]), int(self.lit.scene.size[1] * self._layer[3])
 
-    def _bytes(self, kind: tuple, part: str, size: int) -> bytes:
-        draw, strip = self._current().get(kind), kind.stride
+    def _bytes(self, kind: tuple, part: str, size: int, cell: list) -> bytes:
+        # ``cell`` is this buffer's last frame, view and bytes. The same frame and view give the same bytes
+        # object, which Resident.refresh does not write again; across frames the sorted and light-indexed data is
+        # kept, so a looping play packs each frame once.
+        drawn = self._current()
+        if cell and cell[0] is self._now and (cell[1] is None or cell[1] == self._camera()):
+            return cell[2]
+        draw, strip = drawn.get(kind), kind.stride
+        sorting = draw is not None and bool(draw.sorting) and part == ("indices" if strip else "instances")
+        cell[:] = self._now, self._camera() if sorting else None, self._packing(kind, part, size, draw, sorting)
+        return cell[2]
+
+    def _packing(self, kind: tuple, part: str, size: int, draw, sorting: bool) -> bytes:
+        strip = kind.stride
         if part == "arguments":
             return bytes(size) if draw is None else struct.pack("<5I", len(draw.indices) // 2, 1, 0, 0, 0) if strip \
                 else struct.pack("<4I", draw.vertices, len(draw.instances) // (
                     self.rule["flat"]["stride"] if draw.flat else self.rule["stride"]), 0, 0)
-        data = b"" if draw is None else ordered(draw, part, self.rule, self.lit.scene.camera.view) if (
-            draw.sorting and part == ("indices" if strip else "instances")) else getattr(draw, part)
-        if part == "instances" and data and draw.lights:
-            held = np.frombuffer(data, np.uint32).reshape(-1, (strip or self.rule["stride"]) // 4).copy()
-            held[:, 6] = held[:, 6] & 0xFFFF0000 | held[:, 6] + self._now[2][kind] & 0xFFFF
-            data = held.tobytes()
+        if draw is None:
+            return bytes(size)
+        if not sorting and not (part == "instances" and draw.lights):
+            data = getattr(draw, part)
+        else:
+            key = (kind, part, self._now[0], self._camera() if sorting else None)
+            data = self._kept.get(key)
+            if data is None:
+                data = ordered(draw, part, self.rule, self.lit.scene.camera.view) if sorting else getattr(draw, part)
+                if part == "instances" and data and draw.lights:
+                    held = np.frombuffer(data, np.uint32).reshape(-1, (strip or self.rule["stride"]) // 4).copy()
+                    held[:, 6] = held[:, 6] & 0xFFFF0000 | held[:, 6] + self._now[2][kind] & 0xFFFF
+                    data = held.tobytes()
+                self._keep(key, data)
+            else:
+                self._kept.move_to_end(key)
         return data + bytes(size - len(data))
+
+    def _keep(self, key: tuple, data: bytes) -> None:
+        self._kept[key] = data
+        self._kept_bytes += len(data)
+        while self._kept_bytes > _KEPT_MOST and len(self._kept) > 1:
+            self._kept_bytes -= len(self._kept.popitem(last=False)[1])
 
     def _made(self, kind: tuple, precalc: bool = False, prepass: bool = False) -> list[int]:
         lit, rule, device = self.lit, self.rule, self.lit.device
@@ -538,7 +589,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         program, contracts = master_program(document, lit.scene.shader_target, names[hashed], pack) if material else \
             self.programs.graphics(rule["target"], SystemProgram(pack, names[hashed]))
         instances, columns, indices = self.effects[number].kinds[kind._replace(number=0)]
-        buffers = {part: (device.following((id(self), kind, part), partial(self._bytes, kind, part, size)), size)
+        buffers = {part: (device.following((id(self), kind, part), partial(self._bytes, kind, part, size, [])), size)
                    for part, size in (("instances", instances), ("columns", columns), ("indices", indices),
                                       ("arguments", 20 if strip else 16),
                                       ("constant", 0 if draw.flat else len(draw.constant)),
