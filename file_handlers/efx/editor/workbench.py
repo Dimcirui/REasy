@@ -12,6 +12,7 @@ lazy import numpy as np
 
 lazy from file_handlers.native_math import f32
 lazy from ui.editor_widgets import EmbeddedPopupComboBox, editor_strip, set_invalid, styled_label, tool_button
+lazy from ui.icons import line_icon
 
 from ui.curve_view import CurveView
 
@@ -170,16 +171,23 @@ class Workbench(QSplitter):
     def __init__(self, state, parent: QWidget | None = None):
         super().__init__(Qt.Orientation.Vertical, parent)
         self.state = state
-        # The overview and the stage side by side, so an edit read in one is seen in the other.
+        # The overview beside the stage, so an edit read in one is seen in the other, or in a tab of its own. Only the
+        # overview moves: the stage's view keeps its window.
         self.upper, self.lower = QSplitter(Qt.Orientation.Horizontal, self), QTabWidget(self)
         self.lower.setDocumentMode(True)
-        self.overview, self.stage = Overview(state, self.upper), StagePanel(state, self.upper)
+        self.tabs = QTabWidget(self.upper)
+        self.tabs.setDocumentMode(True)
+        self.overview, self.stage = Overview(state, self.upper), StagePanel(state, self.tabs)
+        self.tabs.addTab(self.stage, self.tr("Stage"))
         self.upper.addWidget(self.overview)
-        self.upper.addWidget(self.stage)
+        self.upper.addWidget(self.tabs)
         self.overview.setMinimumWidth(220)
         self.upper.setChildrenCollapsible(False)
         self.upper.setStretchFactor(1, 1)
         self.upper.setSizes([360, 640])
+        self.joiner = tool_button("dock", "", self._join)
+        self.tabs.setCornerWidget(self.joiner, Qt.Corner.TopRightCorner)
+        self._joined(False)
         self.timeline, self.curves = TimelinePanel(state, self.lower), CurvePanel(state, self.lower)
         self.lower.addTab(self.timeline, self.tr("Timeline"))
         self.lower.addTab(self.curves, self.tr("Curves"))
@@ -190,6 +198,26 @@ class Workbench(QSplitter):
         state.changed.connect(self._reload)
         state.selection_changed.connect(self._reload)
         self._reload()
+
+    def _join(self) -> None:
+        joined = self.tabs.indexOf(self.overview) < 0
+        if joined:
+            self._sizes = self.upper.sizes()
+            self.tabs.insertTab(0, self.overview, self.tr("Overview"))
+            self.tabs.setCurrentWidget(self.stage)
+        else:
+            self.tabs.removeTab(self.tabs.indexOf(self.overview))
+            self.upper.insertWidget(0, self.overview)
+            self.overview.show()
+            self.upper.setSizes(getattr(self, "_sizes", [360, 640]))
+        self._joined(joined)
+
+    def _joined(self, joined: bool) -> None:
+        self.joiner.setIcon(line_icon("split" if joined else "dock"))
+        text = self.tr("Show the Overview beside the Stage") if joined else self.tr(
+            "Show the Overview and the Stage as tabs")
+        self.joiner.setToolTip(text)
+        self.joiner.setAccessibleName(text)
 
     def holder(self) -> Item | None:
         node, structure = self.state.current, self.state.structure
