@@ -355,6 +355,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         self._now: tuple | None = None
         self.capacity = sum(effect.lights for effect in self.effects)
         self._lighting: list[int] | None = None
+        self._unlit = False
         self._temporal = [effect.temporal for effect in self.effects]
         self._feeds: dict[tuple, tuple] = {}
         self._born: set[tuple] = set()
@@ -477,13 +478,18 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                  in zip(drawn, self._priorities(drawn), made)]
         held = {draw.layer for draw in self._now[1].values()}
         first = next((name for name in ("under", "solid") if name in held), "")
+        if self._unlit:
+            # Without the particle lighting pass the lit draws would read lighting that was never written: they
+            # are left out, and the effect's other draws still show.
+            return [step for step, draw in zip(steps, drawn) if not draw.lights]
         if (layer == first if first else sub == self._first and not layer) and self._now[3] and any(
                 self._steps.get(kind, True) for kind, draw in self._now[1].items() if draw.layer != "gbuffer"):
             try:
                 steps.insert(0, (-1, self._lighting_frame()))
             except MaterialPreviewError as exc:
+                self._unlit = True
                 self.refuse(str(exc))
-                return []
+                return [step for step, draw in zip(steps, drawn) if not draw.lights]
         return steps
 
     def _camera(self) -> tuple:
