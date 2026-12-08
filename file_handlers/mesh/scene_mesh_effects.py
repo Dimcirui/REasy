@@ -304,7 +304,8 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             targets = lit.scene.gbuffer_targets()
         else:
             given, spare = lit.phase_targets(self.number), lit.scene.scratch(self.forms)
-            targets = [given[slot] if slot < len(given) and given[slot][0] == form else spare[slot]
+            targets = [given[slot] if slot < len(given) and given[slot][0] == form and given[slot][1] is not None
+                       else spare[slot]
                        for slot, form in enumerate(self.forms)]
         stencil = self.rule["mesh"]["stencils"][draw.phase]
         if stencil == "mesh":

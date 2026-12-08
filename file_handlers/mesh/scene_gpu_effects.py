@@ -222,7 +222,8 @@ class GpuEffectDraws(EffectPhase, DeviceReplays):
         before: list[int] = []
         tables = self._tables(draw, contracts, buffers, before)
         given, spare = lit.phase_targets(self.number), lit.scene.scratch(self.forms)
-        targets = [given[slot] if slot < len(given) and given[slot][0] == form else spare[slot]
+        targets = [given[slot] if slot < len(given) and given[slot][0] == form and given[slot][1] is not None
+                   else spare[slot]
                    for slot, form in enumerate(self.forms)]
         job = {"vertex_shader": bytes(program.shader("vertex").payload),
                "pixel_shader": bytes(program.shader("pixel").payload), "vertex_buffers": [],
