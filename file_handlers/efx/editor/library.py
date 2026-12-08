@@ -15,7 +15,8 @@ lazy from file_handlers.mesh import MeshFile
 lazy from file_handlers.tex.qt_image_utils import decode_tex_bytes_to_qpixmap
 lazy from file_handlers.tex.texture_quality import mip_for_largest_side
 lazy from file_handlers.uvs.uvs_file import UvsFile
-lazy from utils.resource_file_utils import resource_context_for_handler, resource_version_from_path
+lazy from utils.resource_file_utils import (resource_context_for_handler, resource_version_from_path,
+                                           streaming_companion_path)
 
 lazy from ..motion.device import Device
 lazy from ..motion.draws import Packs
@@ -96,8 +97,11 @@ class Library:
             version = resource_version_from_path(found[0], "mesh") if found else None
             try:
                 if version is not None:
+                    # Wilds keeps a mesh's vertex buffers in its streaming companion file.
+                    companion = streaming_companion_path(found[0])
+                    streamed = None if companion is None else self.host.resolve_resource(companion)
                     held = MeshFile()
-                    held.read(found[1], file_version=version)
+                    held.read(found[1], file_version=version, streaming_data=None if streamed is None else streamed[1])
                 else:
                     held = MdfFile() if found else None
                     held = held if held is not None and held.read(found[1], found[0]) else None
