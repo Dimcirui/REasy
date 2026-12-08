@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 
 lazy import numpy as np
@@ -13,7 +14,7 @@ from ..expression import name_text
 from ..model import Container, Effect, Item
 from ..schema import name_hash
 
-lazy from ..motion.capture import locus, resolved, shot
+lazy from ..motion.capture import NONE, locus, resolved, shot
 lazy from ..motion.draws import frame_draws
 lazy from ..motion.engine import unbuilt
 lazy from ..motion.fluid import FluidRecord
@@ -285,7 +286,8 @@ class Timeline:
                  actions: dict[int, str] | None = None, *, uvs=None, found=None, files=None, tables=None,
                  stop=None, motion: dict | None = None, camera: np.ndarray | None = None, device=None, owner=None,
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
-                 packs=None, view=None, mesh=None):
+                 packs=None, view=None, mesh=None, early: tuple | None = None):
+        """``early`` = (frame, call): ``call`` gets the frames drawn so far once ``frame`` is (see ``drawn_so_far``)."""
         self.rules, self.source, self.owner = rules, Stream((sample + 1) * 0x9E3779B1, rules["seed"]["bits"]), owner
         self.motion = None if motion is None else Staged(motion, effect, camera, device, resources, mirror,
                                                          None if joints is None else joints.partners, world, solid,
@@ -322,6 +324,8 @@ class Timeline:
                     self.mesh_draws.append(meshes)
                 self.loci |= {id(run.track): locus(run.emitter.motion) for run in walk(play)
                               if run.emitter.drawn and id(run.track) not in self.loci}
+                if early is not None and now == early[0] and packs is not None and (held := self.drawn_so_far()):
+                    early[1](held)
             if play.state == IDLE and play.request != START and now >= last:
                 break
         self.shots = resolved(self.shots)
@@ -521,6 +525,18 @@ class Timeline:
                 else:
                     launch.files.append(("again", path) if key in chain else self.lacked(path, "file", "unplayed"))
         return launch
+
+    def drawn_so_far(self) -> Timeline | None:
+        """A copy holding the frames drawn so far, to show while the rest are made: the same frames the whole timeline
+        will hold. None while GPU particles run, whose draws read their device's later state."""
+        if any(self.gpu_draws) or any(draw.run is not None for frame in self.mesh_draws for draw in frame):
+            return None
+        held = copy.copy(self)
+        held.draws, held.gpu_draws, held.mesh_draws, held.loci = (
+            list(self.draws), list(self.gpu_draws), list(self.mesh_draws), dict(self.loci))
+        held.shots = [[(track, final, NONE if isinstance(points, tuple) else points) for track, final, points in frame]
+                      for frame in self.shots]
+        return held
 
     def play(self, tracks: list[Track], file: bool = False, launched: str | None = None) -> EffectRun:
         runs = [self.run(track, launched, not file) for track in tracks
