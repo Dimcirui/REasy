@@ -244,6 +244,8 @@ class StagePanel(QWidget):
         codes = {"gpu": self.tr("GPU particles"), "lives": self.tr("no particle run"),
                  "gui": self.tr("GUI effects, which their GUI draws in game"),
                  REFUSED: self.tr("started by an emitter not built")}
+        if timeline.motion is None:   # the pass before staging has no particles; the staged one follows
+            return self.tr("Preparing playback…")
         missing = collections.Counter(codes.get(name, name) for track in timeline.tracks for name in track.unbuilt)
         text = self.tr("Emitters shown: {0} of {1}.").format(
             sum(id(track) in timeline.loci for track in timeline.tracks), len(timeline.tracks))
