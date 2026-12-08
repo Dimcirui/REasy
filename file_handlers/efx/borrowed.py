@@ -16,6 +16,8 @@ import json
 from .model import Container, Effect, Item
 
 LENDERS = {5571972: 5965310}
+# Resources only the borrower's programs read, bound as the lender binds the game textures it has no use for.
+_BINDINGS = {5571972: {"FlowMapTex": "none"}}
 _PACKS = {5571972: (".260511277", ".250206180", "natives/stm/art/vfx/vsdf/vfxshaderlist.vsdflist.1")}
 
 
@@ -35,6 +37,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
     rules = json.loads(json.dumps(rules).replace(theirs, ours))
     if "draw" in rules:
         rules["draw"]["list"], rules["draw"]["suffix"] = listed, ours
+        rules["draw"]["bindings"] |= _BINDINGS.get(version, {})
     return rules
 
 
@@ -46,6 +49,11 @@ def topped_up(own: dict, lent: dict) -> dict:
             out[key] = value
         elif isinstance(value, dict) and isinstance(out[key], dict):
             out[key] = {**{name: part for name, part in value.items() if name not in out[key]}, **out[key]}
+            # A flag list the lender extends (UVSequence's attribute bits gained "rotate"): the lifted items
+            # carry the lender's fields, so its draw code reads the longer list.
+            out[key] |= {name: part for name, part in value.items() if isinstance(part, list)
+                         and isinstance(own_part := out[key][name], list) and own_part
+                         and len(own_part) < len(part) and part[:len(own_part)] == own_part}
     return out
 
 
@@ -67,6 +75,13 @@ def _lifted_fields(version: int, kind: str, fields: dict) -> dict:
     if kind == "TypeGpuPolygon" and "rotation" in fields:
         for axis, (value, spread) in zip("XYZ", out.pop("rotation")):
             out[f"rotation{axis}.s"], out[f"rotation{axis}.r"] = value, spread
+    if kind == "EffectShader":
+        # Wilds' program slots: Default, NoSoft, prepass, Shadow, TranslucentShadow, PerpixelLighting(Outdoor), -.
+        # DD2 puts its SSR pair at 2-3 and the rest two later; Wilds has no SSR programs, so the pair is the plain one.
+        for name in [name for name in fields if name.startswith("shaderHashTbl.")]:
+            table = tuple(fields[name])
+            if len(table) + 2 == len(defaults[name]):
+                out[name] = (*table[:2], *table[:2], *table[2:])
     return out
 
 

@@ -552,7 +552,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             self._hazes()["target"]] if hazed else (
             lit.scene.gbuffer_targets()) if draw.layer == "gbuffer" else given[:next(
                 (slot for slot, (form, _texture) in enumerate(given) if not form), len(given))] if (
-            draw.layer == "solid") else [given[slot] if slot < len(given) and given[slot][0] == form else spare[slot]
+            draw.layer == "solid") else [given[slot] if slot < len(given) and given[slot][0] == form and given[slot][1] is not None else spare[slot]
                                          for slot, form in enumerate(self.forms)]
         strips = rule["ribbons"]
         job = {"vertex_shader": bytes(program.shader("vertex").payload),
