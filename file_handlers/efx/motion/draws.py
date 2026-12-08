@@ -556,6 +556,8 @@ def drawn(run, packs: Packs, emitters: dict) -> EffectDraw | None:
     motion = emitter.motion
     words = motion.words
     slots = drawable(emitter, rule)
+    if not slots:   # what follows draws no billboard of none, and the material is made again when it is read
+        return None
     flip = next(test for kind, test in rule["flips"] if passes(kind, {}, words))
     flags = (passes(rule["life"], {}, words) | passes(flip, {}, words) << 1 | passes(rule["mirror"], {}, words) << 2
              | passes(rule["oriented"], {}, words) << 3)
@@ -898,12 +900,15 @@ def light_indices(instances: bytes, temporal: tuple, start: int, stride: int) ->
 
 def frame_draws(runs, packs: Packs, refused: dict, emitters: dict,
                 frame: int) -> tuple[list[EffectDraw], list[GpuDraw], list[MeshDraw]]:
-    out, gpus, meshes, rule = [], [], [], packs.rule
+    out, gpus, meshes, rule, drawing = [], [], [], packs.rule, []
     for run in runs:
         emitter = run.emitter
         motion = emitter.motion
         if motion is None or motion.unbuilt:
             continue
+        if hasattr(emitter.sequence, "drawing"):   # drawing reads each tail several times
+            emitter.sequence.drawing = {}
+            drawing.append(emitter.sequence)
         gpu = passes(rule["gpu"]["kinds"], {}, motion.words) and emitter.device is not None
         if emitter.stepped:
             (motion.vs if gpu else motion.constant).current(motion.instances, motion.engine.final(),
@@ -940,6 +945,8 @@ def frame_draws(runs, packs: Packs, refused: dict, emitters: dict,
             under = rule["under"]
             out.append(replace(made, layer=under["layer"], textures=made.textures + tuple(under["textures"].items()))
                        if passes(under["test"], {}, motion.words) else made)
+        if (len(out), len(gpus), len(meshes)) == counts:
+            continue
         record = bytes(motion.material.data) if len(out) > counts[0] else b""
         sort = sort_inputs(motion, rule, record, emitter.owner)
         for held, start, subs in zip((out, gpus), counts, (() if emitter.flat else rule["subs"]["order"],
@@ -950,4 +957,6 @@ def frame_draws(runs, packs: Packs, refused: dict, emitters: dict,
             marks = {name: bool(key >> bit & 1) for name, bit in rule["order"]["keys"].items()}
             out[counts[0]:] = [made if made.material else replace(made, **marks) for made in out[counts[0]:]]
         meshes[counts[2]:] = [replace(made, **sort | (own(made) if own else {})) for made in meshes[counts[2]:]]
+    for held in drawing:
+        held.drawing = None
     return out, gpus, meshes
