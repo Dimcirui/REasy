@@ -283,9 +283,13 @@ def summary(rows: list[Row], timeline: Timeline) -> str:
         ending = translate("EfxTimeline", "The effect does not end on its own: it runs until it is told to finish.")
     else:
         ending = translate("EfxTimeline", "The effect is still running after {0} frames.").format(timeline.length)
-    return " ".join((translate(
+    clouded = sum(any(why == "cloud" for why, _name in track.limits[SPAWNS]) for track in tracks)
+    cloud = translate(
+        "EfxTimeline", "{0} of them spawn as many particles as the owner's point cloud has points; this preview has "
+                       "no owner with a point cloud, so they spawn none.").format(clouded) if clouded else ""
+    return " ".join(filter(None, (translate(
         "EfxTimeline", "Emitters: {0}. Shown in full: {1}. Spawn schedule only: {2}. Not shown: {3}.").format(
-        len(tracks), full, part, len(tracks) - full - part), ending))
+        len(tracks), full, part, len(tracks) - full - part), cloud, ending)))
 
 
 class TimelineView(QAbstractScrollArea):
