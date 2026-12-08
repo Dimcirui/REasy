@@ -9,7 +9,7 @@ from functools import partial
 from threading import Event
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRectF, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPolygonF
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QAbstractScrollArea, QComboBox, QFrame, QHBoxLayout, QLabel, QSpinBox, QToolTip,
                                QVBoxLayout, QWidget)
 
@@ -286,6 +286,7 @@ class TimelineView(QAbstractScrollArea):
         super().__init__(parent)
         self.state, self.timeline, self.actions, self.held, self.rows = state, None, {}, [], []
         self.span, self.zoomed, self.over, self.frame = (0.0, 1.0), False, None, -1
+        self._still: tuple | None = None   # (key, pixmap) of all but the playhead
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.viewport().setMouseTracking(True)
@@ -354,8 +355,29 @@ class TimelineView(QAbstractScrollArea):
     def chosen(self) -> set[int]:
         return {id(self.state.container_of(node)) for node in self.state.selection}
 
+    def _still_key(self) -> tuple:
+        return (self.viewport().size().toTuple(), self.devicePixelRatioF(), self.verticalScrollBar().value(),
+                self.span, id(self.timeline), self.frame, id(self.over), tuple(sorted(self.chosen())),
+                tuple(map(id, self.rows)), tuple(self.actions.items()), id(self.held), self.palette().cacheKey())
+
     def paintEvent(self, _event) -> None:
+        # playing moves only the playhead, so the rest is painted once into a pixmap and reused
+        key = self._still_key()
+        if self._still is None or self._still[0] != key:
+            ratio = self.devicePixelRatioF()
+            still = QPixmap(self.viewport().size() * ratio)
+            still.setDevicePixelRatio(ratio)
+            painter = QPainter(still)
+            self._paint_still(painter, QRectF(self.viewport().rect()))
+            self._still = key, still
         painter, view = QPainter(self.viewport()), QRectF(self.viewport().rect())
+        painter.drawPixmap(0, 0, self._still[1])
+        if self.timeline is not None and self.state.staged:
+            painter.setClipRect(view.adjusted(_NAMES, 0, 0, 0))
+            painter.fillRect(QRectF(self.x_of(int(self.state.playback.frame)), 0, 2, view.height()), tone("accent"))
+        painter.end()
+
+    def _paint_still(self, painter: QPainter, view: QRectF) -> None:
         painter.fillRect(view, tone("canvas_bg"))
         if self.timeline is None:
             return painter.end()
@@ -445,8 +467,6 @@ class TimelineView(QAbstractScrollArea):
                                            QPointF(edge - 7, middle + 4)]))
         if self.frame >= 0:
             painter.fillRect(QRectF(self.x_of(self.frame), 0, 1, view.height()), tone("text_muted"))
-        if self.state.staged:
-            painter.fillRect(QRectF(self.x_of(int(self.state.playback.frame)), 0, 2, view.height()), tone("accent"))
         painter.setClipping(False)
         painter.fillRect(QRectF(_NAMES - 1, 0, 1, view.height()), tone("node_border"))
 

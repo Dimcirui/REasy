@@ -295,16 +295,23 @@ class StagePanel(QWidget):
         reach, marks = self.view.extent * _REACH, []
         if self.state.world is not None:
             marks.append(LitLines(ground(self.view.extent, self.state.world), 1.0, _GROUND, False))
-        for axis, colour in enumerate(_AXES):
-            ends = [(final[3, :3], final[3, :3] + final[axis, :3] / max(float(np.linalg.norm(final[axis, :3])), 1e-9)
-                     * reach) for _track, final, _points in shot]
-            if ends:
-                marks.append(LitLines(np.array(ends, np.float32), 2.0, colour, False))
-        for track, final, points in shot:
-            marks.append(LitPoints(placed(loci[id(track)], final), _GRAIN,
-                                   _CHOSEN if track.container is chosen else _LOCUS, False))
-            if len(points):
-                marks.append(LitPoints(points, _DOT, _CHOSEN if track.container is chosen else _LIVE, False))
+        if shot:   # one batch of lines or points per colour, the chosen emitter's drawn last
+            finals = np.array([final for _track, final, _points in shot], np.float32)
+            for axis, colour in enumerate(_AXES):
+                rows = finals[:, axis, :3]
+                lengths = np.maximum(np.linalg.norm(rows, axis=1), np.float32(1e-9))[:, None]
+                marks.append(LitLines(np.stack([finals[:, 3, :3], finals[:, 3, :3] + rows / lengths * reach], 1),
+                                      2.0, colour, False))
+            batches: dict[tuple, list] = {}
+            for track, final, points in shot:
+                mine = track.container is chosen
+                batches.setdefault((mine, _GRAIN, _CHOSEN if mine else _LOCUS), []).append(
+                    placed(loci[id(track)], final))
+                if len(points):
+                    batches.setdefault((mine, _DOT, _CHOSEN if mine else _LIVE), []).append(
+                        np.asarray(points, np.float32).reshape(-1, 3))
+            for (_mine, size, colour), parts in sorted(batches.items(), key=lambda item: item[0][:2]):
+                marks.append(LitPoints(np.concatenate(parts).astype(np.float32, copy=False), size, colour, False))
         if self.trail is not None and len(self.trail) > 1:
             marks.append(LitLines(np.stack([self.trail[:-1], self.trail[1:]], axis=1), 1.0, _LOCUS, False))
         if self.state.owner:

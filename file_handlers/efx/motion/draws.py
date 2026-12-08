@@ -659,17 +659,17 @@ def particle_order(draw: EffectDraw, rule: dict, view) -> np.ndarray:
         bits[:count] = ((y * c[1] + x * c[0]) + z * c[2] + c[3]).view(np.uint32) ^ np.uint32(0x80000000)
     else:
         bits[:count] = (held[:, 3].astype(np.float32) / np.float32(rules["divisor"])).view(np.uint32)
-    keys, every = bits.view(np.float32), np.arange(size)
+    # The game's bitonic network, pair for pair: a step's pairs are the halves of blocks twice its span, and a block
+    # sorts up or down by one bit of its number. Ties do not swap, so the order is the network's, not a stable sort.
+    keys, order = bits.view(np.float32), np.arange(size)
     for stage in range(size.bit_length() - 1):
         for step in range(stage, -1, -1):
-            low = every[every & 1 << step == 0]
-            high = low | 1 << step
-            a, b = keys[low], keys[high]
-            swap = ((b <= a) & (a != b)) == ((low >> stage >> 1 & 1) == 0)
-            low, high = low[swap], high[swap]
-            keys[low], keys[high] = keys[high], keys[low]
-            words[low], words[high] = words[high], words[low]
-    return words[:count]
+            k, o = keys.reshape(-1, 2, 1 << step), order.reshape(-1, 2, 1 << step)
+            a, b = k[:, 0], k[:, 1]
+            swap = ((b <= a) & (a != b)) == ((np.arange(len(k)) >> (stage - step) & 1) == 0)[:, None]
+            k[:, 0], k[:, 1] = np.where(swap, b, a), np.where(swap, a, b)
+            o[:, 0], o[:, 1] = np.where(swap, o[:, 1], o[:, 0]), np.where(swap, o[:, 0], o[:, 1])
+    return words[order[:count]]
 
 
 def ordered(draw: EffectDraw, part: str, rule: dict, view) -> bytes:
@@ -677,8 +677,9 @@ def ordered(draw: EffectDraw, part: str, rule: dict, view) -> bytes:
     if part == "instances":
         return np.frombuffer(draw.instances, np.uint32).reshape(-1, rule["stride"] // 4)[words[:, 1]].tobytes()
     held = np.frombuffer(draw.indices, np.uint16)
-    return b"".join(held[start:start + span].tobytes() for start, span in zip(
-        (words[:, 0] & 0xFFFF).tolist(), (words[:, 0] >> 16).tolist()))
+    starts, spans = (words[:, 0] & 0xFFFF).astype(np.int64), (words[:, 0] >> 16).astype(np.int64)
+    ends = np.cumsum(spans)
+    return held[np.repeat(starts - ends + spans, spans) + np.arange(int(ends[-1]) if len(ends) else 0)].tobytes()
 
 
 def sort_priorities(rule: dict, camera, draws) -> list[int]:
