@@ -58,6 +58,7 @@ class Sequence:
         self.runs: list[Run | None] = [None] * slots
         self.reverse, self.ended, self.fresh = [False] * slots, [False] * slots, [False] * slots
         self.marks, self.blends = [0] * slots, [np.float32(0)] * slots
+        self.drawing: dict | None = None   # a frame's tails while it is drawn, the runs left as they are
 
     def count(self, run: Run) -> int:
         return self.counts[min(run.sequence, len(self.counts) - 1)]
@@ -150,6 +151,14 @@ class Sequence:
             run.pattern, self.ended[slot] = 0 if looping else (count - 1) & 0xFF, self.ended[slot] or ending
 
     def tail(self, slots: list[int], cutting: bool) -> tuple:
+        if self.drawing is None:
+            return self._tail(slots, cutting)
+        key = tuple(slots), cutting
+        if key not in self.drawing:
+            self.drawing[key] = self._tail(slots, cutting)
+        return self.drawing[key]
+
+    def _tail(self, slots: list[int], cutting: bool) -> tuple:
         names, runs = self.rules["attributes"], [self.runs[slot] for slot in slots]
         held = np.array([run.sequence for run in runs], np.int64)
         sequence, pattern = np.minimum(held, len(self.counts) - 1), np.array([run.pattern for run in runs], np.int64)
