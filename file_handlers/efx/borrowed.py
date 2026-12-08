@@ -19,6 +19,17 @@ LENDERS = {5571972: 5965310}
 # Resources only the borrower's programs read, bound as the lender binds the game textures it has no use for.
 _BINDINGS = {5571972: {"FlowMapTex": "none"}}
 _PACKS = {5571972: (".260511277", ".250206180", "natives/stm/art/vfx/vsdf/vfxshaderlist.vsdflist.1")}
+# The borrower's names for the lender's GPU buffers: Wilds' programs read the GpuEmitter block as Emitter, in the
+# same layout.
+_RENAMED = {5571972: {"Emitter": "GpuEmitter"}}
+# GPU items the borrower's programs do not run as the lender's rules dispatch them: Wilds' meshvfx has one
+# instance program where DD2 picks one of three by count.
+_UNRUN = {5571972: ["TypeGpuMesh", "TypeGpuMeshTrail"]}
+# The borrower's GPU item records where they differ from the lender's: Wilds' Noise has no per-frame decay
+# coefficients, so its four frequency pairs are packed one after another.
+_WRITERS = {5571972: {"Noise": {"size": 32, "fields": [
+    [at * 4, "half2", f"{name}.s", f"{name}.r"] for at, name in enumerate(
+        ("lowFrequency", "lowFrequencyWidth", "highFrequency", "highFrequencyWidth"))]}}}
 
 
 def lender(version: int) -> int:
@@ -29,21 +40,23 @@ def borrowed(version: int) -> bool:
     return version in LENDERS
 
 
-def gpu_runs(version: int) -> bool:
-    """Whether the game's GPU particle programs take the lender's buffers: Wilds' read an Emitter block of their
-    own where DD2's read GpuEmitter."""
-    return version not in LENDERS
-
-
 def own_packs(version: int, rules: dict | None) -> dict | None:
-    """DD2's rules with every shader pack path moved to the borrowing game's files."""
+    """DD2's rules with every shader pack path moved to the borrowing game's files, and its GPU records and
+    buffer names where the borrower's programs differ."""
     if rules is None or version not in _PACKS:
         return rules
     theirs, ours, listed = _PACKS[version]
     rules = json.loads(json.dumps(rules).replace(theirs, ours)) | {"borrower": version}
+    renamed = _RENAMED.get(version, {})
     if "draw" in rules:
         rules["draw"]["list"], rules["draw"]["suffix"] = listed, ours
         rules["draw"]["bindings"] |= _BINDINGS.get(version, {})
+        lighting = rules["draw"]["gpu"]["lighting"]
+        lighting["run"] = [*lighting["run"], *(name for name, lent in renamed.items() if lent in lighting["run"])]
+    if "writers" in rules:
+        rules["writers"] |= _WRITERS.get(version, {})
+        rules["device"]["renamed"] = renamed
+        rules["device"]["unbuilt"] = [*rules["device"]["unbuilt"], *_UNRUN.get(version, ())]
     return rules
 
 

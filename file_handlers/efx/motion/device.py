@@ -354,6 +354,7 @@ class Run:
             self.spent += [self.item_buffer] if self.item_buffer is not None else []
             self.items, self.item_buffer = items, scene.buffer(items, 0, 0)
         bound = self.buffers | {"ItemBuffer": self.item_buffer, "GpuEmitter": scene.buffer(constants, 0, 1)}
+        bound |= {name: bound[lent] for name, lent in rules.get("renamed", {}).items()}
         if self.contour is not None:
             self.deform(deform)
             bound |= self.drawn

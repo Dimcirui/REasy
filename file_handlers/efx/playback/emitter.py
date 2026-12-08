@@ -298,9 +298,8 @@ class Emitter:
             motion.resources, motion.world, motion.solid, motion.view, tables or {}, motion.mesh)
         self.solving = None if self.item_buffer is None or ITEMS[2] not in solved else patterns or GpuSequence(
             seen, rules["sequence"], uvs, 0, blank=rules["sequence"]["item"] in self.after)
-        programs = [] if packing is None else [gpu_kind(items, rules)] if not motion.gpu_runs else list(
-            dict.fromkeys([*(name for name in packing["device"]["unbuilt"] if name in items),
-                           *self.item_buffer.unwritten]))
+        programs = [] if packing is None else list(dict.fromkeys(
+            [*(name for name in packing["device"]["unbuilt"] if name in items), *self.item_buffer.unwritten]))
         self.unbuilt = [*self.unbuilt, *programs]
         self.unfound = [] if packing is None or programs else [packing["device"]["pack"]] if motion.device is None \
             else motion.device.missing(self.item_buffer)
