@@ -17,7 +17,14 @@ from .model import Container, Effect, Item
 
 LENDERS = {5571972: 5965310}
 # Resources only the borrower's programs read, bound as the lender binds the game textures it has no use for.
-_BINDINGS = {5571972: {"FlowMapTex": "none"}}
+# Wilds' particles read their lighting from an atlas through a light index each; with every index none they skip
+# it and are lit at full strength, as the lender's are with no lighting drawn. Its GI volumes are off (zero).
+_BINDINGS = {5571972: {"FlowMapTex": "none", "LightIndexBuffer": "unlit", "ParticleLightingTexAtlasCB": "zero",
+                       "DPGITransCB": "zero", "DPGITransGIDSRV": "none"}}
+# The same for the particle lighting programs: with DPGITransCB zero they light from the sky probes, as DD2's do.
+_LIGHTING = {5571972: {"zero": ["DPGITransCB"], "none": ["DPGITransGIDSRV", "BlueNoise32", "CubemapSRV"]}}
+# Families whose lit programs take their per-pixel lighting from the atlas, so draw no per-pixel pass.
+_ATLASED = {5571972}
 _PACKS = {5571972: (".260511277", ".250206180", "natives/stm/art/vfx/vsdf/vfxshaderlist.vsdflist.1")}
 # The borrower's names for the lender's GPU buffers: Wilds' programs read the GpuEmitter block as Emitter, in the
 # same layout.
@@ -41,8 +48,8 @@ def borrowed(version: int) -> bool:
 
 
 def own_packs(version: int, rules: dict | None) -> dict | None:
-    """DD2's rules with every shader pack path moved to the borrowing game's files, and its GPU records and
-    buffer names where the borrower's programs differ."""
+    """DD2's rules with every shader pack path moved to the borrowing game's files, and its GPU records,
+    buffer names and draw bindings where the borrower's programs differ."""
     if rules is None or version not in _PACKS:
         return rules
     theirs, ours, listed = _PACKS[version]
@@ -51,6 +58,10 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
     if "draw" in rules:
         rules["draw"]["list"], rules["draw"]["suffix"] = listed, ours
         rules["draw"]["bindings"] |= _BINDINGS.get(version, {})
+        rules["draw"]["perpixel"]["drawn"] = version not in _ATLASED
+        for compute in (rules["draw"]["lighting"]["compute"], rules["draw"]["gpu"]["lighting"]):
+            for part, names in _LIGHTING.get(version, {}).items():
+                compute[part] = [*compute[part], *names]
         lighting = rules["draw"]["gpu"]["lighting"]
         lighting["run"] = [*lighting["run"], *(name for name, lent in renamed.items() if lent in lighting["run"])]
     if "writers" in rules:
