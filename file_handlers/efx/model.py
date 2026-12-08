@@ -19,6 +19,9 @@ class Container:
     name: str
     header: dict
     items: list[Item]
+    # (name, hashID) as the file stored them, when that hashID is not the name's murmur3: a tool renamed it without
+    # rehashing. The stored hash is written back while the name is unchanged.
+    held_hash: tuple[str, int] | None = None
 
 
 @dataclass(eq=False)

@@ -22,6 +22,11 @@ def _hashes(name: str, text: str | None = None) -> dict:
     return hashes if text is None else {**hashes, "stringValueHash": murmur3_hash(text.encode("utf-16-le"))}
 
 
+def container_hash(container: Container) -> int:
+    held = container.held_hash
+    return held[1] if held is not None and held[0] == container.name else _hashes(container.name)["hashMB"]
+
+
 def _parameter(rules, codec, cursor, strings, extern: bool) -> Parameter:
     values = codec.decode(cursor.take(codec.size), 0)
     name = strings.utf8()
@@ -84,9 +89,9 @@ def read_effect(data, version: int) -> Effect:
         for _ in range(header[number]):
             fields = codec.decode(cursor.take(codec.size), 0)
             name = strings.utf8()
-            if fields.pop("hashID") != _hashes(name)["hashMB"]:
-                raise EfxFormatError(f"{kind} {name!r}: hashID is not the name's murmur3")
-            rows.append(Container(name, fields, _items(rules, cursor, fields.pop("itemNum"))))
+            stored = fields.pop("hashID")
+            held = None if stored == _hashes(name)["hashMB"] else (name, stored)
+            rows.append(Container(name, fields, _items(rules, cursor, fields.pop("itemNum")), held))
         containers[kind] = rows
     taken = 0
     for item in (item for rows in containers.values() for row in rows for item in row.items):
@@ -161,7 +166,7 @@ def write_effect(effect: Effect) -> bytes:
     for kind, rows in kinds:
         for container, items in rows:
             strings.append(container.name.encode("utf-8") + b"\0")
-            body.append(records[kind].encode({**container.header, "hashID": _hashes(container.name)["hashMB"],
+            body.append(records[kind].encode({**container.header, "hashID": container_hash(container),
                                               "itemNum": len(items)}))
             tables = {id(item): update_table(rules, item, base) for item, base in _driven(rules, items)}
             for item in items:

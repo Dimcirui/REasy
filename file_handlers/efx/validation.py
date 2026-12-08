@@ -76,6 +76,11 @@ def _items(structure: Structure, effect: Effect, out: list[Problem]) -> None:
     counts = {"action": len(effect.actions), "emitter": len(effect.emitters)}
     for kind in CONTAINERS:
         for container in getattr(effect, kind):
+            if container.held_hash is not None and container.held_hash[0] == container.name:
+                out.append(Problem(WARNING, translate(
+                    "EfxValidation", "{0}: the file stores hashID {1}, not the hash of this name; it is kept "
+                                     "until the name changes").format(container.name, container.held_hash[1]),
+                    container))
             held = Counter(item.type for item in container.items)
             for name, count in held.items():
                 if count > 1 and name not in editor_table()["repeatable"]:
