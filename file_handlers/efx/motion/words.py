@@ -93,6 +93,13 @@ def first_material(items: dict[str, dict], resources, rule: dict):
     return file.materials[0] if file is not None and file.materials else None
 
 
+def mesh_unfound(items: dict[str, dict], resources, rule: dict) -> list[str]:
+    """The mesh and material an effect mesh names that are not found: without its material it is not drawn."""
+    name = next((name for name in items if name in rule["types"]), None)
+    return [] if name is None or resources is None else [
+        path for path in (items[name][rule["mesh"]], items[name][rule["path"]]) if path and resources(path) is None]
+
+
 def mesh_inputs(items: dict[str, dict], resources, rule: dict) -> dict[str, int]:
     file, mesh = material_file(items, resources, rule), material_file(items, resources, rule | {"path": rule["mesh"]})
     normals = {rule["normals"]: int(mesh is not None and mesh.header.normal_recalc_offset != 0)}

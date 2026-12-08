@@ -12,7 +12,7 @@ from .fluid import FluidParticles, FluidRecord
 from .node import texture_inputs
 from .plan import F, Instance, flat, members, resolved, zeros
 from .vertex import columns, unported, uv_words
-from .words import emitter_words, material_state, mesh_inputs, passes as word_passes, uv_bytes, visible
+from .words import emitter_words, material_state, mesh_inputs, mesh_unfound, passes as word_passes, uv_bytes, visible
 
 
 def unbuilt(items: dict[str, dict], staged, playback: dict, tables: dict) -> list[str]:
@@ -92,6 +92,11 @@ class Motion:
                  **material_state(items, staged.resources, rules["words"]["material"])}
         self.words = emitter_words(items, state, rules["words"])
         self.visible = visible(self.words, items, setup["loaded"], rules["words"]["visibility"])
+        # The files the emitter names but are not found: the ones it shows only with (its UV sequence, its flow
+        # map) and its effect mesh's mesh and material.
+        hidden = () if self.visible else (key.split("/", 1) for key, found in setup["loaded"].items() if not found)
+        self.unfound = mesh_unfound(items, staged.resources, rules["words"]["mesh_material"]) + [
+            items[item][name] for item, name in hidden if items.get(item, {}).get(name)]
         drawn, ruled = self._constants(items, staged, setup, uvs, count)
         self.instanced = None
         self.computed: list[bool] | None = None

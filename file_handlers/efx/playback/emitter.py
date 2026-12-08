@@ -305,6 +305,7 @@ class Emitter:
         self.unfound = [] if packing is None or programs else [packing["device"]["pack"]] if motion.device is None \
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
+        self.unfound = [*self.unfound, *(() if self.motion is None else self.motion.unfound)]
         self.drawn = self.motion is not None and (packing is None or self.device is not None)
         node = None if self.motion is None else self.motion.rules["draw"]["node"]
         self.node = NodeChain(self.motion, node, motion.gpu["device"]["random"], self.life,
