@@ -116,6 +116,12 @@ class StagePanel(QWidget):
             "input, not saved in the file."), self._mirror, text=self.tr("Mirror"))
         self.mirroring.setCheckable(True)
         row.addWidget(self.mirroring)
+        self.marking = tool_button("eye", self.tr(
+            "Show each emitter's place and axes and its particles as dots over the drawn effect. Off, only the effect "
+            "is shown."), self.draw, text=self.tr("Marks"))
+        self.marking.setCheckable(True)
+        self.marking.setChecked(True)
+        row.addWidget(self.marking)
         self.grounding = tool_button("grid", self.tr(
             "Give the effect a ground to hit: a plane at the height beside it, solid below, that the particles of "
             "items hitting the scene collide with, as they do with the level in game. The preview's own input, not "
@@ -301,7 +307,7 @@ class StagePanel(QWidget):
         reach, marks = self.view.extent * _REACH, []
         if self.state.world is not None:
             marks.append(LitLines(ground(self.view.extent, self.state.world), 1.0, _GROUND, False))
-        if shot:   # one batch of lines or points per colour, the chosen emitter's drawn last
+        if shot and self.marking.isChecked():   # one batch of lines or points per colour, the chosen emitter's last
             finals = np.array([final for _track, final, _points in shot], np.float32)
             for axis, colour in enumerate(_AXES):
                 rows = finals[:, axis, :3]
