@@ -14,6 +14,10 @@ from .plan import F, Instance, flat, members, resolved, zeros
 from .vertex import columns, unported, uv_words
 from .words import emitter_words, material_state, mesh_inputs, mesh_unfound, passes as word_passes, uv_bytes, visible
 
+# local-mhws: renderer values the Stage's effects are built with in place of the rules' own, as a tool asks for them
+# (efx_render's exposure: renderer_3508, the EV whose exp2 is EvPow2).
+SCENE_INPUTS: dict[str, float] = {}
+
 
 def unbuilt(items: dict[str, dict], staged, playback: dict, tables: dict) -> list[str]:
     rules = staged.rules
@@ -174,7 +178,7 @@ class Motion:
             rules["words"]["capacity"]: count} | {key: int(setup["loaded"][f"{item}/{name}"])
                                                    for key, (item, name) in rules["words"]["loaded"].items()
                                                    if item in items}
-        inputs |= texture_inputs(uvs, self.words, staged.device, rules["words"]["texture"])
+        inputs |= texture_inputs(uvs, self.words, staged.device, rules["words"]["texture"]) | SCENE_INPUTS
         overlay = rules["words"]["overlay"]
         inputs |= {key: setup["rooted"][overlay["item"]][value] if isinstance(value, str) else value
                    for key, value in overlay["inputs"].items()} if overlay["item"] in setup["rooted"] else {}

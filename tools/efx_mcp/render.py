@@ -51,7 +51,14 @@ def _editor(session, held, size):
     if tabs is not None:   # the stage stands beside the overview, in no tabs of its own
         tabs.setCurrentWidget(stage)
     _pump(app, 0.3)
-    for _ in range(4):   # the window grows until the Stage's own view is the size asked for
+    _fit(app, editor, stage, size)
+    return editor, stage, editor.findChildren(TimelinePanel)[0]
+
+
+def _fit(app, editor, stage, size) -> None:
+    """Grows the window until the Stage's own view is the size asked for, or as near as the window's least size
+    lets it; ``_framed`` cuts what is left over."""
+    for _ in range(4):
         view = stage.view
         if view is None:
             break
@@ -60,7 +67,29 @@ def _editor(session, held, size):
             break
         editor.resize(max(400, editor.width() + dw), max(300, editor.height() + dh))
         _pump(app, 0.3)
-    return editor, stage, editor.findChildren(TimelinePanel)[0]
+
+
+def _framed(image, size):
+    """The middle of ``image`` at the aspect asked for, scaled to the size asked for."""
+    from PySide6.QtCore import QRect, Qt
+    width, height = int(size[0]), int(size[1])
+    if (image.width(), image.height()) == (width, height):
+        return image
+    scale = min(image.width() / width, image.height() / height)
+    cut_w, cut_h = round(width * scale), round(height * scale)
+    cut = image.copy(QRect((image.width() - cut_w) // 2, (image.height() - cut_h) // 2, cut_w, cut_h))
+    return cut if (cut_w, cut_h) == (width, height) else cut.scaled(
+        width, height, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
+def _read(app, preview) -> list:
+    box = []
+    preview.image_read.connect(box.append)
+    preview._image_of = None
+    preview.read_image()
+    _wait(app, lambda: bool(box), 60)
+    preview.image_read.disconnect(box.append)
+    return box
 
 
 def _preview(editor):
@@ -88,12 +117,32 @@ def _points(timeline, frames: list[int]) -> np.ndarray:
     return np.concatenate(rows) if rows else np.zeros((0, 3))
 
 
+_BACKGROUND = (0.08, 0.08, 0.08, 1.0)   # the scene preview's own
+# Particles closer together than this are framed as a metre: their meshes' size is not in the points.
+_LEAST = 0.01
+
+
 def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch, fit: str, sample: int,
-             markers: bool, zoom: float = 1.0) -> dict:
+             markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None) -> dict:
+    """``background``: [r, g, b] 0..255 behind the effect. ``exposure``: the scene's EV, whose exp2 effects multiply
+    their colour by (EvPow2); the Stage's own is 0."""
     import ui.scene.device_frames as frames_module
-    frames_module._PREVIEW_MOST = max(int(size[0]), int(size[1]))   # the editor's own read-back keeps at most 640
+    from file_handlers.efx.motion import engine
+    engine.SCENE_INPUTS.clear()
+    if exposure is not None:
+        engine.SCENE_INPUTS["renderer_3508"] = float(exposure)
+    frames_module._PREVIEW_MOST = 1 << 14   # the view as drawn; ``_framed`` makes it the size asked for
     app = session.app()
     editor, stage, panel = _editor(session, held, size)
+    marking = stage.marking.isChecked()
+    stage.marking.setChecked(bool(markers))
+    try:
+        return _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers, zoom, background)
+    finally:
+        stage.marking.setChecked(marking)
+
+
+def _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers, zoom, background) -> dict:
     state = stage.state
     wanted = max(_RATE, int(math.ceil((max(frames) + 1) / _RATE)) * _RATE)
     old = state.timeline
@@ -104,6 +153,13 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         raise RuntimeError("the timeline did not finish building")
     timeline = state.timeline
     view = stage.view
+    shade = _BACKGROUND if background is None else (*(min(max(float(c), 0.0), 255.0) / 255.0 for c in background), 1.0)
+    if getattr(view, "_background", shade) != shade:
+        view._background = shade
+        view._device_moved(())
+    state.playback.set_frame(float(frames[0]))   # the timeline drawn, the panels beside the Stage take their room
+    _pump(app, 0.5)
+    _fit(app, editor, stage, size)
     camera = view.freecam
     if yaw is not None:
         camera.yaw = float(yaw)
@@ -113,6 +169,10 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
     def aim(points) -> None:
         if not len(points):
             return
+        low, high = points.min(axis=0), points.max(axis=0)
+        if float(np.max(high - low)) < _LEAST:   # one particle (a mesh emitter's): aim at a metre around it
+            middle = (low + high) * 0.5
+            points = np.array((middle - 0.5, middle + 0.5))
         view.fit_points(points)
         forward = camera.rotation() @ np.array((0.0, 0.0, -1.0), np.float32)
         camera.pos = (np.asarray(view.center, np.float32) - forward * max(float(view.extent) * 1.8 * zoom, 0.05)
@@ -127,6 +187,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             aim(_points(timeline, [frame]))
         state.playback.set_frame(float(frame))
         _pump(app, 0.5)
+        _fit(app, editor, stage, size)   # the panels beside the Stage take their room once the timeline is drawn
         if not markers:
             stage.tool.shown = ()
             view.edit_tool_changed()
@@ -136,18 +197,18 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             raise RuntimeError("the Stage has no drawn view")
         preview = _preview(editor)
         _pump(app, 1.5)
-        box = []
-        preview.image_read.connect(box.append)
-        preview._image_of = None
-        preview.read_image()
-        _wait(app, lambda: bool(box), 60)
-        preview.image_read.disconnect(box.append)
+        if not markers:   # the Stage draws its marks again as the timeline settles; the ground's lines too
+            stage.tool.shown = ()
+            view.edit_tool_changed()
+            _pump(app, 0.3)
+        box = _read(app, preview)
         frame_state = getattr(preview, "_frame", None)
         refused = getattr(frame_state, "effects_refused", "") or refused
         if not box or isinstance(box[0], Exception) or box[0] is None:
             saved.append({"frame": frame, "error": repr(box[0]) if box else "no image came back"})
             continue
         path = os.path.join(out, f"frame_{frame:04d}.png")
+        box[0] = _framed(box[0], size)
         box[0].save(path)
         saved.append({"frame": frame, "path": path, "size": [box[0].width(), box[0].height()],
                       "particles": int(len(_points(timeline, [frame])))})

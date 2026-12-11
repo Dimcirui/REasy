@@ -100,13 +100,18 @@ TOOLS = {
                    "out; images come back inline unless inline is false. fit: frame (aim at each frame's "
                    "particles), all (one camera for all frames), none (keep the last camera). yaw / pitch in "
                    "degrees (yaw 0 looks along -Z, 90 along -X; pitch -80..80), zoom > 1 steps back. not_drawn "
-                   "lists what the renderer refused, e.g. lit (Dl) programs.",
+                   "lists what the renderer refused, e.g. lit (Dl) programs. background: [r, g, b] 0..255 (default "
+                   "near black); a bright one tells additive from alpha-blended. exposure: the scene's EV (default 0), "
+                   "whose exp2 is the EvPow2 effects multiply their colour by; the game's day and night values are "
+                   "not known here.",
                    _schema({"name": _ADDRESS["name"], "frames": {"type": "array", "items": {"type": "integer"}},
                             "out": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"},
                             "yaw": {"type": "number"}, "pitch": {"type": "number"}, "zoom": {"type": "number"},
                             "fit": {"type": "string", "enum": ["frame", "all", "none"]},
                             "sample": {"type": "integer"}, "markers": {"type": "boolean"},
-                            "inline": {"type": "boolean"}}, ["name", "frames", "out"])),
+                            "inline": {"type": "boolean"},
+                            "background": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                            "exposure": {"type": "number"}}, ["name", "frames", "out"])),
 }
 
 
