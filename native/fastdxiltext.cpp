@@ -5797,6 +5797,67 @@ void cbuffer_usage(const std::vector<V> &lines, PyObject *prepared, VMap<V> &def
     throw Fail();
 }
 
+// Templated object classes (StructuredBuffer<T>, ...) carry a template-argument property in their struct annotation
+// (kDxilTemplateArgumentsTag 0 and the argument list). The carrier's reflection is a validator 0.0 module and keeps it;
+// in a program module DXC 1.8.2505 and later assert on it, and DXC leaves it out of its own programs.
+void drop_object_template_arguments(V annotations, VMap<V> &definitions, Arena &arena) {
+    auto row_of = [&](V digits) -> V * {
+        auto found = definitions.find(integer_text(digits, arena));
+        return found == definitions.end() ? nullptr : &found->second;
+    };
+    numbered_each(annotations, '!', [&](size_t, size_t start, size_t end) {
+        V *list = row_of(annotations.substr(start, end - start));
+        V number;
+        if (!list || !metadata_number(*list, number) || !at(*list, 1 + number.size(), " = !{i32 0,")) return;
+        V row = *list;
+        for (size_t open = find(row, "%\""); open != NPOS; open = find(row, "%\"", open + 2)) {
+            size_t close = find_char(row, '"', open + 2);
+            if (close == NPOS) return;
+            V name = row.substr(open + 2, close - open - 2);
+            if (!(starts(name, "class.") || starts(name, "hostlayout.class.")) || find_char(name, '<') == NPOS) continue;
+            if (!at(row, close + 1, " undef, !")) continue;
+            size_t digits_start = close + 10, digits_end = digits_start;
+            while (digits_end < row.size() && decimal(row[digits_end])) ++digits_end;
+            V *annotation = row_of(row.substr(digits_start, digits_end - digits_start));
+            V annotation_number;
+            if (!annotation || !metadata_number(*annotation, annotation_number)) continue;
+            V text = *annotation;
+            size_t body = find(text, "!{");
+            if (body == NPOS || text.empty() || text.back() != '}') continue;
+            S rebuilt(text.substr(0, body + 2));
+            bool first = true, dropped = false;
+            V operands = text.substr(body + 2, text.size() - body - 3);
+            size_t from = 0;
+            while (from <= operands.size()) {
+                size_t comma = find_char(operands, ',', from);
+                V operand = operands.substr(from, comma == NPOS ? NPOS : comma - from);
+                while (!operand.empty() && space(operand.front())) operand.remove_prefix(1);
+                V child_number;
+                V *child = operand.size() > 1 && operand[0] == '!' ? row_of(operand.substr(1)) : nullptr;
+                if (child && metadata_number(*child, child_number)) {
+                    V tail = child->substr(1 + child_number.size());
+                    // " = !{i32 0, !<list>}": the template-argument property
+                    if (starts(tail, " = !{i32 0, !") && tail.back() == '}' &&
+                        decimals(tail, 13) == tail.size() - 1) {
+                        dropped = true;
+                        if (comma == NPOS) break;
+                        from = comma + 1;
+                        continue;
+                    }
+                }
+                if (!first) append_literal(rebuilt, ", ");
+                first = false;
+                rebuilt += operand;
+                if (comma == NPOS) break;
+                from = comma + 1;
+            }
+            if (!dropped) continue;
+            rebuilt.push_back('}');
+            *annotation = kept(arena, rebuilt);
+        }
+    });
+}
+
 PyObject *attach_reflection(PyObject *assembly_object, PyObject *prepared, PyObject *classes) {
     Arena arena;
     Ref reflection(attribute(prepared, "reflection"));
@@ -5894,6 +5955,7 @@ PyObject *attach_reflection(PyObject *assembly_object, PyObject *prepared, PyObj
         });
         annotations_text.push_back('}');
         *annotations = V(annotations_text);
+        drop_object_template_arguments(*annotations, definitions, arena);
     }
     VSet closure;
     std::vector<V> pending;
