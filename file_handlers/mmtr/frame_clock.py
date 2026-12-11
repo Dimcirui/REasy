@@ -91,6 +91,11 @@ frame_clock_catalog_for = catalog_reader(CATALOG_DIRECTORY, catalog_from_dict, F
 class FrameClock:
     def __init__(self, catalog: FrameClockCatalog):
         self.catalog = catalog
+        self.restart()
+
+    def restart(self) -> None:
+        """Back to the clock's start, in place: the programs drawn hold this clock."""
+        catalog = self.catalog
         self.time = self.previous = 0
         self.frame = 0
         self._begun = False

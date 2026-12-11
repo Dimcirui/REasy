@@ -1,0 +1,17 @@
+{
+ "format": 1,
+ "game": "MHWS",
+ "resource_version": 240906211,
+ "buffer": "EnvironmentInfo",
+ "time": "timeMillisecond",
+ "day": 86400000,
+ "scale": 1.0,
+ "frame": "frameCount",
+ "odd": "isOddFrame",
+ "previous": "prevTimeMillisecond",
+ "parameters": "userGlobalParams",
+ "timers": [
+  {"word": 0, "per_second": 1000.0, "period": 120000.0}
+ ],
+ "mirrors": {}
+}

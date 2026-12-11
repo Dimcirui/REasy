@@ -478,15 +478,26 @@ class LitDrawer(DeviceDrawer):
         self._shown_for: tuple | None = None
         self._shown_times = 0
         self._clock: FrameClock | None = None
+        # The frame the clock has run to when it follows an effect's frames, or None when each draw steps it.
+        self._clocked: int | None = None
 
-    def _ticked(self, profile, seconds: float) -> FrameClock | None:
+    def _ticked(self, profile, seconds: float, frame: int | None = None) -> FrameClock | None:
+        """``frame``: an effect's frame, whose time the clock stands at, ``frame + 1`` steps of ``seconds``, so the
+        same frame draws the same; without one each draw steps the clock."""
         catalog = frame_clock_catalog_for(profile)
         if catalog is None:
-            self._clock = None
+            self._clock = self._clocked = None
             return None
         if self._clock is None or self._clock.catalog is not catalog:
-            self._clock = FrameClock(catalog)
-        self._clock.step(seconds)
+            self._clock, self._clocked = FrameClock(catalog), None
+        if (frame is None) != (self._clocked is None) or frame is not None and frame < self._clocked:
+            self._clock.restart()
+            self._clocked = None if frame is None else -1
+        if frame is None:
+            self._clock.step(seconds)
+        while frame is not None and self._clocked < frame:
+            self._clock.step(seconds)
+            self._clocked += 1
         return self._clock
 
     def _antialias(self, camera: Camera, still, antialiased: bool, framed=None) -> Camera:

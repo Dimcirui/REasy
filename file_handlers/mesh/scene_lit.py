@@ -806,7 +806,9 @@ class SceneLitDrawer(LitDrawer):
         the same view (material values move it), placements and objects, drawn ``FRAMES`` times running where passes
         carry outputs on."""
         mesh, passes, _overlay, strands = drawn
-        if strands is not None or mesh.streaming or mesh.refills != self._refills or mesh.clocked:
+        # A clock that follows the Stage's effect frames stands while they do.
+        if strands is not None or mesh.streaming or mesh.refills != self._refills \
+                or mesh.clocked and self._clocked is None:
             return False
         if self._still is not None:
             return self._settled
@@ -875,7 +877,9 @@ class SceneLitDrawer(LitDrawer):
             return SceneLitFrame(view, False, {}, ())
         profile = mmtr_profile_for_game(content.game)
         catalog = light_pass_catalog_for(profile)
-        self._ticked(profile, 1.0 / rate)
+        # The Stage's effect frames are 1/60 s apart, and the materials' engine time follows them.
+        frame = max(effects.values()) if effects else None
+        self._ticked(profile, 1.0 / rate if frame is None else 1.0 / 60.0, frame)
         if self._bound is None:
             self._materials, self._bound, self._contexts, self._context_numbers = {}, {}, {}, {}
             self._bind(content, profile, catalog, 0)
@@ -960,7 +964,8 @@ class SceneLitDrawer(LitDrawer):
                              lods_refused="; ".join(self._lods_refused),
                              render_targets_refused=self._render_targets_refused,
                              shallow_waters_refused=self._shallow_waters_refused,
-                             effects_refused=self._effects_refused, clocked=drawn[0].clocked)
+                             effects_refused=self._effects_refused,
+                             clocked=drawn[0].clocked and self._clocked is None)
 
     def _bind(self, content: SceneLitContent, profile, catalog, start: int) -> None:
         """Binds the parts of the objects from ``start`` not bound yet."""
