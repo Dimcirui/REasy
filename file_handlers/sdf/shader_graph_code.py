@@ -11,6 +11,15 @@ from .shader_graph import ShaderGraphError, ShaderGraphNodeExtension, ShaderPin,
 lazy from .shader_graph_math import NUMERIC_VALUE_TYPES
 
 CODE_KIND = "code"
+# Use the graph's existing resource pin identifiers. Only read-only inputs may
+# carry objects. Output values must still support numeric zero-initialization.
+_RESOURCE_INPUTS = {
+    "texture1d": "Texture1D<float4>", "texture1darray": "Texture1DArray<float4>",
+    "texture2d": "Texture2D<float4>", "texture2darray": "Texture2DArray<float4>",
+    "texture3d": "Texture3D<float4>", "texturecube": "TextureCube<float4>",
+    "texturecubearray": "TextureCubeArray<float4>", "sampler": "SamplerState",
+    "comparison_sampler": "SamplerComparisonState",
+}
 MAX_CODE_BYTES = 64 * 1024
 MAX_CODE_PINS = 16
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -27,7 +36,7 @@ def code_pins(properties, direction: str) -> tuple[tuple[str, str], ...]:
         name, value_type = str(row.get("name", "")), str(row.get("type", ""))
         if not _IDENTIFIER.fullmatch(name) or name.startswith("REasy"):
             raise ShaderGraphError(f"{name!r} is not a usable name for a Code node pin.")
-        if value_type not in NUMERIC_VALUE_TYPES:
+        if value_type not in NUMERIC_VALUE_TYPES and not (direction == "inputs" and value_type in _RESOURCE_INPUTS):
             raise ShaderGraphError(f"A Code node pin cannot have type {value_type!r}.")
         result.append((name, value_type))
     return tuple(result)
@@ -82,7 +91,7 @@ def _helper_name(properties, output: str) -> str:
 
 def code_helpers(node, _contract=None) -> str:
     inputs, outputs = validate_code(node.properties)
-    parameters = ", ".join(f"{value_type} {name}" for name, value_type in inputs)
+    parameters = ", ".join(f"{_RESOURCE_INPUTS.get(value_type, value_type)} {name}" for name, value_type in inputs)
     declarations = "\n".join(f"    {value_type} {name} = ({value_type})0;" for name, value_type in outputs)
     body = "\n".join("    " + line for line in str(node.properties.get("body", "")).splitlines())
     return "\n\n".join(

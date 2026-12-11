@@ -590,8 +590,8 @@ def _buffer_properties(form, node, update):
 def _code_properties(form, node, apply):
     inputs = QLineEdit(code_pin_text(node.properties, "inputs"))
     outputs = QLineEdit(code_pin_text(node.properties, "outputs"))
-    for field in (inputs, outputs):
-        field.setPlaceholderText(translate("SdfShaderGraphEditor", "float3 colour, float2 uv"))
+    inputs.setPlaceholderText(translate("SdfShaderGraphEditor", "texture2d map, sampler smp, float2 uv"))
+    outputs.setPlaceholderText(translate("SdfShaderGraphEditor", "float3 colour, float2 uv"))
     body = QPlainTextEdit(str(node.properties.get("body", "")))
     body.setMinimumHeight(180)
     body.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)

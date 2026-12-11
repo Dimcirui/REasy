@@ -49,7 +49,7 @@ surface = next(n for n in graph.nodes if n.kind == "material_surface")
 | `texture_coordinates` | — | 出 `value` |
 | `sample_texture` | `dimension`、`mode`（`bias` 时有 `mip_bias` 入口） | 入 `texture`、`sampler`、`coordinates`，出 `rgba` |
 | `material_texture` | 由工程生成 | 出 `texture_object`、`sampler_object`；也可直接出分量（`r`、`rgb` 等），入 `coordinates` |
-| `code` | `inputs`、`outputs`（`[{"type", "name"}]`）、`body`（HLSL 语句） | 引脚即 `inputs`、`outputs` 的 `name`。只接数值类型，不能传贴图或采样器 |
+| `code` | `inputs`、`outputs`（`[{"type", "name"}]`）、`body`（HLSL 语句） | 引脚即 `inputs`、`outputs` 的 `name`。输入可接数值、`texture2d` 等只读纹理和 `sampler` 或 `comparison_sampler`。输出限数值，例如输入 `texture2d mapIn, sampler smp, float2 uv`，输出 `float4 rgba`，代码 `rgba = mapIn.Sample(smp, uv);` |
 | `resource_dimensions` | `resource_type` | 入 `resource`、`mip`，出 `width`、`height` |
 | `branch` | 见下节 | 入 `condition` 与两臂的输入，出两臂的结果 |
 | `re_engine_where_available` | `value_type` | 入 `value`、`otherwise`：pass 有 `value` 的来源就用它，否则用 `otherwise` |
@@ -79,7 +79,7 @@ properties = arm_branch_properties(
 node = graph.add_node("branch", properties=properties)
 ```
 
-两臂的输入可以是贴图与采样器（Code 节点不行），结果只能是数值。条件为假时不执行真臂里的采样。
+两臂和 Code 节点的输入都可以是贴图与采样器，结果只能是数值。条件为假时不执行真臂里的采样。
 
 ## 表面数据
 
