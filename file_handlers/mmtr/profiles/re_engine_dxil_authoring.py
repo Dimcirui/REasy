@@ -390,7 +390,10 @@ def _carrier_source(
     retained_resources: frozenset[str] = frozenset(),
     surface_plan: tuple = (),
     material_instances: str = "",
+    optional_resources: frozenset[str] = frozenset(),
 ) -> str:
+    """``optional_resources``: resources the carrier declares but does not touch, so the program declares one (in
+    dx.resources and so in PSV0) only where the generated code reads it."""
     if contract.stage not in {"pixel", "vertex", "compute"}:
         raise ShaderGraphError(f"Material DXIL carrier does not yet support {contract.stage} shaders.")
     reads_material = bool(material_expressions) or any(edit.material or edit.address for edit in surface_plan)
@@ -441,7 +444,7 @@ def _carrier_source(
         if resource is instances and resource.input_type == "structured-buffer":
             structured_layout = _instance_words(resource)
         lines.extend((_resource_declaration(resource, structured_layout), ""))
-        if touch_contract or resource.name in retained_resources:
+        if (touch_contract and resource.name not in optional_resources) or resource.name in retained_resources:
             touches.extend(_touch_resource(resource))
 
     if reads_material:
@@ -594,7 +597,8 @@ def _carrier_source(
         sampleable = next(
             (
                 item
-                for item in resources
+                # A texture the carrier keeps anyway: sampling an optional one would declare it.
+                for item in sorted(resources, key=lambda item: item.name in optional_resources)
                 if item.input_type == "texture"
                 and item.return_type in {"float", "unorm", "snorm"}
                 and item.dimension
@@ -1068,9 +1072,20 @@ def _prepare_dxil_job(
         ))
     from ..material_region_read import per_build
     thread_group_size = native_metadata.thread_group_size()
+    # A material texture the native program does not bind and no native read is redirected to is read only by the
+    # generated code. Touching it would keep it declared in every pass, read or not; a pass declaring a texture it
+    # never reads renders black (RE9, 2026-11-28), and its record would bind it for nothing.
+    native_slots = {(item.register_class, int(item.register_space), int(item.bind_point))
+                    for item in source_contract.resources}
+    redirected = {("t", int(target[0]), int(target[1])) for target in texture_overrides.values() if len(target) == 2}
+    optional = frozenset(
+        item.name for item in candidate_contract.resources
+        if item.sampleable and int(item.register_space) == 0
+        and (slot := ("t", 0, int(item.bind_point))) not in native_slots and slot not in redirected
+    )
     source = per_build("carrier_sources", (
         carrier_contract, entry_point, tuple(expressions.items()), helpers, tuple(material_expressions.items()),
-        material_buffer_size, thread_group_size, tuple(surface_plan), material_instances,
+        material_buffer_size, thread_group_size, tuple(surface_plan), material_instances, optional,
     ), lambda: _carrier_source(
         carrier_contract,
         entry_point=entry_point,
@@ -1081,6 +1096,7 @@ def _prepare_dxil_job(
         thread_group_size=thread_group_size,
         surface_plan=tuple(surface_plan),
         material_instances=material_instances,
+        optional_resources=optional,
     ))
     passes = list(_DXIL_OPTIMIZER_PASSES)
     if surface_plan:

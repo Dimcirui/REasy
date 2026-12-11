@@ -1649,12 +1649,11 @@ def _augment_material_textures(
                     f"{definition.name} is {definition.dimension}, but the target slot is {resource.dimension}."
                 )
             continue
-        if same_profile and (target_name in source_names or str(definition.source_name or "") in source_names):
-            # A texture of the master that this pass does not bind: the native code reads it another way (bindless
-            # table) or not at all, so it gets no fixed slot. An unused slot still lands in dx.resources / PSV0 and
-            # in the record's SRV table, and RE9 renders the pass black with it (tested 2026-11-28).
-            continue
-
+        # A texture this pass does not bind natively (one the project added, or one of the master the native code
+        # reads another way or not at all) gets a free register, so the graph can read it here. The pass declares it
+        # only if its code reads it: the DXIL carrier does not keep such a texture alive (re_engine_dxil_authoring
+        # optional resources), and FXC and the SPIR-V binding plan drop what the code does not read. The record binds
+        # only what the compiled shader declares (finish_route's used textures).
         bind_point = free_register(document, replace(contract, resources=tuple(resources)), stage, "t")
         if bind_point is None:
             raise MaterialBuildError(
