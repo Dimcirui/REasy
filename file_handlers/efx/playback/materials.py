@@ -11,6 +11,7 @@ from utils.hash_util import murmur3_hash_ascii
 
 from ..items import row_words, updated_rows
 from ..rules import effect_rules
+from ..schema import name_hash
 from .formula import Solver, lane_byte
 
 
@@ -73,7 +74,24 @@ class Materials:
         base, rows = material_values(material)
         self.rule, self.item = rule, item
         self.per_slot, particle_random, self.clipped, self.expressed, resets = flags
-        self.slotted, self.readings, self.first = self.per_slot and rule["solve"] == "particle", None, False
+        # Wilds TypeMesh expressions can share the emitter's other readings, but TIMER
+        # must advance from each birth. Keep emitter-wide clips on their original
+        # timeline when the file explicitly disables per-particle clip playback.
+        self.age_entries = {}
+        express = rule["expression"]
+        self.age_origin = {}
+        if (formula.get("effect_version", version) == 5571972 and rule["item"] == "TypeMesh" and self.expressed
+                and (self.per_slot or rule["clip"]["item"] not in fields)):
+            timers = {name_hash(name) for name, kind in formula["variables"].items() if kind == "timer"}
+            for at, entry in enumerate(fields.get(express["item"], {}).get(express["rows"], ())):
+                variables = entry["solver"]["variables"]
+                indices = [i for i, v in enumerate(variables) if v["identifier"] == formula["identifiers"]["override"]
+                           and v["hashID"] in timers]
+                if indices:
+                    self.age_entries[at] = indices
+        self.per_slot = self.per_slot or bool(self.age_entries)
+        self.slotted = bool(self.age_entries) or self.per_slot and rule["solve"] == "particle"
+        self.readings, self.first = None, False
         found = [next((at for at, row in enumerate(rows) if row[0] == murmur3_hash_ascii(name)), -1)
                  for name in rule["found"]]
         params, listed = [], item[rule["rows"]]
@@ -113,7 +131,9 @@ class Materials:
     def solve(self, readings, first: bool) -> None:
         if self.slotted:
             self.readings, self.first = readings, first
-            return
+            if not self.age_entries:
+                return
+            # Evaluate once to preserve RNG order and non-time variables.
         self.solved(readings, first)
 
     def solved(self, readings, first: bool) -> None:
@@ -146,15 +166,44 @@ class Materials:
         if self.timed:
             self.state.clip(slot, spawning, float(ratio), float(delta), self.expressed, seeds.seed, seeds.state)
         if self.expression and self.slotted:
+            if self.age_entries and spawning and motion is not None:
+                # The first motion step can be 0 at frame zero and 1 on subsequent births.
+                self.age_origin[slot] = motion.engine.record(slot)["frame"] - self.readings.step
             self.state.express(self.particle(slot, serial, motion), slot, spawning, self.clipped, seeds.seed,
-                               seeds.state, self.first)
+                               seeds.state, spawning if self.age_entries else self.first)
         elif self.expression:
             self.state.express(None, slot, spawning, self.clipped, seeds.seed, seeds.state)
 
     def particle(self, slot: int, serial: int, motion) -> tuple:
+        if self.age_entries:
+            if motion is None:
+                return tuple(map(float, self.results.ravel()))
+            age = np.float32(motion.engine.record(slot)["frame"] - self.age_origin.get(slot, 0))
+            results = self.results.copy()
+            for at, indices in self.age_entries.items():
+                entry, solver = self.entries[at], self.solvers[at]
+                if entry["isRangeResult"] and self.legacy["range"]:
+                    continue
+                variables = [solver.variables[i] for i in indices]
+                saved = [(v.value, v.lanes) for v in variables]
+                try:
+                    for variable in variables:
+                        variable.value, variable.lanes = age, (age,) * 4
+                    if entry["type"] == 0:
+                        value = solver.solved(solver.steps, np.float32(0))
+                        results[at, entry["index"]] = np.float32(0) if value is None else value
+                    elif entry["type"] == 1:
+                        lanes = solver.solved(solver.shaded, (np.float32(0),) * 4)
+                        results[at] = np.array([lane_byte(lane) for lane in lanes], np.float32) / np.float32(255)
+                finally:
+                    for variable, (value, lanes) in zip(variables, saved):
+                        variable.value, variable.lanes = value, lanes
+            return tuple(map(float, results.ravel()))
         self.readings.particle = [slot, serial, 0, motion]
-        self.solved(self.readings, self.first)
-        self.readings.particle = None
+        try:
+            self.solved(self.readings, self.first)
+        finally:
+            self.readings.particle = None
         return tuple(map(float, self.results.ravel()))
 
     def emissive(self) -> tuple[int, float] | None:

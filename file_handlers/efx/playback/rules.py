@@ -21,7 +21,8 @@ def playback_rules(version: int) -> dict:
     own = merged(table["families"], table["versions"][str(version)], _PARTS)
     if borrowed(version):
         own = topped_up(own, merged(table["families"], table["versions"][str(lender(version))], _PARTS))
-    return own | {"version": lender(version)}
+    # Borrow the binary layout without losing the actual game for expression semantics.
+    return own | {"version": lender(version), "formula": own["formula"] | {"effect_version": version}}
 
 
 @functools.cache
