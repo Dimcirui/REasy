@@ -2165,6 +2165,14 @@ class ReEngineShaderGraphProfile:
                 if name is not None and name not in candidates:
                     dimension = dimensions.get(offset)
                     candidates[name] = MmtrResourceContract("shader_resource", name, (dimension,) if dimension else ())
+        if (document.material_family is None and len(layouts) == 1
+                and document.material_interface.parameter_storage not in BINDLESS_PARAMETER_STORAGES):
+            # A texture of the bound MDF material that no pass binds (a vanilla slot the shaders never read, or one a
+            # REasy export added and left unconnected): kept as a slot without a dimension, so the exported MDF keeps
+            # it and a project on an exported master keeps its unconnected slots. Bindless masters keep these as
+            # dormant descriptor slots instead (_descriptor_plan).
+            for name in order.keys() - candidates.keys():
+                candidates[name] = MmtrResourceContract("shader_resource", name, ())
         result = tuple(sorted(candidates.values(), key=lambda item: (order.get(item.name, len(order)), item.name)))
         document._material_texture_contracts_cache[self.profile_id] = result
         return result
