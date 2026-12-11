@@ -43,6 +43,45 @@ def branch_properties(when_true, when_false, *, name="Branch"):
     return properties
 
 
+def arm_branch_properties(inputs, outputs, when_true, when_false=None, *, name="Branch", identity=None):
+    """local-mhws: properties of a ``branch`` node built from two arm graphs, for scripts (``add_node("branch",
+    properties=...)``; a branch's properties are its two arms, not empty).
+
+    ``inputs`` and ``outputs`` are :class:`MaterialFunctionPin` or ``(pin_id, label, value_type)``; they become the
+    node's pins beside ``condition``. Inputs may be resources (texture2d, sampler); results are numeric.
+    ``when_true(graph)`` and ``when_false(graph)`` add an arm's nodes to a graph that already holds a
+    ``function_input`` node for each input and a ``function_output`` node for each output, each with the pin's ID as its
+    node ID: read an input from its ``value`` port, give an output to its ``value`` port. An arm left None returns zeros.
+    """
+    def pin(item, is_input):
+        if isinstance(item, MaterialFunctionPin):
+            return item
+        pin_id, label, value_type = item
+        return MaterialFunctionPin(pin_id, label, value_type) if is_input else MaterialFunctionPin(
+            pin_id, label, value_type, False)
+    inputs, outputs = tuple(pin(item, True) for item in inputs), tuple(pin(item, False) for item in outputs)
+    identity, arms = identity or uuid4().hex, []
+    for label, build in (("True", when_true), ("False", when_false)):
+        graph = ShaderGraph("material_function", "")
+        for row, item in enumerate(inputs):
+            graph.add_node("function_input", node_id=item.pin_id, x=0.0, y=120.0 * row, properties=dict(
+                pin_id=item.pin_id, display_name=item.name, value_type=item.value_type))
+        for row, item in enumerate(outputs):
+            graph.add_node("function_output", node_id=item.pin_id, x=600.0, y=120.0 * row, properties=dict(
+                pin_id=item.pin_id, display_name=item.name, value_type=item.value_type))
+        if build is not None:
+            build(graph)
+        else:
+            for item in outputs:
+                width = int(item.value_type[-1]) if item.value_type[-1].isdigit() else 1
+                zero = graph.add_node("constant", x=300.0, properties=dict(value_type=item.value_type,
+                                                                           values=[0.0] * width))
+                graph.connect(zero.node_id, "value", item.pin_id, "value")
+        arms.append(MaterialFunctionAsset(f"branch.{identity}.{label.casefold()}", label, "Control Flow",
+            "Calculations evaluated only when this arm is selected.", inputs, outputs, graph))
+    return branch_properties(*arms, name=name)
+
+
 def new_branch_properties():
     inputs = tuple(MaterialFunctionPin(name, label, "float") for name, label in
                    (("true_value", "True Value"), ("false_value", "False Value")))
