@@ -19,7 +19,8 @@ lazy import fastdxiltext
 
 _VALUE = r"%[-$._A-Za-z0-9]+"
 _ASSIGN = re.compile(rf"^(?P<result>{_VALUE})\s*=\s*(?P<body>.+)$")
-_TAG_TEST = re.compile(r"= icmp eq i32 (%[\w.]+|-?\d+), (%[\w.]+|-?\d+)$")
+# The template-ID test: Wilds shaders compare the record tag with both `icmp eq` and `icmp ne`.
+_TAG_TEST = re.compile(r"= icmp (?:eq|ne) i32 (%[\w.]+|-?\d+), (%[\w.]+|-?\d+)$")
 _LEGACY = re.compile(
     r"@dx\.op\.createHandle\(i32 57, i8 (\d+), i32 (\d+),"
 )
