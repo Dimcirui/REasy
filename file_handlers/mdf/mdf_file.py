@@ -752,7 +752,9 @@ class MdfFile:
                     prev_color_index = color_idx if color_idx is not None else None
 
                 ph.param_rel_offset = h.tell - mat.header.params_offset
-                values = tuple(float(value) for value in ph.parameter)
+                # A single number stands for a one-component parameter's value.
+                held = (ph.parameter,) if isinstance(ph.parameter, (int, float)) else ph.parameter
+                values = tuple(float(value) for value in held) + (0.0,) * (ph.component_count - len(held))
                 h.write_bytes(struct.pack(
                     '<' + ('f' * ph.component_count),
                     *values[:ph.component_count],
