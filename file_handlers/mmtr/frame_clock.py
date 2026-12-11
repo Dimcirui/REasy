@@ -12,6 +12,8 @@ from file_handlers.build_catalog import catalog_reader
 lazy from file_handlers.engine_math import crt
 lazy from file_handlers.sdf.dxc import enrich_dxil_shader
 
+# Temporarily set by the single-session Stage renderer. None preserves the normal clock.
+MHWS_PREVIEW_GAIN: float | None = None
 CATALOG_FORMAT = 1
 CATALOG_DIRECTORY = "resources/data/frame_clock"
 _WORD = 0xFFFFFFFF
@@ -142,6 +144,8 @@ class FrameClock:
                     timer.period)) if timer.fraction else float(value)))[0]
             if timer.paired is not None and timer.paired < count:
                 words[timer.paired] = struct.unpack("<I", struct.pack("<f", timer.period))[0]
+        if self.catalog.game == "MHWS" and MHWS_PREVIEW_GAIN is not None and count > 16:
+            words[16] = struct.unpack("<I", struct.pack("<f", MHWS_PREVIEW_GAIN))[0]
         return tuple(words)
 
     def words(self, count: int) -> dict[str, dict[str, tuple[int, ...]]]:
@@ -155,7 +159,10 @@ class FrameClock:
         return {catalog.buffer: fields}
 
     def key(self) -> tuple:
-        return self.time, self.frame, self.previous, *self.values
+        key = (self.time, self.frame, self.previous, *self.values)
+        if self.catalog.game == "MHWS" and MHWS_PREVIEW_GAIN is not None:
+            return (*key, MHWS_PREVIEW_GAIN)
+        return key
 
 
 def clock_words(clock: FrameClock | None, name: str, layout) -> Mapping[str, tuple[int, ...]]:

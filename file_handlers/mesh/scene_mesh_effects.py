@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+PROGRAM_TRACE: dict | None = None
+
 import dataclasses
 import struct
 from collections import Counter
@@ -280,6 +282,9 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         mesh, surface = held
         document = master_document(lit, self._masters, surface.mmtr_path)
         program, contracts = master_program(document, lit.scene.shader_target, name, surface.mmtr_path)
+        if PROGRAM_TRACE is not None:
+            PROGRAM_TRACE[surface.mmtr_path, name] = dict(mmtr=surface.mmtr_path, name=name,
+                target=lit.scene.shader_target, program=program.program_index, phase=which or "main")
         arguments = None if draw.run is None else self._arguments(kind, draw, program, contracts)
         if draw.lighting and draw.lighting not in self._plans:
             self._plan(draw.lighting, self.rule["gpu"]["lighting"])

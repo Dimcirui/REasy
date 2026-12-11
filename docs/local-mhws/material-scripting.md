@@ -29,7 +29,8 @@ surface = next(n for n in graph.nodes if n.kind == "material_surface")
 
 - `master` 的输出引脚是原版各通道的值，`surface` 的同名输入引脚是写回的值。引脚 ID 与标签在
   `master.properties["output_pins"]`（每项有 `pin`、`label`、`value_type`、`routes`）。同一个 pass 的 Target 0 可能拆成
-  `x`、`y`、`z`、`w` 或 `xyz` + `w` 等几个引脚，看 `routes` 选。
+  `x`、`y`、`z`、`w` 或 `xyz` + `w` 等几个引脚，看 `routes` 选。各 pass 拆法不同：VFX_Transparent 的
+  EmissiveOnlyWithSSR（2:12）只读 `xyz` 与 `w`，只接 `x`、`y`、`z` 时这个 pass 读不到修改，两组都要接。
 - 新参数、新贴图：`project.parameters.append(mp.MaterialParameterDefinition(uuid4().hex, name, "float4", (0.0,) * 4))`、
   `project.textures.append(mp.MaterialTextureDefinition(texture_id=uuid4().hex, name=name, role="color",
   dimension="texture2d", default_path=...))`，然后调用 `mp.ensure_material_interface_nodes(project)` 生成对应节点

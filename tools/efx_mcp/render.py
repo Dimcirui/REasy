@@ -123,23 +123,62 @@ _LEAST = 0.01
 
 
 def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch, fit: str, sample: int,
-             markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None) -> dict:
+             markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None,
+             global4_x: float | None = None, lighting: str | None = None) -> dict:
     """``background``: [r, g, b] 0..255 behind the effect. ``exposure``: the scene's EV, whose exp2 effects multiply
     their colour by (EvPow2); the Stage's own is 0."""
+    from file_handlers.mmtr import frame_clock, light_passes
+    from file_handlers.mesh import scene_mesh_effects
     import ui.scene.device_frames as frames_module
     from file_handlers.efx.motion import engine
-    engine.SCENE_INPUTS.clear()
-    if exposure is not None:
-        engine.SCENE_INPUTS["renderer_3508"] = float(exposure)
-    frames_module._PREVIEW_MOST = 1 << 14   # the view as drawn; ``_framed`` makes it the size asked for
-    app = session.app()
-    editor, stage, panel = _editor(session, held, size)
-    marking = stage.marking.isChecked()
-    stage.marking.setChecked(bool(markers))
+    if lighting not in (None, "day_sample", "night_sample"):
+        raise ValueError("lighting must be day_sample or night_sample")
+    if (lighting or global4_x is not None) and held.document.effect.version != 5571972:
+        raise ValueError("The environment overrides are only for MH Wilds")
+    # Opt-in diagnostic snapshots, not calibrated engine constants. User input wins.
+    if lighting:
+        if exposure is None:
+            exposure = 0.0
+        if global4_x is None:
+            global4_x = {"day_sample": 44.240692, "night_sample": 3358.1724}[lighting]
+    if exposure is not None and not -100 <= float(exposure) <= 100:
+        raise ValueError("exposure must be within -100..100")
+    if global4_x is not None and not 0 <= float(global4_x) <= 1e8:
+        raise ValueError("global4_x must be within 0..1e8")
+    if background is not None and (len(background) != 3 or not all(0 <= float(c) <= 255 for c in background)):
+        raise ValueError("background requires three numbers in 0..255")
+    previous, limit = engine.SCENE_INPUTS.copy(), frames_module._PREVIEW_MOST
+    old_gain = frame_clock.MHWS_PREVIEW_GAIN
+    old_tex, old_mesh = light_passes.FILE_TRACE, scene_mesh_effects.PROGRAM_TRACE
+    textures, programs = {}, {}
     try:
-        return _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers, zoom, background)
+        engine.SCENE_INPUTS.clear()
+        if exposure is not None:
+            engine.SCENE_INPUTS["renderer_3508"] = float(exposure)
+        frame_clock.MHWS_PREVIEW_GAIN = None if global4_x is None else float(global4_x)
+        light_passes.FILE_TRACE, scene_mesh_effects.PROGRAM_TRACE = textures, programs
+        frames_module._PREVIEW_MOST = 1 << 14
+        app = session.app()
+        editor, stage, panel = _editor(session, held, size)
+        marking = stage.marking.isChecked()
+        stage.marking.setChecked(bool(markers))
+        try:
+            result = _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers,
+                            zoom, background)
+        finally:
+            stage.marking.setChecked(marking)
+        result["environment"] = {"lighting": lighting, "exposure": exposure, "global4_x": global4_x,
+                                 "experimental": bool(lighting)}
+        result["prepared_programs"] = list(programs.values())
+        result["prepared_textures"] = list(textures.values())
+        result["trace_scope"] = "New Stage bindings during this call. Cached bindings can be absent."
+        return result
     finally:
-        stage.marking.setChecked(marking)
+        engine.SCENE_INPUTS.clear()
+        engine.SCENE_INPUTS.update(previous)
+        frames_module._PREVIEW_MOST = limit
+        frame_clock.MHWS_PREVIEW_GAIN = old_gain
+        light_passes.FILE_TRACE, scene_mesh_effects.PROGRAM_TRACE = old_tex, old_mesh
 
 
 def _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers, zoom, background) -> dict:

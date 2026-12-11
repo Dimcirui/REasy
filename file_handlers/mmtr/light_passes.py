@@ -1,6 +1,8 @@
 """See docs/internals/light-passes.md."""
 from __future__ import annotations
 
+FILE_TRACE: dict | None = None
+
 import base64
 import math
 import struct
@@ -742,6 +744,9 @@ class LightPasses:
                 raise MaterialPreviewError(QT_TRANSLATE_NOOP(
                     "MaterialPreview", "The game's texture {path} was not found, or is not the shape the light pass "
                                        "reads."), {"path": source.value})
+            if FILE_TRACE is not None:
+                FILE_TRACE[source.value, resource.name] = dict(path=source.value, slot=resource.name,
+                    width=entry[2], height=entry[3], mips=entry[5])
             return self.device.read(VIEW_DIMENSIONS[resource.dimension], entry)
         if source.kind == "ocio":
             texture = self.lookups[file].get(source.value)

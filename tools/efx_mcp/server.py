@@ -111,7 +111,10 @@ TOOLS = {
                             "sample": {"type": "integer"}, "markers": {"type": "boolean"},
                             "inline": {"type": "boolean"},
                             "background": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-                            "exposure": {"type": "number"}}, ["name", "frames", "out"])),
+                            "exposure": {"type": "number"}, "global4_x": {"type": "number"},
+                            "lighting": {"type":"string","enum":["day_sample","night_sample"],
+                                         "description":"Experimental Wilds samples. Not calibrated. Explicit values win."}},
+                           ["name", "frames", "out"])),
 }
 
 
