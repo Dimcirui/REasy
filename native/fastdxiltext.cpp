@@ -5001,6 +5001,26 @@ void surface_plan(std::vector<V> &result, Ordered<std::vector<V>> &markers, cons
         }
         if (PyErr_Occurred()) throw Fail();
     }
+    // Consecutive output stores define no SSA values. Put their surface computations
+    // together before the first store, in program order. Never cross an instruction,
+    // label, tap prelude or rewritten native tail that could define a later input.
+    std::vector<V> *group = nullptr;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        long long k = static_cast<long long>(i);
+        if (!starts(strip(lines[i]), "call void @dx.op.storeOutput.") ||
+            prelude.find(k) || native.find(k) || replaced.find(k)) {
+            group = nullptr;
+            continue;
+        }
+        auto *part = carrier.find(k);
+        if (!part || part->empty()) continue;
+        if (!group) {
+            group = part;
+        } else {
+            group->insert(group->end(), part->begin(), part->end());
+            part->clear();
+        }
+    }
     Accesses access = access_of(carrier_lines);
     VMap<V> aliases;
     for (auto &[anchor, code] : carrier.items) code = merged_repeated(code, access, aliases, arena);

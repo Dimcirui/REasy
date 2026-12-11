@@ -133,8 +133,8 @@ write_material_variant(artifacts, target_mmtr_path=out_mmtr, target_mdf_path=out
 
 - `target_mmtr_path` 要在某个 `natives/stm/` 下。
 - 导出后用 `tests/mmtr/check_material_project.py` 检查新贴图只在读它的 pass 声明、模板 ID 已更新。
-- 同一 pass 里分 `x`、`y`、`z`、`w` 几个引脚写同一个输出时，接到这些引脚的上游节点各生成一遍（每个引脚一份代码，
-  采样也各做一次）。要共用就只接一个向量引脚（如 `xyz` 与 `w` 两个，而不是四个）。
+- 同一 pass 里分 `x`、`y`、`z`、`w` 几个引脚写同一个输出时，连续几次写出的代码放在一起去重，上游的采样共用一次。
+  写出之间隔着别的指令时不合并，采样各做一次。
 
 ## mdf2
 
