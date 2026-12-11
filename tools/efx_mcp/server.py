@@ -40,7 +40,8 @@ TOOLS = {
     "efx_get": ("get", "Without item: a container's header and item list. With item: the item's fields (exact "
                 "file keys), its formulas as text, and its other data.",
                 _schema({**_ADDRESS, "item": _ITEM}, ["name", "kind", "container"])),
-    "efx_set": ("set", "Set an item's fields: {field key: value}. Keys as efx_get shows them; tuples as lists.",
+    "efx_set": ("set", "Set an item's fields: {field key: value}. Keys as efx_get shows them; tuples as lists. Resource "
+                "paths among its extras (meshHandle, materialHandle) are set the same way, as strings.",
                 _schema({**_ADDRESS, "item": _ITEM, "values": {"type": "object"}},
                         ["name", "kind", "container", "item", "values"])),
     "efx_set_header": ("set_header", "Set fields of a container's header.",

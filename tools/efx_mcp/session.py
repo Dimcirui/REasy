@@ -189,16 +189,38 @@ class Session:
         return new
 
     def set(self, name: str, kind: str, which, item, values: dict) -> dict:
-        from file_handlers.efx import edits
-        document = self._doc(name).document
+        from file_handlers.efx import edits, materials
+        from file_handlers.efx.schema import editor_table
+        from file_handlers.efx.structure import extras_of
+        held = self._doc(name)
+        document = held.document
         one = self.item(self.container(name, kind, which), item)
-        unknown = [key for key in values if key not in one.fields]
+        # A resource path the item keeps beside its fields (meshHandle, materialHandle, ...), set as the editor does.
+        codec = document.rules.items.get(one.type)
+        paths = {extra["name"]: extra["kind"] for extra in (extras_of(codec) if codec else ())
+                 if extra["kind"] in ("string", "chars") and extra.get("name") in one.extras}
+        unknown = [key for key in values if key not in one.fields and key not in paths]
         if unknown:
-            near = {key: [f for f in one.fields if key.split(".")[0].lower() in f.lower()][:8] for key in unknown}
+            near = {key: [f for f in [*one.fields, *paths] if key.split(".")[0].lower() in f.lower()][:8]
+                    for key in unknown}
             raise AgentError(f"{one.type} has no field {unknown}; close: {near}")
-        made = {key: self._coerced(one.fields[key], value, key) for key, value in values.items()}
-        edits.set_fields(document, one, made, "agent: set")
-        return {"type": one.type, "set": plain({key: one.fields.get(key) for key in made})}
+        for key in values.keys() & paths.keys():
+            if values[key] is not None and not isinstance(values[key], str):
+                raise AgentError(f"{key} is a path")
+        made = {key: self._coerced(one.fields[key], value, key) for key, value in values.items() if key in one.fields}
+        with document.macro("agent: set"):
+            for key in values.keys() & paths.keys():
+                path = values[key] or (None if paths[key] == "chars" else "")
+                if key in editor_table()["material"]:
+                    found = self._host(held).resolve_resource(path) if path else None
+                    sizes = materials.material_sizes(found[1], found[0]) if found else None
+                    materials.set_material_path(document, one, key, path, sizes)
+                else:
+                    edits.set_extra(document, one, key, path, "agent: set")
+            if made:
+                edits.set_fields(document, one, made, "agent: set")
+        return {"type": one.type, "set": plain({key: one.fields[key] if key in one.fields else one.extras[key]
+                                                for key in values})}
 
     def set_header(self, name: str, kind: str, which, values: dict) -> dict:
         from file_handlers.efx import edits
