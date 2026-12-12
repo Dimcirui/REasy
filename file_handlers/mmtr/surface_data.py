@@ -303,7 +303,20 @@ def _vertex_analysis(ir_kind: str, ir, contract, flow: NativeFlow) -> tuple[dict
         name = f"{attribute}.{''.join('xyzw'[lane] for lane in sorted(by_lane))}"
         lanes[f"attribute:{name}"] = [by_lane[lane] for lane in sorted(by_lane)]
         labels[f"attribute:{name}"] = translate("SurfaceData", "Vertex {attribute}").format(attribute=name)
-    groups = {key: value for key, value in lanes.items() if len(value) <= 4}
+    # Values worked out alike can fill more than one vector, as a sprite's corner UV and its frame rectangle do: such a
+    # group is offered per output element, its key naming the element.
+    split = set()
+    for key, where in [(key, where) for key, where in lanes.items() if len(where) > 4]:
+        del lanes[key]
+        for item in where:
+            element = outputs[item[:2]]
+            name = f"{element.semantic_name}{element.semantic_index}"
+            lanes.setdefault(f"{key}#{name}", []).append(item)
+            labels[f"{key}#{name}"] = translate("SurfaceData", "{label}, {element}").format(
+                label=labels[key], element=name)
+            split.add(f"{key}#{name}")
+    groups = {key: sorted(value, key=lambda item: item[2]) if key in split else value
+              for key, value in lanes.items() if len(value) <= 4}
     result = {key: (tuple(where), labels[key], False) for key, where in groups.items()}
     values = _projection(ir_kind, ir, flow, graph, position,
                          tuple(index for index, source in named.items() if source[0] == "attribute"))
@@ -338,7 +351,8 @@ def _vertex_analysis(ir_kind: str, ir, contract, flow: NativeFlow) -> tuple[dict
                 del groups[key], result[key]
     for key, where in groups.items():
         attributes = {tuple(sorted(set(reach[item][1]) - placing)) for item in where}
-        if (key != held and len(attributes) == 1 and len(next(iter(attributes))) == 1
+        # The parts of a split group share their attribute, so they would share one space key.
+        if (key != held and key not in split and len(attributes) == 1 and len(next(iter(attributes))) == 1
                 and all(SCALAR_TYPES.get(outputs[item[:2]].component_type) == "float" for item in where)
                 and all(set(reach[item][2]) <= set(space) and bool(reach[item][2]) == bool(space)
                         for item in where)):
