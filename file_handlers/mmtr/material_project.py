@@ -1605,7 +1605,14 @@ def _augment_material_textures(
     }
     target_names: dict[str, str] = {}
     same_profile = same_mmtr_profile(project.source_profile, profile.profile_id)
-    for definition in project.textures:
+    # Free registers go to the project's own textures before the master's: a master texture this pass does not bind
+    # (MH Wilds vfx_transparent: DisplacementMap in the pixel stage, NoiseMap anywhere) is usually never read, so it is
+    # never declared, and given a register below a texture that is declared it leaves a hole in the pass's t registers.
+    # MH Wilds fills a pass's texture descriptors by register up to the declared count and dereferences the hole's null
+    # (MonsterHunterWilds.exe+0xac4d713, 2026-12-11). Last, their registers are above every declared one.
+    ordered = sorted(project.textures, key=lambda d: _material_texture_name(d) in source_names
+                     or str(d.source_name or "") in source_names)
+    for definition in ordered:
         if definition.dimension is None:
             continue
         target_name = _material_texture_name(definition)
