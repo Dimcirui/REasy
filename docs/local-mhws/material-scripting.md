@@ -132,7 +132,11 @@ write_material_variant(artifacts, target_mmtr_path=out_mmtr, target_mdf_path=out
 ```
 
 - `target_mmtr_path` 要在某个 `natives/stm/` 下。
-- 导出后用 `tests/mmtr/check_material_project.py` 检查新贴图只在读它的 pass 声明、模板 ID 已更新。
+- 导出后用 `tests/mmtr/check_material_project.py` 检查新贴图只在读它的 pass 声明、模板 ID 已更新、
+  每个 pass 的贴图寄存器从 t0 连续。
+- 新增贴图占空闲的 t 寄存器，pass 读到才声明。游戏按寄存器从 t0 拷贝贴图描述符，拷到声明数为止，中间空一个就闪退
+  （MonsterHunterWilds.exe+0xac4d713）。构建时先给连进图的贴图分寄存器，再给没连的，母版贴图最后。
+  编译后仍有空位的 pass 会按它实际声明的贴图重新分配，再编译一次。
 - 同一 pass 里分 `x`、`y`、`z`、`w` 几个引脚写同一个输出时，连续几次写出的代码放在一起去重，上游的采样共用一次。
   写出之间隔着别的指令时不合并，采样各做一次。去重不跨基本块：采样在分支的臂里时（如 EF_VFX_V2 的各槽）每个引脚仍各做一次，
   见 issue #1。

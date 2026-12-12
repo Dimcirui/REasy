@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 import json
 import math
@@ -1590,12 +1591,42 @@ def _material_texture_type_code(profile, dimension: str) -> int:
     return value
 
 
+# The textures a route's compiled shader declared, while that route is prepared again to give them the lowest registers.
+_DECLARED_TEXTURES: ContextVar[frozenset[str]] = ContextVar("material_declared_textures", default=frozenset())
+
+
+def _texture_register_order(project: MmtrMaterialProject, source_names: set[str], declared: frozenset[str]):
+    """The project's textures in the order they take free t registers.
+
+    MH Wilds copies a pass's texture descriptors by register up to the count the shader declares, so a register left
+    free below a declared one is a null it dereferences (MonsterHunterWilds.exe+0xac4d713, 2026-12-11). A texture gets
+    a register before the pass's code is generated, and the pass declares it only if its code reads it, so the
+    textures likely to be read go first: ones the route declared when it was compiled before, then ones a node other
+    than the master reads, the project's own before the master's (a master texture the pass does not bind natively,
+    such as vfx_transparent's DisplacementMap in the pixel stage, is usually never read)."""
+    master = {node.node_id for node in project.graph.nodes if node.kind == RE_ENGINE_RECOVERED_MASTER_KIND}
+    texture_nodes = {node.node_id: str(node.properties.get("texture_id", "")) for node in project.graph.nodes
+                     if node.kind == "material_texture"}
+    feeding = {texture_nodes[link.source_node] for link in project.graph.links
+               if link.source_node in texture_nodes and link.target_node not in master}
+
+    def rank(definition):
+        name = _material_texture_name(definition)
+        own = name not in source_names and str(definition.source_name or "") not in source_names
+        if declared:
+            return name not in declared, not own
+        return definition.texture_id not in feeding, not own
+
+    return sorted(project.textures, key=rank)
+
+
 def _augment_material_textures(
     project: MmtrMaterialProject,
     contract: ShaderContract,
     profile,
     document,
     stage: str,
+    declared: frozenset[str] = frozenset(),
 ) -> ShaderContract:
     resources = list(contract.resources)
     source_names = {
@@ -1605,14 +1636,7 @@ def _augment_material_textures(
     }
     target_names: dict[str, str] = {}
     same_profile = same_mmtr_profile(project.source_profile, profile.profile_id)
-    # Free registers go to the project's own textures before the master's: a master texture this pass does not bind
-    # (MH Wilds vfx_transparent: DisplacementMap in the pixel stage, NoiseMap anywhere) is usually never read, so it is
-    # never declared, and given a register below a texture that is declared it leaves a hole in the pass's t registers.
-    # MH Wilds fills a pass's texture descriptors by register up to the declared count and dereferences the hole's null
-    # (MonsterHunterWilds.exe+0xac4d713, 2026-12-11). Last, their registers are above every declared one.
-    ordered = sorted(project.textures, key=lambda d: _material_texture_name(d) in source_names
-                     or str(d.source_name or "") in source_names)
-    for definition in ordered:
+    for definition in _texture_register_order(project, source_names, declared):
         if definition.dimension is None:
             continue
         target_name = _material_texture_name(definition)
@@ -1806,11 +1830,12 @@ def _augmented_contract(
     instance_element: tuple[int, bool] | None = None,
 ) -> tuple[ShaderContract, MaterialBufferLayout]:
     from .material_region_read import per_build_of
+    declared = _DECLARED_TEXTURES.get()
     return per_build_of("augmented_contracts", (project, contract, profile, document),
-                        (stage, material_buffer, augment_textures, instance_element),
+                        (stage, material_buffer, augment_textures, instance_element, declared),
                         lambda: _augment_contract(project, contract, profile, document, stage,
                                                   material_buffer=material_buffer, augment_textures=augment_textures,
-                                                  instance_element=instance_element))
+                                                  instance_element=instance_element, declared=declared))
 
 
 def _augment_contract(
@@ -1823,9 +1848,10 @@ def _augment_contract(
     material_buffer: ShaderContractBuffer | None = None,
     augment_textures: bool = True,
     instance_element: tuple[int, bool] | None = None,
+    declared: frozenset[str] = frozenset(),
 ) -> tuple[ShaderContract, MaterialBufferLayout]:
     if augment_textures:
-        contract = _augment_material_textures(project, contract, profile, document, stage)
+        contract = _augment_material_textures(project, contract, profile, document, stage, declared)
     buffer_name = profile.user_buffer_name
     declared_buffer = contract.buffer(buffer_name)
     original = material_buffer or declared_buffer
@@ -2138,7 +2164,9 @@ def _build_prepared_material_project(project: MmtrMaterialProject, document) -> 
             else:
                 semantic_key = profile.material_project_shader_key(project, base_contract, semantics, document)
             fingerprint = _cached_contract_fingerprint(base_contract, contract_fingerprints)
-            cache_key = f"{fingerprint}:{semantic_key or ''}:{plan!r}"
+            declared = _DECLARED_TEXTURES.get()
+            cache_key = f"{fingerprint}:{semantic_key or ''}:{plan!r}" + (
+                f":declared={sorted(declared)!r}" if declared else "")
             cached = prepared.get(cache_key)
             if cached is None:
                 with recorded_fallbacks() as notes:
@@ -2351,6 +2379,39 @@ def _build_prepared_material_project(project: MmtrMaterialProject, document) -> 
             )
         )
 
+    def compile_batch():
+        if batched:
+            try:
+                results = tuple(batch.results())
+                if len(results) != len(batched):
+                    raise ShaderGraphError("The material compiler returned an incomplete shader batch.")
+            except Exception as exc:
+                results = (exc,) * len(batched)
+            compiled_results.update(zip(batched, results))
+
+    texture_names = {_material_texture_name(item) for item in project.textures if item.dimension is not None}
+
+    def declared_above_gap(route) -> frozenset[str]:
+        """The project textures the route's shader declares, when its t registers leave one free below another."""
+        compiled = compiled_results.get(route.cache_key)
+        if route.shader.authored is not None or compiled is None or isinstance(compiled, Exception):
+            return frozenset()
+        binary_format = str(getattr(compiled, "binary_format", "dxbc-container"))
+        if binary_format == "spirv-module":
+            return frozenset()
+        try:
+            contract = getattr(compiled, "semantic_contract", None) or profile.compiled_material_shader_contract(
+                compiled.bytecode, binary_format)
+        except Exception:
+            return frozenset()  # finish_route reports it.
+        textures = [item for item in contract.resources
+                    if item.register_class == "t" and int(item.register_space) == 0]
+        slots = sorted(slot for item in textures
+                       for slot in range(item.bind_point, item.bind_point + max(1, item.bind_count)))
+        if slots == list(range(len(slots))):
+            return frozenset()
+        return frozenset(item.name for item in textures if item.name in texture_names)
+
     staged_routes = []
     preparation_error = None
     for index, (target_index, program_index, shader_role) in enumerate(targets):
@@ -2359,14 +2420,22 @@ def _build_prepared_material_project(project: MmtrMaterialProject, document) -> 
         except Exception as exc:
             preparation_error = exc
             break
-    if batched:
-        try:
-            results = tuple(batch.results())
-            if len(results) != len(batched):
-                raise ShaderGraphError("The material compiler returned an incomplete shader batch.")
-        except Exception as exc:
-            results = (exc,) * len(batched)
-        compiled_results.update(zip(batched, results))
+    compile_batch()
+    # A route whose code reads fewer of the project's textures than the order guessed is prepared again, with the ones
+    # it declared given the lowest free registers.
+    regapped = {index: declared for index, route in enumerate(staged_routes)
+                if preparation_error is None and (declared := declared_above_gap(route))}
+    if regapped:
+        batch, batched[:] = profile.material_shader_batch(project), []
+        for index, declared in regapped.items():
+            route = staged_routes[index]
+            token = _DECLARED_TEXTURES.set(declared)
+            try:
+                staged_routes[index] = prepare_route(route.target_index, route.program_index, route.shader_role,
+                                                     first=False)
+            finally:
+                _DECLARED_TEXTURES.reset(token)
+        compile_batch()
     for route in staged_routes:
         finish_route(route)
     if preparation_error is not None:

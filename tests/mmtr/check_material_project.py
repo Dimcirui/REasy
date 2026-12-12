@@ -16,6 +16,7 @@ template_id  base_equip_nomultiblend + 1 texture + 1 float4: no shader compares 
 round_trip   the exported vfx master as the base of a new project: the unconnected slots come back, FX_MaskMap typed and
              multiplied into Target 2.xyz, one texture and one parameter added; the first export's edits stay as they
              were. The exported equip master likewise, with its template ID updated again.
+Every export: each stage of each pass has texture registers t0..tn-1 without a gap (the game crashes on one).
 limits       (not run by default) 7 textures + 16 float4, then 64 textures + 256 float4, all read by one pass.
 """
 import argparse
@@ -237,6 +238,29 @@ class Checks:
             self.failed.append(name)
 
 
+def register_holes(mmtr: Path, game: str = "MHWilds") -> list:
+    """Programs with a stage whose texture registers are not t0..tn-1. MH Wilds copies a pass's texture descriptors by
+    register up to the declared count, so a register skipped below a declared one is a null it dereferences
+    (MonsterHunterWilds.exe+0xac4d713)."""
+    from file_handlers.mmtr.mmtr_file import MmtrFile
+    from file_handlers.sdf.models import STAGE_KEYS
+    holes = []
+    for target in MmtrFile.from_path(mmtr, game=game).require_document().sdf.targets:
+        for program in target.programs:
+            srvs = [b for group in program.bindings for b in group if b.resource_kind == "shader_resource"]
+            for index, stage in enumerate(STAGE_KEYS):
+                slots = sorted(b.bind_slots[index] for b in srvs if stage in b.active_stages)
+                if slots != list(range(len(slots))):
+                    holes.append(f"{program.program_index} {program.name} {stage} t{slots}")
+    return holes
+
+
+def check_registers(c: Checks, label, mmtr: Path):
+    holes = register_holes(mmtr)
+    c.expect(f"{label}: every pass's texture registers run from t0 without a gap", not holes,
+             f"{len(holes)} stages, e.g. " + "; ".join(holes[:3]))
+
+
 def declared_where(routes, name):
     return {key for key, (declared, *_rest) in routes.items() if name in declared}
 
@@ -270,6 +294,7 @@ def check_resources(c, game, out):
     mmtr, mdf = variant.export(out / "vfx/natives/STM/MaterialShader/Variation/EFCheck.mmtr.240906211",
                                out / "vfx/natives/STM/Art/check/efcheck.mdf2.45")
     vanilla, routes = audit(game / VFX), audit(mmtr)
+    check_registers(c, "vfx", mmtr)
     check_new_textures(c, "vfx", vanilla, routes, {"FX_MainMap": variant.pin_routes(TARGET0_XYZ),
                                                    "FX_DissolveMap": variant.pin_routes(TARGET0_W)},
                        absent=[n for n in SEVEN if n not in ("FX_MainMap", "FX_DissolveMap")])
@@ -293,6 +318,7 @@ def check_template_id(c, game, out, base=None):
     new = template_id(read_mdf(out_mdf).materials[0])
     before = sum(l.count(old) for *_r, l in audit(mmtr).values())
     after = audit(out_mmtr)
+    check_registers(c, "equip", out_mmtr)
     c.expect(f"equip: the base compares its template ID {old}", before > 0)
     c.expect(f"equip: no shader compares the old ID {old}", sum(l.count(old) for *_r, l in after.values()) == 0)
     c.expect(f"equip: every compare names the new ID {new}", sum(l.count(new) for *_r, l in after.values()) == before,
@@ -315,6 +341,7 @@ def check_round_trip(c, game, out, first, equip):
     out_mmtr, out_mdf = variant.export(out / "round/natives/STM/MaterialShader/Variation/EFRound.mmtr.240906211",
                                        out / "round/natives/STM/Art/check/efround.mdf2.45")
     routes = audit(out_mmtr)
+    check_registers(c, "round trip", out_mmtr)
     check_new_textures(c, "round trip", routes0, routes, {"FX_MaskMap": variant.pin_routes(TARGET2_XYZ)},
                        absent=["FX_ExtraMap", "FX_BlendMap"])
     material = read_mdf(out_mdf).materials[0]
@@ -347,6 +374,7 @@ def check_limits(c, game, out):
                      f"{exc} {getattr(exc, 'technical_details', '')}"[:400])
             continue
         routes = audit(mmtr)
+        check_registers(c, f"limits {textures}", mmtr)
         widest = max(len(declared) for declared, *_r in routes.values())
         c.expect(f"limits: {textures} textures + {parameters} float4 read by one pass "
                  f"(UserMaterial {read_mdf(mdf).materials[0].parameter_layout_size} bytes, widest pass {widest} SRVs)",
