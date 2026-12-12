@@ -29,6 +29,9 @@ _ATLASED = {5571972}
 # those draw as the plain program does (their lighting is the atlas', left out as for the CPU draws).
 _GPU_PROGRAMS = {5571972: (("DeferredLighting_StochasticTransparent", "StochasticTransparent"),
                            ("DeferredLighting", "Shader"), ("_SSR", ""))}
+# Families without SSR variants of their material masters' programs either (VFX_ParticleMaterial_* has Polygon, no
+# Polygon_SSR): material particles draw the plain program.
+_UNREFLECTED = {5571972}
 _PACKS = {5571972: (".260511277", ".250206180", "natives/stm/art/vfx/vsdf/vfxshaderlist.vsdflist.1")}
 # The borrower's names for the lender's GPU buffers: Wilds' programs read the GpuEmitter block as Emitter, in the
 # same layout.
@@ -69,6 +72,8 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         for kind in rules["draw"]["gpu"]["types"].values():
             kind["names"] = [functools.reduce(lambda held, pair: held.replace(*pair), _GPU_PROGRAMS.get(version, ()),
                                               name) if name else name for name in kind["names"]]
+        if version in _UNREFLECTED:
+            rules["draw"]["material"]["program"]["ssr"] = [rules["draw"]["material"]["program"]["ssr"][0], ""]
         lighting = rules["draw"]["gpu"]["lighting"]
         lighting["run"] = [*lighting["run"], *(name for name, lent in renamed.items() if lent in lighting["run"])]
     if "writers" in rules:
