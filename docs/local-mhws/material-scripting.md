@@ -134,7 +134,8 @@ write_material_variant(artifacts, target_mmtr_path=out_mmtr, target_mdf_path=out
 - `target_mmtr_path` 要在某个 `natives/stm/` 下。
 - 导出后用 `tests/mmtr/check_material_project.py` 检查新贴图只在读它的 pass 声明、模板 ID 已更新。
 - 同一 pass 里分 `x`、`y`、`z`、`w` 几个引脚写同一个输出时，连续几次写出的代码放在一起去重，上游的采样共用一次。
-  写出之间隔着别的指令时不合并，采样各做一次。
+  写出之间隔着别的指令时不合并，采样各做一次。去重不跨基本块：采样在分支的臂里时（如 EF_VFX_V2 的各槽）每个引脚仍各做一次，
+  见 issue #1。
 
 ## mdf2
 
