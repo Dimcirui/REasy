@@ -135,6 +135,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
             _wilds_forward(rules["draw"])
             _wilds_normals(rules["draw"]["mesh"])
             _wilds_flat(rules)
+            _wilds_polygon(rules)
             _wilds_ribbons(rules["draw"])
             _wilds_post(rules)
             rules["apart"].append("Listener")
@@ -272,6 +273,21 @@ def _wilds_ribbons(draw: dict) -> None:
     for entry in subs["refused"]:
         if entry[1] == ["all", ["bit", "10c", 6], ["not", ["kind", [1, 10, 11]]]]:
             entry[1] = ["all", entry[1], ["not", plain]]
+
+
+def _wilds_polygon(rules: dict) -> None:
+    # These are emitter-wide shader inputs, not the RGBA bytes stored at
+    # particle birth. Reuse the same clip clock as ProceduralDistortionClip.
+    constant = rules["constant"]
+    members = rules["types"]["TypePolygon"]["members"]
+    lanes = (("rate", "colorRate", "cbEmissiveRate"), ("alpha", "alphaRate", "cbAlphaRate"),
+             ("intensity", "intensity", "cbIntensity3D"))
+    rules["steps"]["TypePolygonClip"]["tracks"].update({key: prop for key, prop, _ in lanes})
+    constant["update"]["TypePolygonClip"] = [["when", ["mode", [1]], [
+        ["clip", "TypePolygon", "loop", "maxFrame", 60.0, [[prop, members[key]] for key, prop, _ in lanes]],
+        ["of", "TypePolygon", [["float", target, 0, members[key]] for key, _, target in lanes]]]]]
+    constant["update"]["TypePolygonExpression"] = [["when", ["mode", [1]], [
+        ["of", "TypePolygon", [["float", target, 0, "@" + key] for key, _, target in lanes]]]]]
 
 
 def _wilds_flat(rules: dict) -> None:

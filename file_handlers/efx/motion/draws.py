@@ -55,6 +55,7 @@ class EffectDraw:
     haze: bool = False
     top_index: int = -1
     down: bool = False
+    nested: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +80,7 @@ class GpuDraw:
     sub: int = 0
     top_index: int = -1
     down: bool = False
+    nested: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +117,7 @@ class MeshDraw:
     front: bool = False
     stencil: int = 0
     top_index: int = -1
+    nested: bool = False
 
 
 class Packs:
@@ -987,7 +990,8 @@ def frame_draws(runs, packs: Packs, refused: dict, emitters: dict,
         if (len(out), len(gpus), len(meshes)) == counts:
             continue
         record = bytes(motion.material.data) if len(out) > counts[0] else b""
-        sort = sort_inputs(motion, rule, record, emitter.owner) | {"top_index": run.track.top_index}
+        sort = sort_inputs(motion, rule, record, emitter.owner) | {
+            "top_index": run.track.top_index, "nested": run.track.setup.get("launcher") is not None}
         down = rule.get("down_item") in motion.constant.items
         for held, start, subs in zip((out, gpus), counts, (() if emitter.flat else rule["subs"]["order"],
                                                            rule["gpu"]["subs"])):

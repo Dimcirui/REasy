@@ -359,3 +359,11 @@ Stage 的 Fit 和 `efx_render` 的 `fit=all/frame` 使用原网格的包围盒�
 - `eff000130_0` 第 1 轨用 `efx_set_parameter` 设 `PositionX=960`、`PositionY=540`，在 640×360 的预览中中心约为 320、180。`PtSort` 的 `ByPosition=0` 假定同深度保留槽顺序，`ByAlpha=1` 用 3D 的排序实现按提交的 alpha 升序，`None=2` 不排。现有 30 条带排序的原始 2D 轨都用 0，1 通过编辑测试。`IgnoreSettings` 复用既有标志。
 - `11_ms512001_0042_000_2d` 第 0、1 轨是 `TypeNoDraw`，`PtLife` 通过 `PlayEmitter` 启动三个嵌套公告板。`PtTransform2DClip` 复用逐粒子曲线，父矩阵控制子层位置，公告板尺寸和转角来自本层。子层跟随和排序规则待原生验证。
 - 25 个文件 60 帧，44 条 2D 轨和 4 条隐藏父轨通过绘制检查，43 条有粒子。`eff0100_0` 第 1 轨、`eff0100_1` 第 3 轨、`eff0111_01` 第 1 轨的发射数是 0，仅测试时把 `spawnNum.s/r` 都改成 2。`eff0111_20` 第 1 轨将 `Range_X/Y` 改为 100、80 得到 18 粒子。`eff020213_0` 第 1 轨由 `ParticleNum` 控制，设为 6、`ScaleX/Y=1` 后可分别试 `AngularVelocity2DDelayFrame.delayFrame=[10,0]` 和 `[0,0]`。第一个数是中心，第二个是随机半径。其他输入一样时，前者第 11 帧的首粒子横坐标与后者第 2 帧相同。见 `tests/efx/check_flat.py`。
+
+## 读取属性最终提交的绘制常量
+
+给 `efx_trace` 或 `efx_compare` 加 `"constants":["cbEmissiveRate","cbAlphaRate"]`，或者用 `["*"]` 探索当前布局。按每帧第一个直接绘制命令取样，`constant_source` 给出程序、块大小、可用的部件和槽号，未匹配名称在 `unmatched`。嵌套命令标为 `nested`，不会把子层的常量当成父层的。无直接绘制时没有常量值。取样在 Stage 构造命令之后、渲染器补场景值之前，不能保证每个成员都被程序读取。
+
+- `offset` 是相对本次提交常量块的字节偏移，`u32` 和 `f32` 为同一组位的无符号整数和浮点解读。按字段含义使用。比较常量时按位判等并给 `xor`，不受粒子数值的 `epsilon` 过滤。`["*"]` 的比较只展开变化项，完整值可查各组的 `trace.json`。
+- `TypePolygonClip` 的 `colorRate`、`alphaRate`、`intensity` 对应 `cbEmissiveRate`、`cbAlphaRate`、`cbIntensity3D`，支持基础属性、曲线和表达式更新。现有 7 个带曲线的多边形使用 `colorRate`，另有一条由表达式更新该值。`11_evc0019_50_084` 第 2 轨第 5 帧开始绘制，`cbEmissiveRate` 为 1.5，第 70 帧为 1。`11_gm504_000_03_01` 第 1 轨使用 TIMER 表达式，第 40 帧为 1.7，第 120 帧约 1.2712。
+- `11_evc2030_50_015` 第 27 轨运行 `efx_compare`，选 `frames=[1,15,32]`，`constants=["*"]`，640×360，yaw 20、pitch -30。单个变体编辑 `{"op":"set_clip","item":"TypePolygonClip","track":"colorRate","action":"replace","keys":[{"frame":0,"value":0},{"frame":31,"value":0}]}`。重复组的前后读数和像素都一致，变体仅 `constants.cbEmissiveRate` 变化，首帧偏移 268 的值从 5 到 0，三帧差异像素分别为 2,444、4,040、3,817。烟团变黑但轮廓还在。适用范围取决于具体混合模式和着色器。见 `tests/efx/check_constants.py`。

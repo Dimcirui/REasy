@@ -66,17 +66,56 @@ def draw_record(draw, family):
         row.update(instances=draw.instances)
     if getattr(draw, "down", False):
         row["downsample"] = True
+    if draw.nested:
+        row["nested"] = True
     return row
 
 
+def read_constants(emitter, draws, selected):
+    """Read the first direct Stage command. These bytes precede any renderer-side overrides."""
+    for draw, family in draws:
+        if draw.nested:
+            continue
+        motion = emitter.motion
+        layout, start = motion.constant, 0
+        if family == "gpu":
+            data = draw.vs
+            if draw.family == "gpu":
+                layout = motion.vs
+        else:
+            data = draw.constant
+            if family == "mesh":
+                start = motion.rules["draw"]["gpu_mesh" if draw.run is not None else "mesh"]["constant"]
+        source = dict(family=family, program=draw.program, size=len(data))
+        if family == "mesh":
+            source["part"] = draw.part
+            if draw.run is None and not draw.offsets:
+                source["slot"] = draw.slot
+        values = {}
+        for name, address, size in layout.rules["members"]:
+            offset = address - start
+            if offset < 0 or offset + size > len(data) or ("*" not in selected and name not in selected):
+                continue
+            raw = np.frombuffer(data, "<u4", size // 4, offset)
+            values[name] = dict(offset=offset, u32=raw.tolist(), f32=raw.view("<f4").tolist())
+        if missing := selected - values.keys() - {"*"}:
+            source["unmatched"] = sorted(missing)
+        return dict(constant_source=source, constants=values)
+    return {}
+
+
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
-           actions=None, check_draws=True, materials=False, statistics=False, ribbons=False):
+           actions=None, check_draws=True, materials=False, statistics=False, ribbons=False, constants=None):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
         raise AgentError("slots must be nonnegative integers")
     if type(limit) is not int or limit < 1:
         raise AgentError("limit must be positive")
+    if constants is not None and (not isinstance(constants, list) or any(not isinstance(s, str) for s in constants)):
+        raise AgentError("constants must be a list of member names or ['*']")
+    if constants and not check_draws:
+        raise AgentError("constants require check_draws")
     slots = list(dict.fromkeys(slots)) if slots is not None else None
     fields = CPU if fields is None else fields
     setup, environment = inputs(document.effect.version, scene)
@@ -183,7 +222,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                 from file_handlers.efx.motion.draws import ordered
                 by_slot = {p["slot"]: p for p in row["particles"] if p["alive"]}
                 for draw in made.draws[now]:
-                    if draw.flat and draw.top_index == draw.track == index:
+                    if draw.flat and not draw.nested and draw.top_index == index:
                         data = ordered(draw, "instances", made.packs.rule, None) if draw.sorting else draw.instances
                         words = np.frombuffer(data, np.uint32).reshape(-1, 5)
                         for at, packed in enumerate(words):
@@ -195,7 +234,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             if emitter is not None and emitter.parts is not None:
                 by_slot = {p["slot"]: p for p in row["particles"] if p["alive"]}
                 for draw in made.mesh_draws[now]:
-                    if draw.top_index == draw.track == index and draw.world:
+                    if not draw.nested and draw.top_index == index and draw.world:
                         worlds = mesh_worlds(draw.world)
                         if draw.offsets:
                             for slot, particle in by_slot.items():
@@ -204,10 +243,12 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                             break
                         if draw.slot in by_slot:
                             by_slot[draw.slot]["mesh_world"] = worlds[0].ravel().tolist()
-            row["draws"] = [draw_record(draw, family)
-                            for family, groups in (("particles", made.draws), ("gpu", made.gpu_draws),
-                                                   ("mesh", made.mesh_draws))
-                            for draw in groups[now] if draw.top_index == index]
+            draws = [(draw, family) for family, groups in (("particles", made.draws), ("gpu", made.gpu_draws),
+                                                           ("mesh", made.mesh_draws))
+                     for draw in groups[now] if draw.top_index == index]
+            row["draws"] = [draw_record(draw, family) for draw, family in draws]
+            if constants and emitter is not None:
+                row.update(read_constants(emitter, draws, set(constants)))
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,
                 backend="inactive" if emitter is None else "gpu" if gpu else "cpu",
                 status=status(track), frames_played=len(made.shots),

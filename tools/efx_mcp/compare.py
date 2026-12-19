@@ -77,6 +77,16 @@ def _changes(before, after, epsilon):
 
     for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener"):
         collect(key, before.get(key), after.get(key))
+    if "constants" in before and "constants" in after:
+        left, right = before["constants"], after["constants"]
+        for name in sorted(left.keys() | right.keys()):
+            a, b = left.get(name), right.get(name)
+            if a != b:
+                change = signals[f"constants.{name}"] = dict(before=a, after=b)
+                if a and b and len(a["u32"]) == len(b["u32"]):
+                    change["xor"] = [x ^ y for x, y in zip(a["u32"], b["u32"])]
+    elif "constants" in before or "constants" in after:
+        collect("constant_source", before.get("constant_source"), after.get("constant_source"))
     left, right = ({p["slot"]: p for p in row.get("particles", ())} for row in (before, after))
     if left.keys() != right.keys():
         signals["slots"] = dict(before=sorted(left), after=sorted(right))
@@ -96,7 +106,7 @@ def _save(directory, filename, data):
 
 
 def compared(session, name, which, frames, variants, sample=0, scene=None, actions=None, repeat=True,
-             out=None, render=None, slots=None, limit=4, epsilon=1e-6, pixel_tolerance=0):
+             out=None, render=None, slots=None, limit=4, epsilon=1e-6, pixel_tolerance=0, constants=None):
     frames = frame_numbers(frames)
     if not variants or not isinstance(variants, list):
         raise AgentError("provide at least one variant")
@@ -123,6 +133,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
     report = dict(path=held.path, container=index, name=target.name, frames=frames, sample=sample, scene=scene,
                   actions=actions, slots=slots, limit=limit, epsilon=epsilon, pixel_tolerance=pixel_tolerance,
                   render=dict(**render, width=size[0], height=size[1]) if directory else None, variants=[])
+    if constants:
+        report["constants"] = constants
     baseline, original_images, noise, control = {}, {}, {}, {}
     for folder, variant in runs:
         with scratch(session, name) as key:
@@ -147,7 +159,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 row["render"] = _save(destination, "render.json", result)
                 row["not_drawn"] = result["not_drawn"]
             trace = session.trace(key, index, frames, sample=sample, scene=environment, actions=actions,
-                                  slots=slots, limit=limit, fields=["*"], materials=True, statistics=True)
+                                  slots=slots, limit=limit, fields=["*"], materials=True, statistics=True,
+                                  constants=constants)
             if directory:
                 row["trace"] = _save(destination, "trace.json", trace)
             row.update(status=trace["status"], scene=trace["scene"])
@@ -156,6 +169,10 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
+                if "constant_source" in current:
+                    entry["constant_source"] = current["constant_source"]
+                    if folder == "base" and "*" not in constants:
+                        entry["constants"] = current["constants"]
                 if at in images:
                     entry["image"] = {k: v for k, v in images[at].items()
                                       if k in ("path", "error", "pixels", "failures", "missing_textures")}

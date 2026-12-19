@@ -141,6 +141,10 @@ TOOLS = {
                            "fields": {"type": "array", "items": {"type": "string"},
                                       "description": "CPU record keys or ['*'] for all."},
                            "materials": {"type": "boolean", "description": "Include raw material override lanes."},
+                           "constants": {"type": "array", "items": {"type": "string"},
+                                         "description": "Named values or ['*'] from the first direct Stage draw "
+                                                        "at each frame. Read both float and unsigned bit patterns "
+                                                        "before renderer overrides. Requires check_draws."},
                            "ribbons": {"type": "boolean", "description": "Include native CPU ribbon, trail or lightning "
                                        "control points. Lightning branch triggers are included even when false."},
                            "check_draws": {"type": "boolean"}, "scene": _SCENE, "actions": _ACTIONS},
@@ -248,6 +252,7 @@ TOOLS["efx_compare"] = (
                                                              "scene": _SCENE}, [])},
              "scene": _SCENE, "sample": {"type": "integer"}, "actions": _ACTIONS,
              "repeat": {"type": "boolean"}, "epsilon": {"type": "number", "minimum": 0},
+             "constants": TOOLS["efx_trace"][2]["properties"]["constants"],
              "pixel_tolerance": {"type": "integer", "minimum": 0, "maximum": 255},
              "slots": {"type": "array", "items": {"type": "integer", "minimum": 0}},
              "limit": {"type": "integer", "minimum": 1}, "out": {"type": "string"},
