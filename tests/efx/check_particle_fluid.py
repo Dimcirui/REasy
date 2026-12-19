@@ -100,6 +100,38 @@ class ParticleFluidTests(unittest.TestCase):
         status = self.session.trace("x", 1, [4])["status"]
         self.assertIn("8x8 grid", " ".join(status["not_built"]))
 
+    def test_global_target(self):
+        self.load("11_em0158_00_060")
+        source = "pak://11_em0158_00_711"
+        self.session.open(source, "sender", summary=True, replace=True)
+        off, = self.trace(1, [15])
+        a, = self.trace(1, [15], {"fluid_sources": [source]})
+        self.session.set("sender", "emitters", 5, SOURCE, {"densityScale": 0.})
+        b, = self.trace(1, [15], {"fluid_sources": ["doc://sender"]})
+        self.assertEqual(off["density"]["nonzero"], 0)
+        self.assertGreater(a["density"]["nonzero"], 0)
+        self.assertEqual(b["density"]["nonzero"], 0)
+        self.assertEqual(b["sources"], ["doc://sender#5"])
+        self.assertEqual(a["source_velocity"], b["source_velocity"])
+        self.assertTrue(self.session.documents["sender"].document.modified)
+        self.assertFalse(self.session.documents["x"].document.modified)
+        with self.assertRaisesRegex(ValueError, "userDataPath"):
+            self.trace(1, [5], {"fluid_sources": ["pak://11_pl_si_000"]})
+        with self.assertRaisesRegex(ValueError, "owner mesh"):
+            self.trace(1, [5], {"fluid_sources": ["pak://11_em0158_00_710"]})
+
+    def test_invisible_target(self):
+        self.load("11_pl_pfluid_000")
+        self.session.open("pak://11_pl_si_000", "water", summary=True, replace=True)
+        scene = STABLE | {"fluid_sources": ["doc://water"], "camera": {"position": [0, 5, 12], "pitch": -20}}
+        a, = self.trace(1, [15], scene)
+        self.assertEqual(a["density"]["nonzero"], 0)
+        self.session.set_parameter("water", "ESI_SPEED", {"value": 6.})
+        result = self.session.trace("x", 1, [15], scene=scene, fluid=True)
+        self.assertFalse(result["samples"][0]["draws"])
+        self.assertGreater(result["samples"][0]["fluid"]["density"]["nonzero"], 0)
+        self.assertFalse(result["status"]["scene_missing"])
+
 
 if __name__ == "__main__":
     unittest.main()

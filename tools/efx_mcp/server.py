@@ -36,6 +36,9 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                   "description": "Static world-space Wilds collision triangles, three XYZ points each. "
                                  "Used for CPU solid tests and DepthOperator. No visible mesh."},
     "mirror": {"type": "boolean"},
+    "fluid_sources": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
+                      "description": "Wilds EFX resource paths, pak:// names or doc://openName producers sharing "
+                                     "the same global FluidParticleEmitterTarget.userDataPath as this simulator."},
     "mesh_timer": {"enum": ["emitter", "particle"],
                    "description": "Wilds TypeMeshExpression TIMER. Default emitter, particle for experimental A/B."},
     "wind": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
@@ -61,8 +64,10 @@ def _schema(properties: dict, required: list[str]) -> dict:
 TOOLS = {
     "efx_find_examples": ("find_examples", "Search top-level PAK containers by path substring, required and "
                           "excluded item types, and fields. Use the returned path with efx_open. Counts are "
-                          "containers, not item instances. First use indexes matching files in memory.",
-                          _schema({"contains": {"type": "string"}, "kind": _ADDRESS["kind"],
+                          "containers. Use kind=roots for the root emitter, or prefix an item or field with "
+                          "root. to filter other containers by a root attribute. First use builds an in-memory index.",
+                          _schema({"contains": {"type": "string"},
+                                   "kind": {"enum": ["emitters", "actions", "fields", "roots"]},
                                    "items": {"type": "array", "items": {"type": "string"}},
                                    "exclude": {"type": "array", "items": {"type": "string"}},
                                    "where": {"type": "object", "description": "Map Type.field, Type#n.field "

@@ -9,7 +9,8 @@ from weakref import WeakMethod, ref
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShortcut
-from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QMenu, QSpinBox, QToolButton, QVBoxLayout, QWidget, QWidgetAction
+from PySide6.QtWidgets import (QDoubleSpinBox, QFormLayout, QInputDialog, QMenu, QSpinBox, QToolButton, QVBoxLayout,
+                               QWidget, QWidgetAction)
 
 lazy import fastparticles
 lazy import numpy as np
@@ -217,6 +218,10 @@ class StagePanel(QWidget):
         stencil.valueChanged.connect(self._collision_stencil)
         form.addRow(self.tr("Collision stencil"), stencil)
         menu.addAction(self.tr("Still air"), reset)
+        from ..motion.particle_fluid import SIMULATOR, shared_target
+        effect = self.state.document.effect
+        if shared_target(effect) and any(it.type == SIMULATOR for row in effect.emitters for it in row.items):
+            menu.addAction(self.tr("Fluid sources…"), self._fluid_sources)
         menu.addSection(self.tr("Comparison"))
         stable = menu.addAction(self.tr("Stable GPU slots"))
         stable.setCheckable(True)
@@ -228,6 +233,26 @@ class StagePanel(QWidget):
         checker.setToolTip(self.tr("Show distortions and scene sampling on a contrasting reference pattern."))
         checker.toggled.connect(self._checkerboard)
         return button
+
+    def _fluid_sources(self):
+        from ..errors import EfxFormatError
+        from ..motion.particle_fluid import shared_target, source_effects
+        effect = self.state.document.effect
+        text, ok = QInputDialog.getMultiLineText(
+            self, self.tr("Fluid sources"),
+            self.tr("EFX resource paths sharing {0}\nOne path per line. Clear to use local emitters only.").format(
+                shared_target(effect)), "\n".join(self.state.fluid_sources))
+        if not ok:
+            return
+        paths = tuple(dict.fromkeys(p.strip() for p in text.splitlines() if p.strip()))
+        if paths:
+            try:
+                tuple(source_effects(effect, paths, self.state.library.effect))
+            except EfxFormatError as error:
+                self.state.refused.emit(str(error))
+                return
+        self.state.fluid_sources = paths
+        self.state.staging.emit()
 
     def _collision_stencil(self, value: int) -> None:
         self.state.collision_stencil = value

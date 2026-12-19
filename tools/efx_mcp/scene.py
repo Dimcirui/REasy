@@ -129,10 +129,18 @@ def inputs(version, scene=None):
 
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
-                "collision_stencil", "triangles")
+                "collision_stencil", "triangles", "fluid_sources")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
+    sources, labels = scene.get("fluid_sources", []), []
+    if "fluid_sources" in scene:
+        if not wilds or not isinstance(sources, list):
+            raise ValueError("fluid_sources requires a list of Wilds EFX references")
+        labels = [getattr(item, "label", item) for item in sources]
+        if any(not isinstance(s, str) or not s.strip() for s in labels) or len({
+                s.replace("\\", "/").casefold() for s in labels}) != len(labels):
+            raise ValueError("fluid_sources needs unique nonempty paths")
     if "triangles" in scene and not wilds:
         raise ValueError("triangles requires a Wilds effect")
     solid = triangle_solid(scene["triangles"]) if "triangles" in scene else None
@@ -168,8 +176,9 @@ def inputs(version, scene=None):
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
-                 stable_slots=stable, collision_stencil=stencil, solid=solid, **rig),
+                 stable_slots=stable, collision_stencil=stencil, solid=solid, fluid_sources=tuple(sources), **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
+                 **({"fluid_sources": labels} if sources else {}),
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
                  **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil} if wilds else {})))

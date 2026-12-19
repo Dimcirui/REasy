@@ -15,6 +15,7 @@ lazy import numpy as np
 
 lazy from file_handlers.mmtr.engine_buffers import scene_values
 lazy from file_handlers.mmtr.resident import UNORDERED_ACCESS
+from ..errors import EfxFormatError
 lazy from .device import bound_tables
 from .fluid import FluidParticles, FluidRun
 
@@ -59,11 +60,51 @@ def arguments(rules, f):
 
 
 class Source(NamedTuple):
-    index: int
+    index: int | str
     run: object
     packed: object
     items: dict
     count: int
+
+
+class SourceEffect(NamedTuple):
+    label: str
+    effect: object
+
+
+def shared_target(effect):
+    if effect.version != 5571972:
+        return ""
+    return next((item.extras.get("userDataPath", "").replace("\\", "/").casefold()
+                 for row in effect.emitters if row.header.get("root") for item in row.items
+                 if item.type == TARGET and item.fields["valid"] and item.fields["globalTarget"]), "")
+
+
+def source_effects(effect, paths, load):
+    """A reference names a separate effect. Match the global target, never just the grid size."""
+    target = shared_target(effect)
+    if not target or not any(it.type == SIMULATOR for row in effect.emitters for it in row.items):
+        raise EfxFormatError("fluid_sources needs a Wilds simulator with a global FluidParticleEmitterTarget")
+    for path in paths:
+        label, source = path if isinstance(path, SourceEffect) else (path, load(path))
+        if source is None:
+            raise EfxFormatError(f"cannot load fluid source {label}")
+        if target != shared_target(source):
+            raise EfxFormatError(f"fluid source {label} must share userDataPath {target}")
+        if not any(it.type == SOURCE for row in source.emitters for it in row.items):
+            raise EfxFormatError(f"no {SOURCE} in {label}")
+        yield SourceEffect(label, source)
+
+
+def producers(runs, label=None):
+    for run in runs:
+        origin = run.emitter
+        if origin.device is None or origin.motion is None:
+            continue
+        items = origin.motion.constant.items
+        if SOURCE in items:
+            index = run.track.index if label is None else f"{label}#{run.track.index}"
+            yield Source(index, origin.device, origin.item_buffer, items, len(origin.device.inputs))
 
 
 class Sample(NamedTuple):
@@ -78,19 +119,21 @@ class ParticleGrid(FluidParticles):
         super().__init__(staged.gpu["fluid"], fields)
         self.fields, self.index, self.target = fields, index, target
         self.view, self.camera, self.ground = staged.view, staged.camera, staged.world
-        self.args, self.inputs = arguments(self.rules, fields), []
+        self.args, self.inputs, self.ticks = arguments(self.rules, fields), [], []
         self.sources = {}
 
-    def describe(self, emitter, runs):
+    def describe(self, emitter, runs, external):
         f = self.fields
         note = emitter.approximations.append
         if self.camera is None:
             emitter.motion.scene.append("FluidParticle2DSimulator: needs camera")
-        if not any(r.emitter.device is not None and SOURCE in r.emitter.motion.constant.items for r in runs):
+        if not external and not any(producers(runs)):
             emitter.motion.scene.append("FluidParticle2DSimulator: no GPU producer")
         note("FluidParticle2DSimulator: estimated projection, per-tick source decay and planar grid motion")
         if self.target["globalTarget"]:
             note("FluidParticle2DSimulator: private preview of shared target")
+        for path in external:
+            note(f"FluidParticle2DSimulator: synchronised external source {path}")
         if f["motionBlurThresholdUVSpeed"] or f["motionBlurIteration"] > 1:
             note("FluidParticle2DSimulator: velocity supplied without motion blur threshold scaling")
         if f["useExternWaterHeightMap"] or f["waterVelocityScale"]:
@@ -106,7 +149,7 @@ class ParticleGrid(FluidParticles):
         made = dict(made) | {names["density"]: "density", names["velocity"]: "velocity"}
         return tuple(pair for pair in files if pair[0] not in made), tuple(made.items())
 
-    def record(self, emitter, runs):
+    def record(self, emitter, runs, extra):
         if not emitter.stepped or not emitter.particles or not emitter.particles[0].alive:
             return
         held = emitter.motion.engine.held(0, self.index)
@@ -116,17 +159,10 @@ class ParticleGrid(FluidParticles):
         if min(plane[3:5]) <= 1.e-7 or not all(map(math.isfinite, plane)):
             return
         sources = []
-        for run in runs:
-            origin = run.emitter
-            if origin.device is None or origin.motion is None:
-                continue
-            items = origin.motion.constant.items
-            if SOURCE not in items:
-                continue
-            count = len(origin.device.inputs)
-            if count > self.sources.get(origin.device, 0):
-                sources.append(Source(run.track.index, origin.device, origin.item_buffer, items, count))
-                self.sources[origin.device] = count
+        for source in (*producers(runs), *extra):
+            if source.count > self.sources.get(source.run, 0):
+                sources.append(source)
+                self.sources[source.run] = source.count
         dt = min(1., max(0., float(emitter.readings.delta) / self.rules["frame"]))
         self.inputs.append(Sample(not self.inputs or bool(held[0]), dt, plane, tuple(sources)))
 

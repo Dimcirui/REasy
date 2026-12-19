@@ -34,6 +34,7 @@ class EditorState(QObject):
         self.wind = (0.0, 0.0, 0.0)
         self.stable_slots = False
         self.collision_stencil = 0
+        self.fluid_sources = ()
         self.mesh_timer = "emitter"
         self._sections: dict = {}
         self._cache: dict = {}

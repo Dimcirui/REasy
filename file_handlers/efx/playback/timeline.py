@@ -303,15 +303,18 @@ def walk(play: EffectRun):
                 yield from walk(nested)
 
 
-def fluids(play: EffectRun, camera: tuple, paused=False) -> None:
+def fluids(play: EffectRun, camera: tuple, paused=False, extra=()) -> None:
     motions = [(run, run.emitter.motion) for run in play.runs if run.emitter.motion is not None]
     rows = b"".join(motion.engine.fluid_rows(motion.source, run.track.index) for run, motion in motions
                     if motion.source is not None)
     for run, motion in motions:
         if isinstance(motion.fluid, FluidRecord):
             motion.fluid.record(motion.engine, rows, camera, run.emitter.stepped)
-        elif not paused and isinstance(motion.fluid, ParticleGrid):
-            motion.fluid.record(run.emitter, play.runs)
+        elif isinstance(motion.fluid, ParticleGrid):
+            if not paused:
+                motion.fluid.record(run.emitter, play.runs, extra)
+            # A shared render target can have no direct draw at all.
+            motion.fluid.ticks.append(len(motion.fluid.inputs))
     for run in play.runs:
         for launcher in (held for held in (run.launcher, run.brancher, run.collider) if held is not None):
             for nested in (play for instance in launcher.pool for play in instance.plays):
@@ -324,7 +327,7 @@ class Timeline:
                  stop=None, motion: dict | None = None, camera: np.ndarray | None = None, device=None, owner=None,
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
-                 mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0):
+                 mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -353,6 +356,7 @@ class Timeline:
         for root in self.tracks:
             for track in tracked([root]):
                 track.top_index = root.index
+        self.fluid_inputs = fluid_inputs or {}
         play = self.effect_run = self.play(self.tracks)
         if prepared is not None:
             prepared(play)
@@ -371,7 +375,8 @@ class Timeline:
                 self.shots.append(shot(walk(play)))
                 if packs is not None:
                     if self.motion.camera is not None:
-                        fluids(play, self.motion.camera, self.pausing)
+                        extra = [source for frames in self.fluid_inputs.values() for source in frames.get(now, ())]
+                        fluids(play, self.motion.camera, self.pausing, extra)
                     drawn, gpus, meshes = frame_draws(walk(play), packs, refused, emitters, now)
                     self.draws.append(drawn)
                     self.gpu_draws.append(gpus)
@@ -662,7 +667,7 @@ class Timeline:
         for run in runs:
             motion = run.emitter.motion
             if motion is not None and isinstance(motion.fluid, ParticleGrid):
-                motion.fluid.describe(run.emitter, runs)
+                motion.fluid.describe(run.emitter, runs, self.fluid_inputs if tracks is self.tracks else {})
         return EffectRun(runs, file)
 
     def _device_covers(self, track: Track) -> bool:

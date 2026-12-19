@@ -305,11 +305,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                                                            ("mesh", made.mesh_draws))
                      for draw in groups[now] if draw.top_index == index]
             row["draws"] = [draw_record(draw, family) for draw, family in draws]
-            if grid is not None:
-                for draw, family in draws:
-                    if family == "particles" and draw.fluid and draw.fluid[0] is grid.record:
-                        row["fluid"] = grid.sample(draw.fluid[1])
-                        break
+            if grid is not None and now < len(grid.record.ticks) and grid.record.ticks[now]:
+                row["fluid"] = grid.sample(grid.record.ticks[now])
             if constants and emitter is not None:
                 row.update(read_constants(emitter, draws, set(constants)))
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,

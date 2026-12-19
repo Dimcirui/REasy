@@ -433,3 +433,18 @@ Stage 的 Fit 和 `efx_render` 的 `fit=all/frame` 使用原网格的包围盒�
 本机三帧 A/A 的数值和像素差均为零。第 48 帧基准源图 218 格、结果 2,615 格。前两组都消去 4,272 个变化像素，只有第一组让源图也为空。第三组源图仍有 218 格，结果增至 18,176 格，与基准相差 25,328 个像素。
 
 本机 PAK 找到 49 个带目标的文件、59 条源轨和 45 条模拟器。默认相机前 60 帧每 15 帧采样，38 条模拟器有非零密度。`11_em0082_00_020` 平面位于 Z=10，相机移到 [0,1,80]。两条 `debuf_stench` 要让 DepthEmitter 看到地面，相机移到 [0,1,5]、俯仰 −10°。`11_em0159_00_001` 等待 60 帧才发射，采至第 95 帧。调整后同文件有源的 42 条均有非零密度和速度，所有采样均为有限数。`tests/efx/check_particle_fluid.py` 覆盖两级注入、Solo 成像、暂停、双源、移动网格和占据位。
+
+## 共享流体目标和根记录检索
+
+`efx_find_examples(kind="roots")` 查顶层根记录，返回的 `kind="emitters"`、`container` 可以直接用于 `efx_get`。查普通轨道时可在 `items`、`exclude`、`where`、`select` 的类型名前加 `root.`，例如查同一目标的源轨。
+
+```json
+{"items":["FluidParticleEmitter"],"where":{"root.FluidParticleEmitterTarget.userDataPath":{"contains":"11_em0158_2dfluid_00.user"}}}
+```
+
+对 9,245 份 EFX 扫描根记录，52 份有 `FluidParticleEmitterTarget`。其中 49 份有源或模拟器。`11_evc1003_50_035`、`11_evc1003_50_036`、`11_evc1005_50_088` 只有目标配置。
+
+接收端在 Stage → Scene → Fluid sources… 填相对资源路径，每行一份 .efx 文件。MCP 在 `scene.fluid_sources` 给相同的路径列表，也接受 `pak://唯一名称` 和 `doc://已打开的名称`。检查两份文件都启用了全局目标且 `userDataPath` 一致。各自使用自己的参数和随机流，预览时同步开始、共用场景输入。多个源按给定顺序写入。没有推断游戏中的触发时机、左右脚动作、多个物体的独立位姿或全局纹理的其他使用者。不会写入接收文件。
+
+- `11_em0158_00_060` 和 `11_em0078_00_709` 第 1 轨可用 `{"fluid_sources":["pak://11_em0158_00_711"],"stable_slots":true}`。相机 [0,5,12] 俯仰 −20°。前者第 70 帧，把源文档第 5 轨 `densityScale` 设为 0，再用 `doc://sender` 引用改动，差 13,591 像素，速度仍有值。移除源后密度和速度均为 0。`11_em0158_00_710` 和 `714` 还需要 MeshEmitter 的宿主，`710` 已用 `art/model/character/ch90/158/0000/ch90_158_0000.mesh` 试通。
+- `11_pl_pfluid_000` 第 1 轨的 `TypePolygon` 基础 alpha 为 0。用 `fluid=true` 即使没有直接绘制也能读出网格。`11_pl_slid_w_001` 第 7 轨作为源时，第 15 帧 1,048 个非零密度格子。`11_pl_si_000` 和 `11_pt_si_000` 的外部参数 `ESI_SPEED` 默认 0。在各自文档用 `efx_set_parameter` 设成 6 后，分别作为唯一源测得 1,039 和 1,594 个非零格子。

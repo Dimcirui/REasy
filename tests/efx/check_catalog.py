@@ -68,6 +68,21 @@ class CatalogTests(unittest.TestCase):
         self.session.open("pak://11_it10_002.efx", "original")
         self.assertEqual(original, self.session._doc("original").document.write())
 
+    def test_root_filters(self):
+        path = "FluidParticleEmitterTarget.userDataPath"
+        filters = dict(contains="11_em0158_00_711")
+        roots = self.session.find_examples(**filters, kind="roots", select=[path])
+        root, = roots["examples"]
+        self.assertTrue(root["root"])
+        self.assertEqual((root["kind"], root["container"]), ("emitters", 0))
+        args = filters | {"items": ["FluidParticleEmitter"],
+                          "where": {"root." + path: {"contains": "11_EM0158_2dfluid"}}}
+        source, = self.session.find_examples(**args)["examples"]
+        self.assertEqual(source["container"], 5)
+        self.assertEqual(source["values"]["root." + path], root["values"][path])
+        self.assertFalse(self.session.find_examples(**filters, items=["FluidParticleEmitterTarget"])["matches"])
+        self.assertFalse(self.session.find_examples(**filters, exclude=["root.FluidParticleEmitterTarget"])["matches"])
+
     def test_warnings(self):
         self.session.open("pak://11_em0157_00_100", "odd")
         report = self.session.validate("odd")

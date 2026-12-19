@@ -9,10 +9,11 @@ from .session import AgentError, FILE_LIST, KINDS, _VERSION, plain
 
 
 def _field(address: str) -> tuple[str, str]:
-    item, dot, key = address.partition(".")
+    after = address.removeprefix("root.")
+    item, dot, key = after.partition(".")
     if not dot or not item or not key:
         raise AgentError(f"expected Type.field or Type#n.field, got {address!r}")
-    return item, key
+    return ("root." + item if after != address else item), key
 
 
 def _matches(value, expected) -> bool:
@@ -73,8 +74,8 @@ class Catalog:
     def find(self, contains="", items=None, exclude=None, kind="emitters", where=None, select=None,
              offset=0, limit=10, version=None):
         """Search top-level containers in PAK files. The same path can yield multiple independent examples."""
-        if kind not in KINDS:
-            raise AgentError(f"kind is one of {KINDS}")
+        if kind not in (*KINDS, "roots"):
+            raise AgentError(f"kind is one of {(*KINDS, 'roots')}")
         if not 1 <= limit <= 100 or offset < 0:
             raise AgentError("limit must be 1..100 and offset nonnegative")
         where = where or {}
@@ -83,6 +84,9 @@ class Catalog:
         skip = set(exclude or ())
         if need & skip:
             raise AgentError(f"both required and excluded: {sorted(need & skip)}")
+        required, excluded = ({v[5:] for v in names if v.startswith("root.")} for names in (need, skip))
+        need, skip = ({v for v in names if not v.startswith("root.")} for names in (need, skip))
+        group = "emitters" if kind == "roots" else kind
         needle = contains.replace("\\", "/").casefold()
         paths = [p for p in self.paths if needle in p and (version is None or p.endswith(f".{version}"))]
         matches, files, result, errors, frequent, missing = 0, 0, [], [], Counter(), Counter()
@@ -97,10 +101,16 @@ class Catalog:
                     self.index[path] = {
                         k: [(i, entry.name, tuple(it.type for it in entry.items))
                             for i, entry in enumerate(getattr(effect, k)) if not entry.header.get("root")]
-                        for k in KINDS}
+                        for k in KINDS} | {"roots": [
+                            (i, entry.name, tuple(it.type for it in entry.items))
+                            for i, entry in enumerate(effect.emitters) if entry.header.get("root")]}
                 except Exception as error:
                     self.errors[path] = str(error)
                     errors.append({"path": path, "error": str(error)})
+                    continue
+            if required or excluded:
+                present = {t for _, _, types in self.index[path]["roots"] for t in types}
+                if not required.issubset(present) or not excluded.isdisjoint(present):
                     continue
             hits = 0
             for index, title, types in self.index[path][kind]:
@@ -111,12 +121,18 @@ class Catalog:
                 if where or columns and page:
                     if effect is None:
                         effect = self.read(path)
-                    entry = getattr(effect, kind)[index]
+                    entry = getattr(effect, group)[index]
                     for address, (item, key) in columns.items():
                         if not page and address not in where:
                             continue
                         try:
-                            one = self.session.item(entry, item)
+                            if item.startswith("root."):
+                                root_item = item[5:]
+                                root = next(i for i, _, names in self.index[path]["roots"]
+                                            if root_item.partition("#")[0] in names)
+                                one = self.session.item(effect.emitters[root], root_item)
+                            else:
+                                one = self.session.item(entry, item)
                             values[address] = one.fields[key] if key in one.fields else one.extras[key]
                         except (AgentError, KeyError):
                             missing[address] += 1
@@ -126,8 +142,8 @@ class Catalog:
                 matches += 1
                 frequent.update(set(types) - need)
                 if page:
-                    result.append(dict(path="pak://" + path, kind=kind, container=index, title=title,
-                                       items=types, values=plain(values)))
+                    result.append(dict(path="pak://" + path, kind=group, container=index, title=title,
+                                       items=types, values=plain(values), **({"root": True} if kind == "roots" else {})))
             files += int(hits > 0)
         common = sorted(frequent.items(), key=lambda pair: (-pair[1], pair[0]))[:15]
         return dict(matches=matches, files=files, searched=len(paths), errors=len(errors), failures=errors[:5],

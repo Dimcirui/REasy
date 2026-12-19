@@ -24,6 +24,7 @@ lazy from ui.search_popup import below
 from ..borrowed import borrowed, lifted, lifted_files, restored
 from ..errors import EfxFormatError
 from ..motion import motion_rules
+lazy from ..motion.particle_fluid import producers, source_effects
 from ..playback import playback_rules
 from ..playback.timeline import LIVES, SPAWNS, Timeline, Track
 from ..schema import label
@@ -242,6 +243,28 @@ def spread(values: list) -> str:
 
 
 def _timeline(effect, *given, **named) -> Timeline:
+    if paths := named.pop("fluid_sources", ()):
+        streams = {}
+        for label, source in source_effects(effect, paths, named["files"]):
+            if named.get("packs") is None:
+                streams[label] = {}
+                continue
+            # Each source keeps its own root parameters, seeds and emitter IDs.
+            # The Stage draws only the receiver. Forward the GPU cursors at each
+            # tick, independent of how far the source continues to run.
+            frames = {}
+
+            def observe(now, play, frames=frames, label=label):
+                frames[now] = tuple(producers(play.runs, label))
+
+            linked = _timeline(source, *given, **(named | dict(observe=observe, prepared=None, packs=None, early=None)))
+            if not any(frames.values()) and not (named.get("stop") and named["stop"]()):
+                issues = [f"#{t.index} {reason}" for t in linked.tracks
+                          if any(it.type == "FluidParticleEmitter" for it in t.container.items)
+                          for reason in (*t.unbuilt, *t.unfound)]
+                raise EfxFormatError(f"no playable GPU fluid producer in {label} " + ", ".join(issues))
+            streams[label] = frames
+        named["fluid_inputs"] = streams
     back = None
     if borrowed(effect.version):
         version = effect.version
@@ -702,6 +725,7 @@ class TimelinePanel(QWidget):
             resources=library.resource if staged else None, mirror=staged and self.state.mirror,
             world=self.state.world, solid=self.state.solid, wind=self.state.wind, mesh_timer=self.state.mesh_timer,
             stable_slots=self.state.stable_slots, collision_stencil=self.state.collision_stencil,
+            fluid_sources=self.state.fluid_sources if staged else (),
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,
             mesh=mesh, early=early),

@@ -424,12 +424,28 @@ class Session:
             held.host = host
         return held.host
 
+    def _scene(self, scene):
+        if not isinstance(scene, dict) or "fluid_sources" not in scene:
+            return scene
+        from file_handlers.efx.motion.particle_fluid import SourceEffect
+        sources = scene["fluid_sources"]
+        if not isinstance(sources, list) or any(not isinstance(path, str) or not path.strip() for path in sources):
+            raise AgentError("fluid_sources needs a list of EFX resource paths, pak:// names or doc:// names")
+        resolved = []
+        for path in sources:
+            if path.startswith("doc://"):
+                resolved.append(SourceEffect(path, self._doc(path[6:]).document.effect))
+            else:
+                resolved.append(self.catalog.lookup(path) if path.casefold().startswith("pak://") else path)
+        return scene | {"fluid_sources": resolved}
+
     def trace(self, name: str, which, frames: list, **options) -> dict:
         from .trace import traced
         held = self._doc(name)
         row = self.container(name, "emitters", which)
         if row.header.get("root"):
             raise AgentError("root records have no particle slots")
+        options["scene"] = self._scene(options.get("scene"))
         return traced(held.document, self._host(held), held.document.effect.emitters.index(row), frames, **options)
 
     def simulate(self, name: str, frames: int = 60, sample: int = 0, every: int = 5,
@@ -439,7 +455,7 @@ class Session:
         from .metrics import played
         held = self._doc(name)
         return played(held.document, self._host(held), int(frames), int(sample), max(1, int(every)), only, actions,
-                      scene, check_draws, include_children)
+                      self._scene(scene), check_draws, include_children)
 
     def render(self, name: str, frames: list, out: str, size=(960, 540), yaw: float | None = None,
                pitch: float | None = None, fit: str = "frame", sample: int = 0, markers: bool = False,
@@ -459,5 +475,5 @@ class Session:
             if len(chosen) != len(targets):
                 raise AgentError("root records have no drawable emitter of their own")
         return rendered(self, held, [int(f) for f in frames], out, tuple(size), yaw, pitch, fit, int(sample), markers,
-                        float(zoom), background, exposure, global4_x, lighting, chosen, scene, actions, position,
-                        ground_depth, checkerboard)
+                        float(zoom), background, exposure, global4_x, lighting, chosen, self._scene(scene), actions,
+                        position, ground_depth, checkerboard)
