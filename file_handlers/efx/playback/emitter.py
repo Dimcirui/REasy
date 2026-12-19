@@ -305,6 +305,16 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
+        if flat and self.motion is not None and self.motion.rules["draw2d"].get("preview_overlay"):
+            if "PtSort" in items and items["PtSort"]["sortType"] == 0:
+                self.approximations.append("PtSort: equal depth for screen-space particles, retain slot order")
+            if "PtSort" in items and items["PtSort"]["sortType"] == 1:
+                self.approximations.append("PtSort: 2D uses the 3D alpha sort network")
+            if setup["launcher"] == "PlayEmitter" or "PtLife" in items:
+                self.approximations.append("2D PtLife: parent matrix for positions, local billboard size and angle")
+            target = setup["rooted"].get("DrawOverlay")
+            if target and not any(target[key] for key in ("segment", "cameraID", "renderTargetID")):
+                self.approximations.append("DrawOverlay: main preview as the default UI target, no GUI compositing")
         if "Trigger" in items and motion is not None and motion.rules.get("borrower") == 5571972:
             if self.device is not None:
                 self.approximations.append("Trigger: squared speed threshold, raw position limit, no external callbacks")

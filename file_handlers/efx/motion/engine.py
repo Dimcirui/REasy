@@ -125,7 +125,12 @@ class Motion:
                     self.unbuilt.append(f"{name}: motion blur requires fluid velocity")
                 if any(self.constant.inputs[key] for key in rule["targets"]):
                     self.unbuilt.append(f"{name}: shared render target")
-        self.unbuilt += [rules["launched"]] if flattened and setup["launcher"] is not None else []
+        if flattened and setup["launcher"] is not None and not (
+                rules.get("borrower") == 5571972 and setup["launcher"] == "PlayEmitter"):
+            self.unbuilt.append(rules["launched"])
+        if flattened and rules.get("borrower") == 5571972 and "PtSort" in items:
+            if items["PtSort"]["sortType"] not in (0, 1, 2):
+                self.unbuilt.append(f"PtSort: 2D sortType {items['PtSort']['sortType']}")
         if self.unbuilt:
             return
         self.options = options = playback["options"] | rules["options"]

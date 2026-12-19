@@ -59,6 +59,9 @@ def draw_record(draw, family):
             row[key] = value
     if family == "particles":
         row.update(column_bytes=len(draw.columns), instance_bytes=len(draw.instances))
+        if draw.flat:
+            row["screen_space"] = True
+            row["sorting"] = "alpha" if draw.sorting == 2 else "slots"
     elif family == "gpu":
         row.update(instances=draw.instances)
     if getattr(draw, "down", False):
@@ -175,6 +178,20 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             points = next((p for t, _, p in made.shots[now] if t is track), [])
             row.setdefault("stats", {}).update(_points(points))
         if check_draws:
+            if (emitter is not None and emitter.flat and emitter.motion is not None
+                    and "TypeBillboard2D" in emitter.motion.constant.items):
+                from file_handlers.efx.motion.draws import ordered
+                by_slot = {p["slot"]: p for p in row["particles"] if p["alive"]}
+                for draw in made.draws[now]:
+                    if draw.flat and draw.top_index == draw.track == index:
+                        data = ordered(draw, "instances", made.packs.rule, None) if draw.sorting else draw.instances
+                        words = np.frombuffer(data, np.uint32).reshape(-1, 5)
+                        for at, packed in enumerate(words):
+                            if (particle := by_slot.get(int(packed[0]))) is not None:
+                                particle["screen"] = dict(order=at, xy=packed[1:3].view(np.float32).tolist(),
+                                                          rgba=packed[3:4].view(np.uint8).tolist(),
+                                                          extent=packed[4:5].view(np.float16).tolist())
+                        break
             if emitter is not None and emitter.parts is not None:
                 by_slot = {p["slot"]: p for p in row["particles"] if p["alive"]}
                 for draw in made.mesh_draws[now]:

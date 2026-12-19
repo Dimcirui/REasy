@@ -351,3 +351,11 @@ Wilds 的 `SpawnListener` 读取来源轨的粒子结构，每颗来源粒子有
 Stage 的 Fit 和 `efx_render` 的 `fit=all/frame` 使用原网格的包围盒和当前世界变换。CPU 包括非实例化和实例化的 `TypeMesh`，GPU 包括 Wilds 的 `TypeGpuMesh`。旋转、负缩放和非均匀缩放都参与计算。这里估计的是静态模型外框，不包括网格拖尾的形变、材质顶点位移或各个子部件的裁剪。
 
 `efx_trace` 启用绘制检查时，存活粒子的 `mesh_world` 是变换的前 12 个数，按行展开的 3×4，平移位于索引 3、7、11。GPU 在构造实例之后读取 `VfxWorldInstances`，分批处理，只缓存各帧包围盒和请求的样本，以免把所有粒子的矩阵都留在内存里。`11_em0022_00_310` 第 23 轨与 `11_em0159_00_306` 第 20 轨开稳定槽，取 0、1、7、21、63、64、65 帧，共 1,124 个存活实例，矩阵平移与该槽的 `position+offset` 一致。只改材质的预变形不会改这组矩阵。
+
+## 2D 和默认 GUI 目标
+
+普通 2D 与 `DrawOverlay` 的默认目标都可以在 REasy 里预览。默认目标要求 `segment/cameraID/renderTargetID` 全为 0，预览用 2D 主画面代替游戏 GUI 合成，其他目标仍会报告 `gui`。`efx_trace` 的 `screen` 是每个 2D 槽位实际提交的 `xy`、`rgba`、两项半精度 `extent` 和排序后的 `order`。普通四边形记录的是半宽高，cutout 记录完整尺寸。这里是设计坐标，还没做窗口缩放。
+
+- `eff000130_0` 第 1 轨用 `efx_set_parameter` 设 `PositionX=960`、`PositionY=540`，在 640×360 的预览中中心约为 320、180。`PtSort` 的 `ByPosition=0` 假定同深度保留槽顺序，`ByAlpha=1` 用 3D 的排序实现按提交的 alpha 升序，`None=2` 不排。现有 30 条带排序的原始 2D 轨都用 0，1 通过编辑测试。`IgnoreSettings` 复用既有标志。
+- `11_ms512001_0042_000_2d` 第 0、1 轨是 `TypeNoDraw`，`PtLife` 通过 `PlayEmitter` 启动三个嵌套公告板。`PtTransform2DClip` 复用逐粒子曲线，父矩阵控制子层位置，公告板尺寸和转角来自本层。子层跟随和排序规则待原生验证。
+- 25 个文件 60 帧，44 条 2D 轨和 4 条隐藏父轨通过绘制检查，43 条有粒子。`eff0100_0` 第 1 轨、`eff0100_1` 第 3 轨、`eff0111_01` 第 1 轨的发射数是 0，仅测试时把 `spawnNum.s/r` 都改成 2。`eff0111_20` 第 1 轨将 `Range_X/Y` 改为 100、80 得到 18 粒子。`eff020213_0` 第 1 轨由 `ParticleNum` 控制，设为 6、`ScaleX/Y=1` 后可分别试 `AngularVelocity2DDelayFrame.delayFrame=[10,0]` 和 `[0,0]`。第一个数是中心，第二个是随机半径。其他输入一样时，前者第 11 帧的首粒子横坐标与后者第 2 帧相同。见 `tests/efx/check_flat.py`。

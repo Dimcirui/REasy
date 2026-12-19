@@ -131,7 +131,8 @@ TOOLS = {
     "efx_trace": ("trace", "Trace individual slots of a top-level emitter at specific frames. CPU returns "
                   "life, serial, world position, UVs and raw motion fields. GPU returns live bits, position "
                   "and offset in the actual readback slot. With draw checks, static meshes include mesh_world "
-                  "(row-major 3x4). Draw commands include children. First 4 live slots "
+                  "(row-major 3x4) and 2D billboards include screen position, packed extent, RGBA and order. "
+                  "Draw commands include children. First 4 live slots "
                   "by default. A GPU slot can be reused.",
                   _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"],
                            "frames": {"type": "array", "items": {"type": "integer", "minimum": 0}},

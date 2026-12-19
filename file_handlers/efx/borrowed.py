@@ -134,6 +134,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         if version == 5571972:
             _wilds_forward(rules["draw"])
             _wilds_normals(rules["draw"]["mesh"])
+            _wilds_flat(rules)
             _wilds_ribbons(rules["draw"])
             _wilds_post(rules)
             rules["apart"].append("Listener")
@@ -271,6 +272,29 @@ def _wilds_ribbons(draw: dict) -> None:
     for entry in subs["refused"]:
         if entry[1] == ["all", ["bit", "10c", 6], ["not", ["kind", [1, 10, 11]]]]:
             entry[1] = ["all", entry[1], ["not", plain]]
+
+
+def _wilds_flat(rules: dict) -> None:
+    flat, draw = rules["flat"], rules["draw"]["flat"]
+    # The 2D executor consumes IgnoreSettings through the shared emitter words.
+    # Position sorting has no depth to distinguish screen-space instances.
+    flat["apart"].extend(("PtSort", "IgnoreSettings"))
+    flat["shared"].extend(("AngularVelocity2DDelayFrame", "Velocity2DDelayFrame", "ScaleAnimDelayFrame",
+                           "RotateAnimDelayFrame", "Transform2DModifierDelayFrame", "PtLife"))
+    flat["types"]["TypeNoDraw"] = rules["types"]["TypeNoDraw"]
+    shift = rules["steps"]["PtTransform3DClip"]
+    flat["steps"]["PtTransform2DClip"] = shift | {
+        "needs": "PtTransform2D",
+        "tracks": shift["tracks"] | dict(position_z=None, rotation_x="localRotation", rotation_y=None,
+                                          rotation_z=None, scale_z=None)}
+    flat["order"].insert(1, ["PtTransform2DClip"])
+    # Preview the default GUI target in the normal 2D pass. Do not interpret
+    # other UI cameras, segments or render-target IDs as main-scene passes.
+    overlay = ["all", draw["gui"][0], ["in", "executor_a8", [0]], ["in", "executor_b0", [0]],
+               ["in", "executor_b8", [0]]]
+    draw["gui"][0] = ["all", draw["gui"][0], ["not", overlay]]
+    flat["draw2d"]["segments"].insert(0, [overlay, 20])
+    flat["draw2d"]["preview_overlay"] = True
 
 
 def _wilds_normals(mesh: dict) -> None:

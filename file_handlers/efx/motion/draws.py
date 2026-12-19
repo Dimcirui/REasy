@@ -419,6 +419,8 @@ def refusals(emitter, packs: Packs) -> list[str]:
     motion, rule = emitter.motion, packs.rule
     items, gpu = motion.constant.items, rule["gpu"]
     if emitter.flat:
+        if "TypeNoDraw" in items:
+            return []
         held = rule["flat"]
         if passes(held["gui"][0], motion.constant.inputs, motion.words):
             return [held["gui"][1]]
@@ -592,6 +594,8 @@ def drawn(run, packs: Packs, emitters: dict) -> EffectDraw | None:
 def flat_drawn(run, packs: Packs) -> EffectDraw | None:
     emitter, rule = run.emitter, packs.rule
     motion = emitter.motion
+    if "TypeNoDraw" in motion.constant.items:
+        return None
     words, held = motion.words, motion.rules["draw2d"]
     slots, cut = drawable(emitter, held), passes(held["cut"], {}, words)
     alive, alphas = [slot for slot, _ in slots], [alpha for _, alpha in slots]
@@ -600,6 +604,11 @@ def flat_drawn(run, packs: Packs) -> EffectDraw | None:
         return None
     shader, texture, uvs = motion.constant.items[rule["shader"]["item"]], rule["texture"], motion.constant.uvs
     found = sequence_texture(uvs, words[texture["word"]] >> texture["low"] & 0xFF)
+    by_alpha = held.get("preview_overlay") and motion.constant.items.get("PtSort", {}).get("sortType") == 1
+    if by_alpha:
+        rows = np.frombuffer(instances, np.uint32).reshape(-1, 5)
+        order = np.zeros((len(rows), 6), np.uint32)
+        order[:, 3], order[:, 5] = rows[:, 3] >> 8 & 0xFF0000, np.arange(len(rows))
     return EffectDraw(run.track.index, packs.paths[shader[rule["shader"]["pack"]]],
                       shader[rule["shader"]["programs"]][rule["flat"]["slot"]], rule["vertices"][str(int(cut))],
                       instances, motion.constant.rendered(), motion.vertices(alive, alphas, emitter.sequence, True),
@@ -607,7 +616,8 @@ def flat_drawn(run, packs: Packs) -> EffectDraw | None:
                       tuple((name, getattr(found, part)) for name, part in texture["slots"].items()
                             if found is not None and getattr(found, part)),
                       packs.cutouts(uvs)[0] if uvs is not None and cut else b"", b"", None,
-                      sub=flat_segment(motion), flat=True)
+                      sub=flat_segment(motion), flat=True, sorting=2 if by_alpha else 0,
+                      order=order.tobytes() if by_alpha else b"")
 
 
 def flat_stretch(held: dict, size: tuple[int, int], scale) -> np.ndarray:
@@ -682,7 +692,8 @@ def particle_order(draw: EffectDraw, rule: dict, view) -> np.ndarray:
 def ordered(draw: EffectDraw, part: str, rule: dict, view) -> bytes:
     words = particle_order(draw, rule, view)
     if part == "instances":
-        return np.frombuffer(draw.instances, np.uint32).reshape(-1, rule["stride"] // 4)[words[:, 1]].tobytes()
+        stride = rule["flat"]["stride"] if draw.flat else rule["stride"]
+        return np.frombuffer(draw.instances, np.uint32).reshape(-1, stride // 4)[words[:, 1]].tobytes()
     held = np.frombuffer(draw.indices, np.uint16)
     starts, spans = (words[:, 0] & 0xFFFF).astype(np.int64), (words[:, 0] >> 16).astype(np.int64)
     ends = np.cumsum(spans)
