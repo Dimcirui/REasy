@@ -24,6 +24,15 @@ _ITEM = {"type": ["integer", "string"],
          "description": "item type name (e.g. Spawn, Life, RgbCommon), its index, or Type#n for a repeated type"}
 _ACTIONS = {"type": "object", "additionalProperties": {"type": "string"},
             "description": "frame -> start | pause_start | step | finish | kill; omitted = start at frame 0"}
+_SCENE = {"type": "object", "additionalProperties": False, "properties": {
+    "camera": {"type": ["object", "boolean", "null"],
+               "description": "position [x,y,z], pitch, yaw (degrees), near, far, size [width,height]. "
+                              "Wilds defaults to [0,0,10] facing -Z. false disables the view."},
+    "ground": {"type": ["number", "null"], "description": "Ground height (default Wilds 0). null disables it."},
+    "mirror": {"type": "boolean"},
+    "owner": {"type": "object", "description": "Frame -> translation [x,y,z] or a 4x4 row-vector transform. "
+                                                "The Stage interpolates between keys."},
+}}
 
 
 def _schema(properties: dict, required: list[str]) -> dict:
@@ -91,11 +100,12 @@ TOOLS = {
     "efx_simulate": ("simulate", "Play the effect offline as REasy's Stage does (MH Wilds through DD2's motion "
                      "rules). Per emitter: what was not built / drawn / run and why, first and last frame, peak "
                      "count, and every `every` frames the particles' count, bounds, mean size, base colour, alpha, "
-                     "speed and oldest age.",
+                     "speed and oldest age. Live counts and timing use every frame. Set check_draws to also "
+                     "build draw commands and report refusals. This does not check pixels.",
                      _schema({"name": _ADDRESS["name"], "frames": {"type": "integer"},
                               "sample": {"type": "integer", "description": "random-number sample, 0..999"},
                               "every": {"type": "integer"}, "only": {"type": "array", "items": _ITEM},
-                              "actions": _ACTIONS}, ["name"])),
+                              "actions": _ACTIONS, "scene": _SCENE, "check_draws": {"type": "boolean"}}, ["name"])),
     "efx_render": ("render", "Draw frames as REasy's Stage does, with the game's own shaders, into PNG files under "
                    "out; images come back inline unless inline is false. fit: frame (aim at each frame's "
                    "particles), all (one camera for all frames), none (keep the last camera). yaw / pitch in "

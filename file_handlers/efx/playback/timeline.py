@@ -73,6 +73,7 @@ class Track:
     scene: list[str] = field(default_factory=list)
     unfound: list[str] = field(default_factory=list)
     undrawn: list[str] = field(default_factory=list)
+    draw_checked: bool = False
     covered: list[tuple[str, str]] = field(default_factory=list)
     setup: dict = field(default_factory=dict)
 
@@ -342,6 +343,7 @@ class Timeline:
             run.track.scene = [] if run.emitter.motion is None else run.emitter.motion.scene
             run.track.unfound = run.emitter.unfound
             run.track.undrawn = refused.get(id(run.emitter.motion), [])
+            run.track.draw_checked = not run.track.unbuilt and id(run.emitter.motion) in refused
         self.viewed = any(run.emitter.motion is not None and run.emitter.motion.viewed for run in walk(play))
         self.cut, self.finishing = play.state != IDLE or play.request == START, self.ending
         for run in walk(play):

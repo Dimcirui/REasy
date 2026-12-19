@@ -1,0 +1,86 @@
+"""Deterministic inputs for an offline Stage. Distances are metres and angles are degrees."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+_DEFAULT_VIEW = dict(position=[0.0, 0.0, 10.0], pitch=0.0, yaw=0.0, near=0.05, far=500.0, size=[640, 360])
+
+
+def _number(value, key):
+    if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value):
+        raise ValueError(f"{key} needs a finite number")
+    return float(value)
+
+
+def _camera(given):
+    from file_handlers.mesh.lit_preview import free_camera
+
+    if given is None or given is False:
+        return None, None
+    if given is True:
+        given = {}
+    if not isinstance(given, dict) or given.keys() - _DEFAULT_VIEW.keys():
+        raise ValueError(f"camera needs an object with keys from {tuple(_DEFAULT_VIEW)}, or false")
+    values = _DEFAULT_VIEW | given
+    if len(values["position"]) != 3:
+        raise ValueError("camera position is [x, y, z]")
+    values["position"] = [_number(v, "camera position") for v in values["position"]]
+    for key in ("pitch", "yaw", "near", "far"):
+        values[key] = _number(values[key], key)
+    if not 0 < values["near"] < values["far"]:
+        raise ValueError("expected 0 < near < far")
+    size = values["size"]
+    if len(size) != 2 or any(type(n) is not int or not 1 <= n <= 8192 for n in size):
+        raise ValueError("camera size is [width, height] in pixels from 1 to 8192")
+    return free_camera(**(values | {"size": tuple(size)})), values
+
+
+def owner_keys(keys) -> dict:
+    """Translate triples or accept the same row-vector affine matrices as the Stage."""
+    if not isinstance(keys, dict):
+        raise ValueError("owner is a mapping from frame to [x, y, z] or a 4x4 matrix")
+    result = {}
+    for frame, raw in keys.items():
+        at = int(frame)
+        if at < 0 or at in result or str(frame) != str(at):
+            raise ValueError(f"invalid owner frame {frame}")
+        values = np.asarray(raw, dtype=np.float64)
+        if not np.isfinite(values).all():
+            raise ValueError(f"non-finite owner transform at {frame}")
+        if values.shape == (3,):
+            matrix = np.eye(4)
+            matrix[3, :3] = values
+        elif values.shape in ((4, 4), (16,)):
+            matrix = values.reshape(4, 4)
+            if not np.allclose(matrix[:, 3], [0, 0, 0, 1]) or np.linalg.det(matrix[:3, :3]) <= 0:
+                raise ValueError(f"owner at {frame} needs an affine matrix with positive scale")
+            axes = matrix[:3, :3] / np.linalg.norm(matrix[:3, :3], axis=1)[:, None]
+            if not np.allclose(axes @ axes.T, np.eye(3), atol=1e-5):
+                raise ValueError(f"owner at {frame} cannot contain shear")
+        else:
+            raise ValueError(f"owner at {frame} needs [x, y, z] or a row-vector 4x4 matrix")
+        result[at] = matrix
+    return result
+
+
+def inputs(version, scene=None):
+    from file_handlers.efx.editor.owner import OwnerPath
+    from file_handlers.engine_math import camera_world
+
+    scene = {} if scene is None else scene
+    if not isinstance(scene, dict) or scene.keys() - {"camera", "ground", "mirror", "owner"}:
+        raise ValueError("scene accepts camera, ground, mirror and owner")
+    wilds = version == 5571972
+    view, description = _camera(scene.get("camera", {} if wilds else None))
+    ground = scene.get("ground", 0.0 if wilds else None)
+    if ground is not None:
+        ground = _number(ground, "ground")
+    mirror = scene.get("mirror", False)
+    if not isinstance(mirror, bool):
+        raise ValueError("mirror must be true or false")
+    keys = owner_keys(scene.get("owner", {}))
+    return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
+                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None),
+            dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {})))

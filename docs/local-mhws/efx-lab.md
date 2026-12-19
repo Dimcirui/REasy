@@ -19,3 +19,31 @@ REasy 解析和保存 `.efx.5571972`。播放时 `borrowed.lifted` 在副本上�
 - `Timeline(observe=...)` 在当前播放更新之后、记录绘制快照之前调用 `observe(frame, play)`。需要的值应当场复制。GPU 位置等 `resolved` 完成后再从 `shots` 取得。不要跨播放持有槽位引用。
 
 2026-12-19，10 个原版 CPU Billboard3D 发射器，各用种子 0、17、12345。总共 3780 个时间步、7754 个非空粒子槽帧，14 组数值的最大误差均为 0。涉及延迟、随机数、发射形状、速度与重力、噪声、生命周期、旋转、缩放和 UV 序列。只比较各样本实际经过的分支。未覆盖全部形状和公式、外部状态、脚本、GPU 模拟或最终颜色。参考驱动的独立绘制不能当成原生画面。
+
+## MCP 播放与场景
+
+`efx_simulate` 可传下面的参数。`only` 只筛选输出，其余发射器仍参与播放。`every` 只决定返回哪些样本，峰值、峰值首次出现的帧号和首末非空帧均按所有帧计算。`life_alpha_mean` 是粒子生命透明度的平均字节值，`alpha_mean` 是运动记录中的 `alphaRate`。GPU 位置回读只提供点数和范围。`reached_limit` 表示时间线截断，不能据此推断无限循环。
+
+```json
+{
+  "name": "fx", "frames": 60, "sample": 0, "every": 5, "only": [2],
+  "check_draws": true,
+  "scene": {
+    "camera": {"position": [0, 0, 10], "pitch": 0, "yaw": 0, "near": 0.05, "far": 500, "size": [640, 360]},
+    "ground": 0,
+    "owner": {"0": [0, 0, 0], "10": [0, 1, 0]},
+    "mirror": false
+  }
+}
+```
+
+Wilds 默认使用上面的相机和平面，挂点默认静止。`camera: false` 或 `ground: null` 分别关闭相机和地面。挂点支持逐帧平移或 4×4 行向量变换，平移在最后一行，使用编辑器的 `OwnerPath` 插值。`status.draw_checked` 表示该轨道实际检查了绘制条件，`not_drawn` 是生成绘制命令时的拒绝原因。没有拒绝也不能证明像素可见。`limits` 是时间线对发射和寿命推算的限制，设备播放可以覆盖其中一部分。`scene_missing` 给出缺少对应场景输入的属性。
+
+Wilds 的 TerrainSnap 程序另外读取 `VirtualIndirectMap` 和数组 `GroundLodMap`。为平面构造单页、零 LOD 的常量地形，`vtLocator1.z` 取地面高度，`vtLocator1.w` 为零。有效范围 XZ 各 ±65536 米。`11_it05_025_jimen` #3 在地面 −2、0、2 米时，所有粒子的高度分别为 −2.1、−0.1、1.9 米。`11_it09_074` #8 无偏移，恰好落在平面上。没有导入游戏地图。
+
+```powershell
+.\.venv\Scripts\python.exe -B -X utf8 tests/efx/check_metrics.py -v
+.\.venv\Scripts\python.exe -B -X utf8 tests/efx/survey_wilds.py --check-draws --out weapon.jsonl
+```
+
+调查脚本默认匹配 PAK 清单的 `/weapon/`，每个效果从头跑 12 帧。`--contains` 可换用其它目录，`--frames` 调整时长。输出逐轨道 JSONL 和同名汇总 JSON。只统计顶层非 root 轨道，`gpu` 指带 `TypeGpu*` 的发射器。短时段没有粒子可能是因为延迟、挂点静止或缺少事件输入。

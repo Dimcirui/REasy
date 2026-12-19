@@ -36,6 +36,15 @@ _PACKS = {5571972: (".260511277", ".250206180", "natives/stm/art/vfx/vsdf/vfxsha
 # The borrower's names for the lender's GPU buffers: Wilds' programs read the GpuEmitter block as Emitter, in the
 # same layout.
 _RENAMED = {5571972: {"Emitter": "GpuEmitter"}}
+# Wilds TerrainSnap resolves the height and normal through one virtual page and a LOD array.
+# A single flat page covers +/- 65536 m in XZ. vtLocator1.z carries its ground height,
+# vtLocator1.w is zero (no relief). Shared height/normal texels come from DD2.
+_TERRAIN = {5571972: {
+    "size": 2704, "sectors": None,
+    "words": [[0, -65536.0], [4, -65536.0], [8, 131072.0], [12, 1 / 131072.0],
+              [36, 1.0], [40, 1.0], [64, 1.0], [68, 1.0], [72, 0.5], [80, 1.0], [84, 1.0], [88, 0.5]],
+    "zero_pages": {"VirtualIndirectMap": "texture2d", "GroundLodMap": "texture2d-array"},
+}}
 # GPU items the borrower's programs do not run as the lender's rules dispatch them: Wilds' meshvfx has one
 # instance program where DD2 picks one of three by count.
 _UNRUN = {5571972: ["TypeGpuMesh", "TypeGpuMeshTrail"]}
@@ -79,6 +88,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
     if "writers" in rules:
         rules["writers"] |= _WRITERS.get(version, {})
         rules["device"]["renamed"] = renamed
+        rules["device"]["terrain"] |= _TERRAIN.get(version, {})
         rules["device"]["unbuilt"] = [*rules["device"]["unbuilt"], *_UNRUN.get(version, ())]
     return rules
 

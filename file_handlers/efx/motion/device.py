@@ -118,18 +118,23 @@ class Device:
         rule = rules["collider"]
         collider = rule["programs"][packed.fields[rule["item"]][rule["by"]]] if rule["item"] in packed.fields else None
         rule, height, owner = rules["terrain"], packed.world, packed.rules["field"]["item"]
-        if rule["item"] in packed.fields and height is not None and height not in views:
+        terrain = (rule["pack"], height)
+        if rule["item"] in packed.fields and height is not None and terrain not in views:
             words = bytearray(rule["size"])
             for at, value in [*rule["words"], [rule["height"], height]]:
                 struct.pack_into("<f", words, at, value)
-            name, size = rule["sectors"]
-            views[height] = {rule["constants"]: resident.scene.buffer(bytes(words), 0, 1),
-                             name: resident.scene.buffer(bytes(size), 0, 0)} | {
+            views[terrain] = {rule["constants"]: resident.scene.buffer(bytes(words), 0, 1)} | {
                 name: (form, resident.texture(form, (1, 1), 0, struct.pack(f"<{len(texel)}f", *texel)))
                 for name, form, texel in rule["textures"]}
+            if rule["sectors"]:
+                name, size = rule["sectors"]
+                views[terrain][name] = resident.scene.buffer(bytes(size), 0, 0)
+            for name, dimension in rule.get("zero_pages", {}).items():
+                page = resident.scene.texture(DXGI_FORMAT_R32_UINT, 1, 1, 1, 1, VIEW_DIMENSIONS[dimension], 0, bytes(4))
+                views[terrain][name] = (DXGI_FORMAT_R32_UINT, page)
         coprocessors = [field if name == owner else {
             "programs": rule["programs"][height is not None], "pack": rule["pack"],
-            "views": {} if height is None else views[height]} for name in packed.fields
+            "views": {} if height is None else views[terrain]} for name in packed.fields
             if name == rule["item"] or field is not None and name == owner]
         rule = rules["depth"]
         program = rule["programs"][packed.fields[rule["item"]][rule["by"]]] if rule["item"] in packed.fields else None
