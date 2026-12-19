@@ -40,6 +40,7 @@ def _editor(session, held, size, wanted):
         held.editor = editor
     editor = held.editor
     panel = editor.findChild(TimelinePanel)
+    panel.capture_frames = 0
     panel.frames.setValue(wanted)
     if editor.isHidden():
         editor.resize(int(size[0] * 2.1), int(size[1] * 1.7))
@@ -99,11 +100,24 @@ def _current(app, stage, panel):
     view = stage.view
     view._device_moved(())
     view.update()
+    failure = None
 
     def ready():
+        nonlocal failure
         if not _ready(panel):
+            failure = None
             return False
         frame = preview._frame
+        # Leave time for an older render job to be superseded after the camera
+        # moved. A persistent error on an idle device cannot produce a frame.
+        if preview._error and not preview._drawing and preview._due is None and not preview._asked:
+            key = preview._error, view._device_content, view._device_motion
+            if failure is None or key != failure[0]:
+                failure = key, time.monotonic()
+            elif time.monotonic() - failure[1] > 2:
+                raise RuntimeError(preview._error)
+        else:
+            failure = None
         return (frame is not None and frame.drawn and not frame.settling and
                 frame.view.content == view._device_content and frame.view.motion == view._device_motion)
 
@@ -235,7 +249,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         from .lighting import LightingProbe
         probe = LightingProbe(frames, lighting_samples)
     overrides = player_actions(actions)
-    wanted = max(_RATE, int(math.ceil((max(frames) + 1) / _RATE)) * _RATE)
+    wanted = ((max(frames) // _RATE) + 1) * _RATE
     if lighting not in (None, "day_sample", "night_sample"):
         raise ValueError("lighting must be day_sample or night_sample")
     if (lighting or global4_x is not None) and held.document.effect.version != 5571972:
@@ -320,11 +334,16 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.marking.setChecked(bool(markers))
             stage.hide_helpers = not markers
             stage.isolate(only)
+            # A manually aimed capture needs only the requested ticks. Keep
+            # full auto-fit for callers using the Stage's own default camera.
+            tight = held.document.effect.version == 5571972 and (fit != "none" or position is not None)
+            panel.capture_frames = max(frames) + 1 if tight else wanted
             result = _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers,
                             zoom, background, position)
             if stage.indirect_trace is not None:
                 result["prepared_indirect"] = sorted(stage.indirect_trace)
         finally:
+            panel.capture_frames = 0
             if depth is not None:
                 depth.setChecked(depth_enabled)
             stage.checkerboard = previous_checker
@@ -376,6 +395,15 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
     if not _wait(app, lambda: _ready(panel), 600):
         raise RuntimeError("the timeline did not finish building")
     timeline = stage.shown()
+    # A requested lead-in can be blank, but a later birth provides the Stage
+    # source needed to draw that blank frame. Preserve the old one-second window.
+    if (not markers and not stage._effects() and panel.capture_frames < panel.frames.value()
+            and max(frames) < len(timeline.shots)):
+        panel.capture_frames = panel.frames.value()
+        panel.rebuild()
+        if not _wait(app, lambda: _ready(panel), 600):
+            raise RuntimeError("the timeline did not finish building")
+        timeline = stage.shown()
     view = stage.view
     shade = _BACKGROUND if background is None else (*(min(max(float(c), 0.0), 255.0) / 255.0 for c in background), 1.0)
     if getattr(view, "_background", shade) != shade:

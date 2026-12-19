@@ -669,6 +669,9 @@ class TimelinePanel(QWidget):
                                   text=self.tr("Player"))
         self.jobs, self.stopping = BackgroundJobs(self), Event()
         self.building, self.last_error, self.action_override = False, None, None
+        # The off-screen MCP editor stays idle until its camera, filters and
+        # scene inputs have all been supplied. Interactive panels use None.
+        self.capture_frames: int | None = None
         self.cast_override = None
         self._early.connect(self._previewed)
         self.busy = styled_label(self.tr("Building the timeline…"), tone="subtle")
@@ -731,8 +734,12 @@ class TimelinePanel(QWidget):
 
     def rebuild(self) -> None:
         self.timer.stop()
+        if self.capture_frames == 0:
+            return
         self.building, self.last_error = True, None
         self.stale, actions, shown, library = False, self.player.actions(), self.frames.value(), self.state.library
+        if self.capture_frames is not None:
+            shown = self.capture_frames
         if self.action_override is not None:
             actions = self.action_override
         motion = motion_rules(self.state.rules.version) if self.state.staged else None
@@ -741,7 +748,9 @@ class TimelinePanel(QWidget):
         self.waiting.start()
         staged, stopping, now = self.state.staged, self.stopping, int(self.state.playback.frame)
         # The Stage shows the playhead's frame once it is made, and the frames after it when they all are.
-        early = (now, lambda held: self._early.emit((stopping, held))) if staged and 0 <= now < shown - 1 else None
+        early = None
+        if self.capture_frames is None and staged and 0 <= now < shown - 1:
+            early = now, lambda held: self._early.emit((stopping, held))
         mesh, joints = None, None
         if staged:
             if self.cast_override is not None:

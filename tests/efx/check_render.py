@@ -53,6 +53,18 @@ class RenderTests(unittest.TestCase):
         self.assertGreater(far["images"][0]["pixels"]["pixels_off_border"], 0)
         self.assertEqual(tuple(far["scene"]["wind"]), (0, 0, 0))
 
+    def test_capture_window(self):
+        self.stock.load(self.stock.named("11_gm100_001_00"))
+        args = dict(scene=dict(clusters=True, stable_slots=True), yaw=5, pitch=-20, fit="all")
+        blank = self.render(2, [0], **args)
+        self.assertGreater(blank["frames_played"], 1)
+        self.assertEqual(blank["images"][0]["pixels"]["pixels_off_border"], 0)
+        lit = self.render(2, [5], **args)
+        self.assertEqual(lit["frames_played"], 6)
+        self.assertGreater(lit["images"][0]["pixels"]["pixels_off_border"], 0)
+        empty = self.render(2, [0], **args)
+        self.assertEqual(empty["images"][0]["pixels"]["pixels_off_border"], 0)
+
     def test_gpu_texture_blend(self):
         from file_handlers.efx.motion.rules import gpu_rules
         from tools.efx_mcp.compare import image_delta
