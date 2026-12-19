@@ -6,6 +6,16 @@ import numpy as np
 ACTIONS = ("start", "pause_start", "step", "finish", "kill")
 
 
+def player_actions(actions):
+    asked = None if not actions else {int(frame): name for frame, name in actions.items()}
+    for frame, name in (asked or {}).items():
+        if frame < 0:
+            raise ValueError("action frames must be non-negative")
+        if name not in ACTIONS:
+            raise ValueError(f"an action is one of {ACTIONS}")
+    return asked
+
+
 def _stats(rows: list[dict]) -> dict:
     if not rows:
         return {}
@@ -40,12 +50,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
         raise ValueError("playback requires at least one frame")
     version = document.effect.version
     motion, library = motion_rules(version), Library(host)
-    asked = None if not actions else {int(frame): name for frame, name in actions.items()}
-    for frame, name in (asked or {}).items():
-        if frame < 0:
-            raise ValueError("action frames must be non-negative")
-        if name not in ACTIONS:
-            raise ValueError(f"an action is one of {ACTIONS}")
+    asked = player_actions(actions)
     return _timeline(document.effect, playback_rules(version), sample, frames, asked, uvs=library.uvs,
                      found=library.found, files=library.effect, tables=library.table, motion=motion,
                      device=library.device(), resources=library.resource, camera=camera, view=view,

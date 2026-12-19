@@ -609,8 +609,12 @@ class TimelinePanel(QWidget):
                                                   "pause, resume, step, finish or kill it."), self._open_player,
                                   text=self.tr("Player"))
         self.jobs, self.stopping = BackgroundJobs(self), Event()
+        self.building, self.last_error, self.action_override = False, None, None
         self._early.connect(self._previewed)
         self.busy = styled_label(self.tr("Building the timeline…"), tone="subtle")
+        policy = self.busy.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.busy.setSizePolicy(policy)
         self.busy.hide()
         self.sample.setRange(0, 999)
         self.frames.setRange(_RATE, 60 * _RATE)
@@ -666,7 +670,11 @@ class TimelinePanel(QWidget):
             self.rebuild()
 
     def rebuild(self) -> None:
+        self.timer.stop()
+        self.building, self.last_error = True, None
         self.stale, actions, shown, library = False, self.player.actions(), self.frames.value(), self.state.library
+        if self.action_override is not None:
+            actions = self.action_override
         motion = motion_rules(self.state.rules.version) if self.state.staged else None
         self.stopping.set()
         self.stopping = Event()
@@ -694,6 +702,7 @@ class TimelinePanel(QWidget):
             self.state.previewed.emit()
 
     def _built(self, actions: dict[int, str], shown: int, timeline: Timeline) -> None:
+        self.building = False
         self.waiting.stop()
         self.busy.hide()
         self.view.show_timeline(timeline, actions)
@@ -703,6 +712,7 @@ class TimelinePanel(QWidget):
         self._selected()
 
     def _failed(self, error: str) -> None:
+        self.building, self.last_error = False, error
         self.waiting.stop()
         self.busy.hide()
         self.view.show_timeline(None)

@@ -66,3 +66,19 @@ Wilds 的 Stage 有 Wind 按钮，X、Y、Z 是全局风速，单位米每秒。
 第 23 号记录还为每个粒子保留 8 字节，存放随机标量以及两个计数器。发射时在 Noise 后、RGB 生命周期前消耗一次随机数。缺少这一步会出现成功生成 GPU 缓冲但没有实际更新的情况。
 
 `tests/efx/check_wind.py` 用固定单粒子实测速度、方向、初速度、限速、阈值、等待和混合。对 441 个 Weapon 文件用一致的相机、地面、样本 0 和前 12 帧做统计，701 个 GPU 发射器中，未构建从 574 降至 26，至少一帧有粒子的从 105 增为 617。恢复的 548 个发射器均使用均匀风。绘制可见性仍需逐例检查。
+
+## 隔离发射器和保存图像
+
+Stage 的 Solo 保留选中发射器和它的子效果，其他发射器继续模拟。`efx_render` 的 `only` 支持一个或多个顶层编号或唯一名称。例如下列参数可检查 `11_it01_902` 第 7 号发射器。
+
+```json
+{
+  "name": "fx", "frames": [2, 5, 9], "out": "E:/Temp/efx-wind",
+  "only": [7], "sample": 0, "fit": "all", "width": 640, "height": 360,
+  "scene": {"wind": [3, 0, 0], "ground": 0, "mirror": false}
+}
+```
+
+可指定 `scene.owner` 和 `actions`，格式同模拟。渲染用 `position`、`yaw`、`pitch` 指定相机，设置位置会关掉自动取景。默认 `fit=frame` 每帧取景，`all` 对请求的帧一起取景，并考虑 `FadeByDepth.nearEnd`。做对照时复制第一组 `images[i].camera` 的三个字段，避免重新取景影响结果。相机也会影响深度相关的模拟。
+
+`tracks` 报告构建状态，`images` 的每帧分别报告粒子数、各类绘制命令数、拒绝原因、缺失纹理、错误和像素统计。提前结束会明确返回错误。`pixels_off_border` 统计至少一个 RGB 分量与边缘中位数相差超过 2 的像素。整屏覆盖、接近背景色或带标记的图像要另外查看。`11_it01_902` 第 2 帧在 [0,0,1.5] 朝 −Z 观测时有 50 个粒子和一条 GPU 绘制命令，但仍在淡出区内，自动后退后能看到。测试命令为 `.\.venv\Scripts\python.exe -B -X utf8 tests/efx/check_render.py -v`。

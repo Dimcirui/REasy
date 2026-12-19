@@ -92,6 +92,7 @@ class StagePanel(QWidget):
         super().__init__(parent)
         self.state, self.view, self.motions, self.tool, self.fitted = state, None, None, StageMarks(self), False
         self.grabbed = self.held = self.trail = None
+        self.only, self._filtered, self.hide_helpers = None, None, False
         self.mark, self.posed, self.told = _ROOM * _MARK, (None, []), ""
         strip, row = editor_strip()
         self.note = styled_label("", strip, tone="subtle")
@@ -122,6 +123,13 @@ class StagePanel(QWidget):
         self.marking.setCheckable(True)
         self.marking.setChecked(True)
         row.addWidget(self.marking)
+        self.solo = QToolButton(strip)
+        self.solo.setAutoRaise(True)
+        self.solo.setText(self.tr("Solo"))
+        self.solo.setToolTip(self.tr("Show only the selected emitter and its children. All emitters still play."))
+        self.solo.setCheckable(True)
+        self.solo.toggled.connect(self._selection)
+        row.addWidget(self.solo)
         self.grounding = tool_button("grid", self.tr(
             "Give the effect a ground to hit: a plane at the height beside it, solid below, that the particles of "
             "items hitting the scene collide with, as they do with the level in game. The preview's own input, not "
@@ -152,7 +160,7 @@ class StagePanel(QWidget):
             QShortcut(keys, self, slot).setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         state.played.connect(self._played)
         state.previewed.connect(self._played)
-        state.selection_changed.connect(self.draw)
+        state.selection_changed.connect(self._selection)
         state.playback.frame_changed.connect(self.draw)
         state.playback.frame_changed.connect(self._pose)
 
@@ -252,9 +260,30 @@ class StagePanel(QWidget):
             self.state.staging.emit()
         self._played()
 
+    def _selection(self, *_):
+        selected = {id(self.state.container_of(node)) for node in self.state.selection}
+        picked = frozenset(i for i, entry in enumerate(self.state.document.effect.emitters)
+                           if id(entry) in selected and not entry.header.get("root"))
+        if self.solo.isChecked() and picked:
+            self.isolate(picked)
+        elif not self.solo.isChecked():
+            self.isolate(None)
+        self.draw()
+
+    def isolate(self, indices):
+        if self.only != indices:
+            self.only, self._filtered = indices, None
+            self._played()
+
     def shown(self):
         """The timeline drawn: the frames made so far up to the playhead while the rest are made."""
-        return self.state.timeline if self.state.preview is None else self.state.preview
+        timeline = self.state.timeline if self.state.preview is None else self.state.preview
+        if timeline is None or self.only is None:
+            self._filtered = None
+            return timeline
+        if self._filtered is None or self._filtered[0] is not timeline:
+            self._filtered = timeline, timeline.isolated(self.only)
+        return self._filtered[1]
 
     def shots(self) -> list:
         return [] if (timeline := self.shown()) is None else timeline.shots
@@ -346,6 +375,10 @@ class StagePanel(QWidget):
         now = min(int(self.state.playback.frame), len(shots) - 1)
         shot = shots[now] if shots else ()
         self.view.set_time_effects({_EFFECT: now} if shots else {})
+        if self.hide_helpers:
+            self.tool.shown = ()
+            self.view.edit_tool_changed()
+            return
         chosen, loci = self.state.container_of(self.state.current), self.shown().loci if shots else {}
         reach, marks = self.view.extent * _REACH, []
         if self.state.world is not None:

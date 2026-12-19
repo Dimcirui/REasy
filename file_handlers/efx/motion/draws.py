@@ -53,6 +53,7 @@ class EffectDraw:
     flat: bool = False
     over: bool = False
     haze: bool = False
+    top_index: int = -1
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +75,7 @@ class GpuDraw:
     place: tuple[float, float, float] = (0.0, 0.0, 0.0)
     bias: float = 0.0
     front: bool = False
+    top_index: int = -1
     sub: int = 0
 
 
@@ -110,6 +112,7 @@ class MeshDraw:
     bias: float = 0.0
     front: bool = False
     stencil: int = 0
+    top_index: int = -1
 
 
 class Packs:
@@ -951,7 +954,7 @@ def frame_draws(runs, packs: Packs, refused: dict, emitters: dict,
         if (len(out), len(gpus), len(meshes)) == counts:
             continue
         record = bytes(motion.material.data) if len(out) > counts[0] else b""
-        sort = sort_inputs(motion, rule, record, emitter.owner)
+        sort = sort_inputs(motion, rule, record, emitter.owner) | {"top_index": run.track.top_index}
         for held, start, subs in zip((out, gpus), counts, (() if emitter.flat else rule["subs"]["order"],
                                                            rule["gpu"]["subs"])):
             held[start:] = [replace(made, **sort, **sub_of(motion, subs)) for made in held[start:]]

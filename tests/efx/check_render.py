@@ -1,0 +1,66 @@
+"""Pixel checks in an off-screen REasy Stage. Requires the local renderer and Wilds PAKs."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from stock import Stock
+from file_handlers.efx.codec import write_effect
+
+
+class RenderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.stock = Stock()
+        cls.session = cls.stock.session
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+
+    def tearDown(self):
+        self.session.close("x")
+        self.session.app().processEvents()
+
+    def render(self, index, frames, **options):
+        result = self.session.render("x", frames, self.temp.name, size=(640, 360), only=[index], **options)
+        json.dumps(result, allow_nan=False)
+        self.assertEqual([t["index"] for t in result["tracks"]], [index])
+        self.assertEqual(result["not_drawn"], [])
+        for image in result["images"]:
+            self.assertNotIn("error", image)
+            self.assertEqual(image["size"], [640, 360])
+            self.assertEqual(image["failures"], [])
+            self.assertTrue(Path(image["path"]).is_file())
+        return result
+
+    def test_camera_and_depth(self):
+        source = self.stock.load(self.stock.named("11_it00_902"))
+        result = self.render(3, [3, 9], fit="all")
+        self.assertEqual([f["particles"] for f in result["images"]], [20, 50])
+        for image in result["images"]:
+            self.assertGreater(image["pixels"]["pixels_off_border"], 0)
+            self.assertEqual(image["draws"]["gpu_draws"], 1)
+        self.assertEqual(write_effect(self.session.documents["x"].document.effect), source)
+
+    def test_near_fade_and_reuse(self):
+        self.stock.load(self.stock.named("11_it01_902"))
+        near = self.render(7, [2], position=[0, 0, 1.5], pitch=0, yaw=0, scene={"wind": [3, 0, 0]})
+        self.assertEqual(near["images"][0]["particles"], 50)
+        self.assertEqual(near["images"][0]["pixels"]["pixels_off_border"], 0)
+        far = self.render(7, [2], fit="all")
+        self.assertGreater(far["camera"]["position"][2], 5.5)
+        self.assertGreater(far["images"][0]["pixels"]["pixels_off_border"], 0)
+        self.assertEqual(tuple(far["scene"]["wind"]), (0, 0, 0))
+
+    def test_solo_cpu(self):
+        self.stock.load(self.stock.named("11_pl_slinger_055_jimen"))
+        result = self.render(12, [0, 5], fit="all")
+        self.assertEqual([f["particles"] for f in result["images"]], [1, 3])
+        for image in result["images"]:
+            self.assertGreater(image["pixels"]["pixels_off_border"], 20)
+            self.assertEqual(image["draws"], {"draws": 1, "gpu_draws": 0, "mesh_draws": 0})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,6 @@
 """local-mhws: frames of an effect as REasy's Stage draws them, saved as PNG, from an editor kept off screen."""
 from __future__ import annotations
 
-import gc
 import math
 import os
 import time
@@ -28,7 +27,7 @@ def _wait(app, test, timeout: float) -> bool:
     return test()
 
 
-def _editor(session, held, size):
+def _editor(session, held, size, wanted):
     from PySide6.QtCore import Qt
     from file_handlers.efx.editor.stage import StagePanel
     from file_handlers.efx.editor.timeline import TimelinePanel
@@ -40,6 +39,8 @@ def _editor(session, held, size):
         editor.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         held.editor = editor
     editor = held.editor
+    panel = editor.findChild(TimelinePanel)
+    panel.frames.setValue(wanted)
     if editor.isHidden():
         editor.resize(int(size[0] * 2.1), int(size[1] * 1.7))
     editor.move(-20000, -20000)
@@ -51,22 +52,13 @@ def _editor(session, held, size):
     if tabs is not None:   # the stage stands beside the overview, in no tabs of its own
         tabs.setCurrentWidget(stage)
     _pump(app, 0.3)
-    _fit(app, editor, stage, size)
-    return editor, stage, editor.findChildren(TimelinePanel)[0]
-
-
-def _fit(app, editor, stage, size) -> None:
-    """Grows the window until the Stage's own view is the size asked for, or as near as the window's least size
-    lets it; ``_framed`` cuts what is left over."""
-    for _ in range(4):
-        view = stage.view
-        if view is None:
-            break
-        dw, dh = int(size[0]) - view.width(), int(size[1]) - view.height()
-        if abs(dw) <= 2 and abs(dh) <= 2:
-            break
-        editor.resize(max(400, editor.width() + dw), max(300, editor.height() + dh))
-        _pump(app, 0.3)
+    # Camera-dependent tracks rebuild when the viewport changes. A wrapping status
+    # label or the busy indicator must not resize it again during that rebuild.
+    if stage.view is None:
+        raise RuntimeError("the Stage did not create a viewport")
+    stage.view.setFixedSize(*size)
+    stage.note.hide()
+    return stage, panel
 
 
 def _framed(image, size):
@@ -85,26 +77,53 @@ def _framed(image, size):
 def _read(app, preview) -> list:
     box = []
     preview.image_read.connect(box.append)
-    preview._image_of = None
-    preview.read_image()
-    _wait(app, lambda: bool(box), 60)
-    preview.image_read.disconnect(box.append)
+    try:
+        preview._image_of = None
+        preview.read_image()
+        _wait(app, lambda: bool(box), 60)
+    finally:
+        preview.image_read.disconnect(box.append)
     return box
 
 
-def _preview(editor):
-    from file_handlers.mesh.device_preview import DevicePreview
-    from file_handlers.mesh.scene_lit import SceneLitDrawer
+def _ready(panel):
+    if panel.last_error:
+        raise RuntimeError(f"Stage timeline failed: {panel.last_error}")
+    return not panel.stale and not panel.building and panel.state.timeline is not None
 
-    def inside(node) -> bool:
-        while node is not None:
-            if node is editor:
-                return True
-            node = node.parent()
-        return False
-    found = [one for one in gc.get_objects() if isinstance(one, DevicePreview)]
-    mine = [one for one in found if inside(one)] or found
-    return next((one for one in mine if isinstance(getattr(one, "_drawer", None), SceneLitDrawer)), None)
+
+def _current(app, stage, panel):
+    # Only use this editor's own renderer. Wait for the requested placement and frame,
+    # including any timeline rebuilt after moving a depth-sensitive camera.
+    preview = stage.motions.preview.scene._device_preview._lit
+    view = stage.view
+    view._device_moved(())
+    view.update()
+
+    def ready():
+        if not _ready(panel):
+            return False
+        frame = preview._frame
+        return (frame is not None and frame.drawn and not frame.settling and
+                frame.view.content == view._device_content and frame.view.motion == view._device_motion)
+
+    if not _wait(app, ready, 60):
+        raise RuntimeError(preview._error or "the Stage did not draw the requested frame")
+    return preview
+
+
+def pixels(image) -> dict:
+    """A visible-change diagnostic. Full-screen effects can cover the border as well."""
+    from PySide6.QtGui import QImage
+    held = image.convertToFormat(QImage.Format.Format_RGB888)
+    rgb = np.frombuffer(held.constBits(), np.uint8).reshape(held.height(), held.bytesPerLine())
+    rgb = rgb[:, :held.width() * 3].reshape(held.height(), held.width(), 3)
+    border = np.median(np.concatenate((rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1])), axis=0)
+    changed = (np.abs(rgb.astype(np.int16) - border.astype(np.int16)) > 2).any(axis=2)
+    y, x = np.nonzero(changed)
+    return {"border_rgb": border.tolist(), "mean_rgb": rgb.mean(axis=(0, 1)).round(3).tolist(),
+            "peak_rgb": rgb.max(axis=(0, 1)).tolist(), "pixels_off_border": int(len(x)),
+            "bounds": [int(x.min()), int(y.min()), int(x.max()), int(y.max())] if len(x) else None}
 
 
 def _points(timeline, frames: list[int]) -> np.ndarray:
@@ -122,15 +141,52 @@ _BACKGROUND = (0.08, 0.08, 0.08, 1.0)   # the scene preview's own
 _LEAST = 0.01
 
 
+def _near_distance(timeline, frames) -> float:
+    """A small particle cloud can be entirely transparent at the geometric fit distance."""
+    visible = {track for frame in frames if 0 <= frame < len(timeline.shots)
+               for track, _, points in timeline.shots[frame] if len(points)}
+    distances = []
+    for track in visible:
+        for item in track.container.items:
+            if item.type == "FadeByDepth":
+                start, end = item.fields.get("nearStart", 0), item.fields.get("nearEnd", 0)
+                if 0 <= start <= end and math.isfinite(end):
+                    distances.append(end)
+    return max(distances, default=0.0)
+
+
 def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch, fit: str, sample: int,
              markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None,
-             global4_x: float | None = None, lighting: str | None = None) -> dict:
+             global4_x: float | None = None, lighting: str | None = None, only=None, scene=None,
+             actions=None, position=None) -> dict:
     """``background``: [r, g, b] 0..255 behind the effect. ``exposure``: the scene's EV, whose exp2 effects multiply
     their colour by (EvPow2); the Stage's own is 0."""
     from file_handlers.mmtr import frame_clock, light_passes
     from file_handlers.mesh import scene_mesh_effects
     import ui.scene.device_frames as frames_module
     from file_handlers.efx.motion import engine
+    from .metrics import player_actions
+    from .scene import inputs, owner_keys
+    if not frames or min(frames) < 0 or max(frames) >= 60 * _RATE:
+        raise ValueError("request one or more frames in the Stage's range 0..3599")
+    if not 0 <= sample <= 999:
+        raise ValueError("the Stage sample is in 0..999")
+    if len(size) != 2 or any(type(n) is not int or not 1 <= n <= 8192 for n in size):
+        raise ValueError("width and height must be integers in 1..8192")
+    if not math.isfinite(zoom) or zoom <= 0 or fit not in ("all", "frame", "none"):
+        raise ValueError("use positive zoom and fit all, frame or none")
+    if position is not None:
+        if len(position) != 3 or not all(math.isfinite(c) for c in position):
+            raise ValueError("position needs three finite numbers")
+        fit = "none"
+    if any(v is not None and not math.isfinite(v) for v in (yaw, pitch)):
+        raise ValueError("yaw and pitch must be finite")
+    if scene and "camera" in scene:
+        raise ValueError("use position, yaw, pitch, width and height for the render camera")
+    setup, environment = inputs(held.document.effect.version, {"ground": 0.0, **(scene or {}), "camera": False})
+    environment.pop("camera")
+    overrides = player_actions(actions)
+    wanted = max(_RATE, int(math.ceil((max(frames) + 1) / _RATE)) * _RATE)
     if lighting not in (None, "day_sample", "night_sample"):
         raise ValueError("lighting must be day_sample or night_sample")
     if (lighting or global4_x is not None) and held.document.effect.version != 5571972:
@@ -159,14 +215,27 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         light_passes.FILE_TRACE, scene_mesh_effects.PROGRAM_TRACE = textures, programs
         frames_module._PREVIEW_MOST = 1 << 14
         app = session.app()
-        editor, stage, panel = _editor(session, held, size)
+        stage, panel = _editor(session, held, size, wanted)
         marking = stage.marking.isChecked()
-        stage.marking.setChecked(bool(markers))
+        state = stage.state
+        old = state.wind, state.mirror, state.world, state.owner, stage.only, stage.hide_helpers, panel.action_override
+        hidden = stage.view.hidden_keys
         try:
-            result = _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers,
-                            zoom, background)
+            panel.action_override = overrides
+            state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
+            state.owner = owner_keys(environment["owner"])
+            stage.marking.setChecked(bool(markers))
+            stage.hide_helpers = not markers
+            stage.isolate(only)
+            result = _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers,
+                            zoom, background, position)
         finally:
             stage.marking.setChecked(marking)
+            stage.view.set_hidden_keys(hidden)
+            state.wind, state.mirror, state.world, state.owner, previous_only, stage.hide_helpers, panel.action_override = old
+            stage.isolate(previous_only)
+        result["scene"] = environment
+        result["only"] = None if only is None else sorted(only)
         result["environment"] = {"lighting": lighting, "exposure": exposure, "global4_x": global4_x,
                                  "experimental": bool(lighting)}
         result["prepared_programs"] = list(programs.values())
@@ -181,16 +250,15 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         light_passes.FILE_TRACE, scene_mesh_effects.PROGRAM_TRACE = old_tex, old_mesh
 
 
-def _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers, zoom, background) -> dict:
+def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers, zoom, background,
+           position) -> dict:
+    from .metrics import status
     state = stage.state
-    wanted = max(_RATE, int(math.ceil((max(frames) + 1) / _RATE)) * _RATE)
-    old = state.timeline
     panel.sample.setValue(sample)
-    panel.frames.setValue(max(panel.frames.value(), wanted) if old is not None else wanted)
     panel.rebuild()
-    if not _wait(app, lambda: state.timeline is not None and state.timeline is not old, 600):
+    if not _wait(app, lambda: _ready(panel), 600):
         raise RuntimeError("the timeline did not finish building")
-    timeline = state.timeline
+    timeline = stage.shown()
     view = stage.view
     shade = _BACKGROUND if background is None else (*(min(max(float(c), 0.0), 255.0) / 255.0 for c in background), 1.0)
     if getattr(view, "_background", shade) != shade:
@@ -198,14 +266,16 @@ def _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample
         view._device_moved(())
     state.playback.set_frame(float(frames[0]))   # the timeline drawn, the panels beside the Stage take their room
     _pump(app, 0.5)
-    _fit(app, editor, stage, size)
     camera = view.freecam
     if yaw is not None:
         camera.yaw = float(yaw)
     if pitch is not None:
         camera.pitch = max(-80.0, min(80.0, float(pitch)))
+    if position is not None:
+        camera.pos = np.asarray(position, np.float32)
 
-    def aim(points) -> None:
+    def aim(chosen) -> None:
+        points = _points(timeline, chosen)
         if not len(points):
             return
         low, high = points.min(axis=0), points.max(axis=0)
@@ -214,44 +284,49 @@ def _drawn(app, editor, stage, panel, frames, out, size, yaw, pitch, fit, sample
             points = np.array((middle - 0.5, middle + 0.5))
         view.fit_points(points)
         forward = camera.rotation() @ np.array((0.0, 0.0, -1.0), np.float32)
-        camera.pos = (np.asarray(view.center, np.float32) - forward * max(float(view.extent) * 1.8 * zoom, 0.05)
-                      ).astype(np.float32)
+        radius = float(np.max(np.abs((points - view.center) @ forward)))
+        distance = max(float(view.extent) * 1.8, _near_distance(timeline, chosen) + radius)
+        camera.pos = (np.asarray(view.center, np.float32) - forward * max(distance * zoom, 0.05)).astype(np.float32)
         view.update()
     if fit == "all":
-        aim(_points(timeline, frames))
+        aim(frames)
     os.makedirs(out, exist_ok=True)
-    saved, refused = [], ""
+    saved, refused = [], {}
     for frame in frames:
+        if frame >= len(timeline.shots):
+            saved.append({"frame": frame, "error": "the effect ended before this frame"})
+            continue
         if fit == "frame":
-            aim(_points(timeline, [frame]))
+            aim([frame])
         state.playback.set_frame(float(frame))
-        _pump(app, 0.5)
-        _fit(app, editor, stage, size)   # the panels beside the Stage take their room once the timeline is drawn
+        _pump(app, 0.05)
         if not markers:
+            view.set_hidden_keys(view.hidden_keys | {"origin"})
             stage.tool.shown = ()
             view.edit_tool_changed()
-        view.update()
-        preview = None
-        if not _wait(app, lambda: (preview := _preview(editor)) is not None, 60):
-            raise RuntimeError("the Stage has no drawn view")
-        preview = _preview(editor)
-        _pump(app, 1.5)
-        if not markers:   # the Stage draws its marks again as the timeline settles; the ground's lines too
-            stage.tool.shown = ()
-            view.edit_tool_changed()
-            _pump(app, 0.3)
+        preview = _current(app, stage, panel)
+        timeline = stage.shown()
+        frame_state = preview._frame
+        reasons = [part for part in frame_state.effects_refused.split("; ") if part]
+        refused.update(dict.fromkeys(reasons))
         box = _read(app, preview)
-        frame_state = getattr(preview, "_frame", None)
-        refused = getattr(frame_state, "effects_refused", "") or refused
         if not box or isinstance(box[0], Exception) or box[0] is None:
             saved.append({"frame": frame, "error": repr(box[0]) if box else "no image came back"})
             continue
         path = os.path.join(out, f"frame_{frame:04d}.png")
         box[0] = _framed(box[0], size)
-        box[0].save(path)
+        if not box[0].save(path):
+            raise OSError(f"cannot save {path}")
         saved.append({"frame": frame, "path": path, "size": [box[0].width(), box[0].height()],
-                      "particles": int(len(_points(timeline, [frame])))})
+                      "camera": {"yaw": float(camera.yaw), "pitch": float(camera.pitch),
+                                 "position": np.asarray(camera.pos).tolist()},
+                      "particles": int(len(_points(timeline, [frame]))), "pixels": pixels(box[0]),
+                      "draws": {key: len(getattr(timeline, key)[frame]) for key in ("draws", "gpu_draws", "mesh_draws")
+                                if frame < len(getattr(timeline, key))},
+                      "not_drawn": reasons, "missing_textures": list(frame_state.missing_textures),
+                      "failures": list(dict.fromkeys(str(error) for error in frame_state.failures.values()))})
     return {"images": saved, "frames_played": len(timeline.shots),
-            "not_drawn": [part for part in refused.split("; ") if part], "camera": {
+            "tracks": [{"index": t.index, "name": t.container.name, "status": status(t)} for t in timeline.tracks],
+            "not_drawn": list(refused), "camera": {
                 "yaw": float(camera.yaw), "pitch": float(camera.pitch), "position": np.asarray(camera.pos).round(4).tolist(),
                 "center": np.asarray(view.center).round(4).tolist(), "extent": round(float(view.extent), 4)}}

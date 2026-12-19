@@ -120,6 +120,13 @@ TOOLS = {
                             "out": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"},
                             "yaw": {"type": "number"}, "pitch": {"type": "number"}, "zoom": {"type": "number"},
                             "fit": {"type": "string", "enum": ["frame", "all", "none"]},
+                            "position": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
+                                         "description": "Fix the camera at [x,y,z] instead of automatic framing."},
+                            "only": {"type": "array", "items": _ITEM,
+                                     "description": "Draw these top-level emitters and their children. All still play."},
+                            "actions": _ACTIONS,
+                            "scene": {**_SCENE, "properties": {k: v for k, v in _SCENE["properties"].items()
+                                                              if k != "camera"}},
                             "sample": {"type": "integer"}, "markers": {"type": "boolean"},
                             "inline": {"type": "boolean"},
                             "background": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},

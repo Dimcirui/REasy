@@ -378,10 +378,18 @@ class Session:
     def render(self, name: str, frames: list, out: str, size=(960, 540), yaw: float | None = None,
                pitch: float | None = None, fit: str = "frame", sample: int = 0, markers: bool = False,
                zoom: float = 1.0, background: list | None = None, exposure: float | None = None,
-               global4_x: float | None = None, lighting: str | None = None) -> dict:
+               global4_x: float | None = None, lighting: str | None = None, only: list | None = None,
+               scene: dict | None = None, actions: dict | None = None, position: list | None = None) -> dict:
         from .render import rendered
         held = self._doc(name)
         if background is not None and len(background) != 3:
             raise AgentError("background is [r, g, b], each 0..255")
+        chosen = None
+        if only:
+            targets = {id(self.container(name, "emitters", value)) for value in only}
+            chosen = frozenset(i for i, entry in enumerate(held.document.effect.emitters)
+                               if id(entry) in targets and not entry.header.get("root"))
+            if len(chosen) != len(targets):
+                raise AgentError("root records have no drawable emitter of their own")
         return rendered(self, held, [int(f) for f in frames], out, tuple(size), yaw, pitch, fit, int(sample), markers,
-                        float(zoom), background, exposure, global4_x, lighting)
+                        float(zoom), background, exposure, global4_x, lighting, chosen, scene, actions, position)

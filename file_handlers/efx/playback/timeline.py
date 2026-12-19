@@ -75,6 +75,7 @@ class Track:
     undrawn: list[str] = field(default_factory=list)
     draw_checked: bool = False
     approximations: list[str] = field(default_factory=list)
+    top_index: int = -1
     covered: list[tuple[str, str]] = field(default_factory=list)
     setup: dict = field(default_factory=dict)
 
@@ -303,6 +304,9 @@ class Timeline:
         self.player = self.source.next() & 0xFFF
         self.names = {name_hash(parameter.name): parameter.name for parameter in effect.extern_parameters}
         self.tracks = self.describe(effect)
+        for root in self.tracks:
+            for track in tracked([root]):
+                track.top_index = root.index
         self.externs = {name_hash(parameter.name): parameter.values["value"] for parameter in effect.extern_parameters
                         if "value" in parameter.values}
         self.values = self.externs | {name_hash(parameter.name): parameter.values["boolValue"]
@@ -359,6 +363,15 @@ class Timeline:
                 held, row = run.track.limits[rule["part"]], (rule["why"], f"{rule['item']}.{rule['member']}")
                 if parts.most >= rule["claims"] and row not in held:
                     held.append(row)
+
+    def isolated(self, indices: frozenset[int]) -> Timeline:
+        """Filter already simulated frames by the top-level emitter, keeping all its nested plays."""
+        held = copy.copy(self)
+        held.tracks = [track for track in self.tracks if track.index in indices]
+        held.shots = [[row for row in frame if row[0].top_index in indices] for frame in self.shots]
+        for name in ("draws", "gpu_draws", "mesh_draws"):
+            setattr(held, name, [[draw for draw in frame if draw.top_index in indices] for frame in getattr(self, name)])
+        return held
 
     def direct(self, actions: dict[int, str] | None) -> None:
         self.actions, self.length, self.paused = actions or {}, 0, []
