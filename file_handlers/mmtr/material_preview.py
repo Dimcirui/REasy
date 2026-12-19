@@ -478,9 +478,67 @@ def _heap_indices(contract, shader: bytes):
     return HeapIndices(list(_dxil_lines(shader)), contract)
 
 
+def _ground_locator(layout):
+    # Wilds' CBGroundCvtLocator. Other games have a different layout after the locators.
+    return layout.byte_size == 432 and tuple((v.name, v.byte_offset, v.byte_size) for v in layout.variables[:3]) == (
+        ("gGroundCvtTextureHandles", 0, 16), ("gGroundCvtUvScale", 16, 16), ("gGroundCvtLocators", 32, 256))
+
+
+def _no_ground_overlays(contract, data, indices, handle):
+    if data is None or len(data) != 2704 or any(data):
+        return False
+    guards = {"vtOverlaySplatConfig": 2080, "vtSurfaceTrailRegion": 2608}
+    return any(guards.get(v.name) == v.byte_offset and v.byte_size == 16 and
+               indices.excluded(handle, "CBGroundVirtualTexture", v.byte_offset, 0)
+               for v in contract.buffer("CBGroundVirtualTexture").variables)
+
+
+def _ground_array(made):
+    return made and made <= {(0, ("CBGroundCvtLocator", 0)), (0, ("CBGroundCvtLocator", 4))}
+
+
+def empty_ground(program, contracts):
+    """Effect mesh programs have their own tables. Permit only the same absent terrain as normal meshes."""
+    blocks, heap = {}, ()
+    for stage, contract in contracts.items():
+        present = {}
+        for resource in contract.resources:
+            name = resource.name
+            if name not in ("CBGroundCvtLocator", "CBGroundVirtualTexture") or resource.register_class != "b":
+                continue
+            layout = contract.buffer(name)
+            if not (_ground_locator(layout) if name == "CBGroundCvtLocator" else layout.byte_size == 2704):
+                raise MaterialPreviewError(QT_TRANSLATE_NOOP(
+                    "MaterialPreview", "Unknown ground buffer layout in the effect mesh shader."))
+            present[name] = _engine_heap_fields(layout, bytes(layout.byte_size))
+        if not present:
+            continue
+        blocks.update(present)
+        shader = bytes(program.shader(stage).payload)
+        indices = _heap_indices(contract, shader)
+
+        def word(buffer, offset):
+            if buffer == "CBGroundCvtLocator" and buffer in present and offset in (0, 4):
+                return 0
+            return None
+
+        for handle in _material_reads(contract, shader).engine:
+            if handle.dimension == "texture2d-array" and _ground_array(indices.values(handle.handle, word)):
+                heap = ((RANGE_SRV, VIEW_DIMENSIONS[handle.dimension], (0,)),)
+            elif handle.dimension != "texture2d" or not _no_ground_overlays(
+                    contract, present.get("CBGroundVirtualTexture"), indices, handle.handle):
+                raise MaterialPreviewError(QT_TRANSLATE_NOOP(
+                    "MaterialPreview", "The effect mesh ground pass needs a scene descriptor the preview cannot bind."))
+    return blocks, heap
+
+
 def _engine_heap_fields(layout, data: bytes) -> bytes:
     indices = {name: index for index, name in _ENGINE_TEXTURES.items()}
     data = bytearray(data)
+    if _ground_locator(layout) and not any(data):
+        # No terrain in the preview. One level with scale zero and UV (-1,-1) always misses the
+        # shader's [0,1) test. A locator at the origin would accept the entire scene.
+        struct.pack_into("<8f", data, 16, 0., 0., 1., 0., 0., 0., -1., -1.)
     for variable in layout.variables:
         if variable.name not in _ENGINE_HEAP_FIELDS:
             continue
@@ -496,6 +554,8 @@ def _engine_heap_fields(layout, data: bytes) -> bytes:
 
 def _heap_fields_kept(layout, data: bytes, bound: bytes) -> bytes:
     data = bytearray(data)
+    if _ground_locator(layout) and not any(data):
+        data[:48] = bound[:48]
     for variable in layout.variables:
         if variable.name in _ENGINE_HEAP_FIELDS:
             end = variable.byte_offset + variable.byte_size
@@ -774,6 +834,8 @@ def shader_bindings(document, shaders: Mapping[str, tuple], material: PreviewMat
             data = constants.get((stage, buffer))
             if data is None or offset + 4 > len(data):
                 return None
+            if buffer == "CBGroundCvtLocator" and offset in (0, 4) and _ground_locator(contract.buffer(buffer)):
+                return struct.unpack_from("<I", data, offset)[0]
             if not any(variable.name in _ENGINE_HEAP_FIELDS and 0 <= offset - variable.byte_offset < variable.byte_size
                        for variable in contract.buffer(buffer).variables):
                 zeroed[buffer] = None
@@ -794,7 +856,17 @@ def shader_bindings(document, shaders: Mapping[str, tuple], material: PreviewMat
                 place(0, handle.dimension, (0,))
                 continue
             zeroed.clear()
-            made = _heap_indices(contract, shader).values(handle.handle, word)
+            indices = _heap_indices(contract, shader)
+            made = indices.values(handle.handle, word)
+            if handle.dimension == "texture2d-array" and _ground_array(made):
+                place(0, handle.dimension, (0,))
+                continue
+            # Wilds ground splats and surface trails. With no terrain, the splat count
+            # and trail handle are both zero. Require the shader's actual guard.
+            if (made is None and handle.dimension == "texture2d"
+                    and _no_ground_overlays(contract, constants.get((stage, "CBGroundVirtualTexture")),
+                                            indices, handle.handle)):
+                continue
             if made is None and zeroed:
                 raise MaterialPreviewError(QT_TRANSLATE_NOOP(
                     "MaterialPreview", "The pass reads the engine's resources at descriptor heap indices it takes from "
@@ -811,5 +883,5 @@ def shader_bindings(document, shaders: Mapping[str, tuple], material: PreviewMat
 
 
 __all__ = ["BufferReads", "Following", "GpuBufferLocation", "MaterialPreviewError", "MaterialRecord", "PreviewMaterial",
-           "SharedMaterials", "TexelRows", "TextureReads", "bound_record_size", "gbuffer_route", "gpu_buffer_contents",
-           "material_record", "missing_texture", "same_texels", "shader_bindings", "texel_sample"]
+           "SharedMaterials", "TexelRows", "TextureReads", "bound_record_size", "empty_ground", "gbuffer_route",
+           "gpu_buffer_contents", "material_record", "missing_texture", "same_texels", "shader_bindings", "texel_sample"]

@@ -21,7 +21,7 @@ lazy from file_handlers.efx.motion.draws import mesh_priorities, sort_priorities
 lazy import numpy as np
 lazy from file_handlers.mmtr.draw_rules import MESH_COMPONENT, drawing_rules
 lazy from file_handlers.mmtr.light_passes import Source
-lazy from file_handlers.mmtr.material_preview import MaterialPreviewError
+lazy from file_handlers.mmtr.material_preview import MaterialPreviewError, empty_ground
 lazy from file_handlers.mmtr.mesh_draw import MeshBuffer, SubmeshRange, program_states, submesh_geometry
 lazy from file_handlers.mmtr.mmtr_file import parse_drawn_master
 lazy from file_handlers.mmtr.pretransform import (
@@ -322,7 +322,8 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             return {(-1, False): []}
         before: list[int] = []
         textures = {texture.texture_type: texture.texture_path for texture in surface.textures}
-        tables = self._tables(kind, draw, name, which, textures, contracts, before)
+        ground, heap = empty_ground(program, contracts)
+        tables = self._tables(kind, draw, name, which, textures, contracts, before, ground=ground)
         if PROGRAM_TRACE is not None:
             indirect = {resource.name for contract in contracts.values() for resource in contract.resources
                         if lit.indirect is not None and lit.indirect.covers(resource.name)}
@@ -336,6 +337,7 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             PROGRAM_TRACE[surface.mmtr_path, name] = dict(mmtr=surface.mmtr_path, name=name,
                 target=lit.scene.shader_target, program=program.program_index, phase=which or "main",
                 scene_defaults=sorted(defaults), scene_color_copy=sorted(copies),
+                **({"empty_ground": sorted(ground)} if ground else {}),
                 **({"scene_indirect": sorted(indirect)} if indirect else {}),
                 **({"blurred_solid_levels": self._rough.levels} if rough and self._rough is not None else {}))
         if not which:
@@ -376,7 +378,7 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
                     None if destination is None else Destination(count, bool(ring), True))
                 job = lit.device.held({"vertex_shader": bytes(program.shader("vertex").payload),
                                        "pixel_shader": bytes(program.shader("pixel").payload) if "pixel" in contracts
-                                       else b"", "tables": tables, "heap": [], **geometry,
+                                       else b"", "tables": tables, "heap": heap, **geometry,
                                        "vertex_buffers": [(destination, *entry[1:]) if entry[0] is None else entry
                                                           for entry in geometry["vertex_buffers"]],
                                        **program_states(program, len(targets), stencil),
@@ -473,15 +475,21 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         return skins[-1]
 
     def _tables(self, kind: tuple, draw, program: str, which: str, textures: Mapping[str, str], contracts: Mapping,
-                before: list[int], chain: tuple | None = None) -> list:
+                before: list[int], chain: tuple | None = None, ground: Mapping | None = None) -> list:
         mesh = self.rule["mesh"]
         bindings = mesh["bindings"] | {"precalc": mesh["precalc"]["bindings"],
                                        "normals": mesh["normals"]["bindings"]}.get(which, {})
+        if ground:
+            bindings.update(ground)
+            bindings.update(dict.fromkeys(("VirtualIndirectMap", "PhysicalHeightMap", "PhysicalNormalMap",
+                                           "GroundLodMap"), "none"))
         return self._bound(program, contracts, bindings, partial(self._buffer, kind, draw, which == "precalc", chain),
                            partial(self._texture, kind, draw, textures, before, chain), partial(self._stored, chain))
 
     def _buffer(self, kind: tuple, draw, own: bool, chain: tuple | None, resource, bound, layout) -> int | None:
         lit, device, mesh, name = self.lit, self.lit.device, self.rule["mesh"], resource.name
+        if isinstance(bound, bytes):
+            return device.buffer(bound, 1)
         if draw.run is not None and bound == "world":
             return None
         if chain is not None and name in CHAIN_BUFFERS:
@@ -539,6 +547,10 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         return None if bound in ("none", "ibl") else UNGIVEN
 
     def _stored(self, chain: tuple | None, resource) -> tuple | None:
+        # Streaming feedback only. As on the regular material path, use a null
+        # UAV for the texture residency report. There is no game streamer here.
+        if resource.name == "RWBindlessReportBuffer" and resource.dimension == "buffer":
+            return ()
         return (written_entry(resource, *chain[:2]),) if chain is not None else self._events(resource)
 
 

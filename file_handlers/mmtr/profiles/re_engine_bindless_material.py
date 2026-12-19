@@ -562,6 +562,30 @@ class HeapIndices:
         block, _place, body = self.defined[handle]
         return self._value(_HEAP.search(body)[1], self._facts(block), word, {})
 
+    def excluded(self, handle: str, buffer: str, offset: int, value: int) -> bool:
+        """A dominating branch needs a different value of one known, fixed cbuffer word."""
+        block = self.defined[handle][0]
+
+        for condition, taken in self._facts(block):
+            if (comparison := self.compares.get(condition)) is not None:
+                operand, predicate, constant = comparison
+                if _PREDICATES[predicate](value, constant) == taken:
+                    continue
+                # Require a direct read. Unknown sources, arithmetic and bounded indices
+                # inferred from comparisons do not prove which buffer supplies the value.
+                body = self.defined.get(operand, ("", 0, ""))[2]
+                cast = _INTEGER_CAST.fullmatch(body)
+                if cast:
+                    body = self.defined.get(cast[1], ("", 0, ""))[2]
+                read = _EXTRACT.fullmatch(body)
+                if not read or read[1] != ("f32" if cast else "i32"):
+                    continue
+                load = _CB_LOAD.search(self.defined.get(read[2], ("", 0, ""))[2])
+                if (load and load[1] == read[1] and self.buffers.get(load[2]) == buffer
+                        and load[3].isdigit() and int(load[3]) * 16 + int(read[3]) * 4 == offset):
+                    return True
+        return False
+
     def _facts(self, block: str) -> frozenset[tuple[str, bool]]:
         facts = set()
         for dominator in self.dominators[block]:
