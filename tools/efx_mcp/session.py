@@ -25,9 +25,11 @@ class AgentError(Exception):
     pass
 
 
-def plain(value, depth: int = 0):
+def plain(value, limit: int | None = 64):
     """JSON-able form of field values and extras; nested effects and long blobs are summarised."""
     from file_handlers.efx.model import Effect, Item
+    if type(value).__module__ == "numpy" and hasattr(value, "tolist"):
+        value = value.tolist()
     if isinstance(value, float):
         return value if math.isfinite(value) else str(value)
     if isinstance(value, (bytes, bytearray)):
@@ -35,13 +37,13 @@ def plain(value, depth: int = 0):
     if isinstance(value, Effect):
         return f"<effect: {len(value.emitters)} emitters, {len(value.actions)} actions>"
     if isinstance(value, Item):
-        return {"type": value.type, "fields": plain(value.fields, depth + 1)}
+        return {"type": value.type, "fields": plain(value.fields, limit)}
     if isinstance(value, dict):
-        return {str(key): plain(item, depth + 1) for key, item in value.items()}
+        return {str(key): plain(item, limit) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
-        if len(value) > 64:
-            return [plain(item, depth + 1) for item in value[:64]] + [f"... {len(value) - 64} more"]
-        return [plain(item, depth + 1) for item in value]
+        if limit is not None and len(value) > limit:
+            return [plain(item, limit) for item in value[:limit]] + [f"... {len(value) - limit} more"]
+        return [plain(item, limit) for item in value]
     return value
 
 
@@ -399,6 +401,14 @@ class Session:
             host.document = held.document
             held.host = host
         return held.host
+
+    def trace(self, name: str, which, frames: list, **options) -> dict:
+        from .trace import traced
+        held = self._doc(name)
+        row = self.container(name, "emitters", which)
+        if row.header.get("root"):
+            raise AgentError("root records have no particle slots")
+        return traced(held.document, self._host(held), held.document.effect.emitters.index(row), frames, **options)
 
     def simulate(self, name: str, frames: int = 60, sample: int = 0, every: int = 5,
                  only: list | None = None, actions: dict | None = None, scene: dict | None = None,

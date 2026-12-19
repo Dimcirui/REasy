@@ -1,0 +1,146 @@
+"""Read one top-level emitter from a real Stage playback, without editing or replaying it in isolation."""
+from __future__ import annotations
+
+import numpy as np
+
+from .metrics import status, timeline
+from .scene import inputs
+from .session import AgentError, plain
+
+CPU = ("frame", "position", "velocity", "rotation", "size", "sizeScalar", "color", "alphaRate", "ratio",
+       "flowStrength", "flowPhase")
+
+
+def frame_numbers(numbers):
+    if not numbers or any(type(n) is not int or n < 0 for n in numbers):
+        raise AgentError("frames must be a nonempty list of nonnegative integer frame numbers")
+    return sorted(set(numbers))
+
+
+def selected_rows(material, slot):
+    if material is None:
+        return []
+    result = []
+    for i, row in enumerate(material.item[material.rule["rows"]]):
+        raw = material.state.get(slot if material.per_slot else 0, i)
+        result.append(dict(row=i, hash=row["hash"], type=row["type"], lanes=raw[:8], flags=raw[8]))
+    return result
+
+
+def cpu_record(emitter, slot, fields):
+    particle, engine = emitter.particles[slot], emitter.motion.engine
+    if not particle.alive:
+        return dict(slot=slot, alive=False)
+    raw = engine.record(slot)
+    if fields is not None and "*" not in fields:
+        if unknown := set(fields) - raw.keys():
+            raise AgentError(f"unknown CPU record fields {sorted(unknown)}, available: {list(raw)}")
+        raw = {k: raw[k] for k in fields}
+    result = dict(slot=slot, serial=particle.serial, alive=True,
+                  world=np.frombuffer(engine.world([slot]), np.float32).tolist(), record=raw,
+                  life=dict(alpha=particle.alpha, state=particle.state, event=particle.event,
+                            remaining=particle.remaining, total=particle.total, held=particle.held))
+    sequence = emitter.sequence
+    runs = getattr(sequence, "runs", ())
+    if slot < len(runs) and (run := runs[slot]) is not None and hasattr(run, "pattern"):
+        result["uv"] = dict(sequence=int(run.sequence), pattern=int(run.pattern), timer=float(run.timer),
+                            duration=float(run.duration), flags=int(sequence.marks[slot]),
+                            blend=float(sequence.blends[slot]))
+    return result
+
+
+def draw_record(draw, family):
+    row = dict(family=family, track=draw.track, program=draw.program, textures=draw.textures)
+    for key in ("pack", "vertices", "layer", "mesh", "material", "part", "count", "phase", "stage", "lighting"):
+        value = getattr(draw, key, None)
+        if value is not None and value != "":
+            row[key] = value
+    if family == "particles":
+        row.update(column_bytes=len(draw.columns), instance_bytes=len(draw.instances))
+    elif family == "gpu":
+        row.update(instances=draw.instances)
+    return row
+
+
+def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
+           actions=None, check_draws=True, materials=False):
+    frames = frame_numbers(frames)
+    wanted = set(frames)
+    if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
+        raise AgentError("slots must be nonnegative integers")
+    if type(limit) is not int or limit < 1:
+        raise AgentError("limit must be positive")
+    slots = list(dict.fromkeys(slots)) if slots is not None else None
+    fields = CPU if fields is None else fields
+    setup, environment = inputs(document.effect.version, scene)
+    result, readbacks, ticks = {}, {}, {}
+    gpu = False
+    capacity = 0
+    emitter, pending = None, set()
+
+    def capture(tick, live, state, position, offset):
+        # The submission can flush on the tick itself, before observe() sees it.
+        # Keep just the requested slots, never references to the full staging memory.
+        if tick not in pending and tick != emitter.device.shown:
+            return
+        selected = slots if slots is not None else np.flatnonzero(live)[:limit].tolist()
+        rows = []
+        for i in selected:
+            row = dict(slot=i, alive=bool(live[i]), state=int(state[i]))
+            if live[i]:
+                row.update(world=(position[i] + offset[i]).tolist(), position=position[i].tolist(),
+                           offset=offset[i].tolist())
+            rows.append(row)
+        readbacks[tick] = int(np.count_nonzero(live)), rows
+
+    def prepare(play):
+        nonlocal gpu, capacity, emitter
+        run = next(r for r in play.runs if r.track.index == index)
+        emitter = run.emitter
+        gpu = emitter.gpu is not None
+        device = emitter.device
+        capacity = device.capacity if device is not None else len(emitter.particles)
+        if slots and capacity and max(slots) >= capacity:
+            raise AgentError(f"slot {max(slots)} outside capacity {capacity}")
+        if device is not None:
+            device.capture = capture
+
+    def record(now, play):
+        if now not in wanted:
+            return
+        active = bool(emitter.drawn)
+        row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if not active:
+            return
+        row["transform"] = emitter.motion.engine.final()
+        if emitter.device is not None:
+            ticks[now] = emitter.device.shown
+            pending.add(ticks[now])
+            if materials:
+                row["material"] = selected_rows(emitter.materials, 0)
+        else:
+            live = [i for i, p in enumerate(emitter.particles) if p.alive]
+            row["count"] = len(live)
+            for i in slots if slots is not None else live[:limit]:
+                particle = cpu_record(emitter, i, fields)
+                if materials and particle["alive"]:
+                    particle["material"] = selected_rows(emitter.materials, i)
+                row["particles"].append(particle)
+
+    made = timeline(document, host, frames[-1] + 1, sample, actions, packs=check_draws, observe=record,
+                    prepared=prepare, **setup)
+    track = next(t for t in made.tracks if t.index == index)
+    if emitter.device is not None:
+        emitter.device.capture = None
+    for now, row in result.items():
+        tick = ticks.get(now)
+        if tick is not None:
+            row["count"], row["particles"] = readbacks[tick]
+        if check_draws:
+            row["draws"] = [draw_record(draw, family)
+                            for family, groups in (("particles", made.draws), ("gpu", made.gpu_draws),
+                                                   ("mesh", made.mesh_draws))
+                            for draw in groups[now] if draw.top_index == index]
+    return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,
+                backend="gpu" if gpu else "cpu", status=status(track), frames_played=len(made.shots),
+                samples=[plain(result[f], None) if f in result else dict(frame=f, ended=True) for f in frames])

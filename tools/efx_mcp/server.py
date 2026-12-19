@@ -123,6 +123,19 @@ TOOLS = {
     "efx_save": ("save", "Write the effect atomically. A PAK source requires a local path. Save As changes "
                  "the active path for subsequent saves.",
                  _schema({"name": _ADDRESS["name"], "path": {"type": "string"}}, ["name"])),
+    "efx_trace": ("trace", "Trace individual slots of a top-level emitter at specific frames. CPU returns "
+                  "life, serial, world position, UVs and raw motion fields. GPU returns live bits, position "
+                  "and offset in the actual readback slot. Draw commands include children. First 4 live slots "
+                  "by default. A GPU slot can be reused.",
+                  _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"],
+                           "frames": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                           "slots": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                           "limit": {"type": "integer", "minimum": 1}, "sample": {"type": "integer"},
+                           "fields": {"type": "array", "items": {"type": "string"},
+                                      "description": "CPU record keys or ['*'] for all."},
+                           "materials": {"type": "boolean", "description": "Include raw material override lanes."},
+                           "check_draws": {"type": "boolean"}, "scene": _SCENE, "actions": _ACTIONS},
+                          ["name", "container", "frames"])),
     "efx_simulate": ("simulate", "Play the effect offline as REasy's Stage does (MH Wilds through DD2's motion "
                      "rules). Per emitter: what was not built / drawn / run and why, first and last frame, peak "
                      "count, and every `every` frames the particles' count, bounds, mean size, base colour, alpha, "

@@ -315,9 +315,10 @@ class Timeline:
                  stop=None, motion: dict | None = None, camera: np.ndarray | None = None, device=None, owner=None,
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
-                 mesh_timer="emitter"):
+                 mesh_timer="emitter", prepared=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
+        ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
         ``observe(frame, play)`` can read the live CPU state at the same instant as the shot.
         The callback and mutable particle slots belong to this playback only.
         """
@@ -339,6 +340,8 @@ class Timeline:
             for track in tracked([root]):
                 track.top_index = root.index
         play = self.effect_run = self.play(self.tracks)
+        if prepared is not None:
+            prepared(play)
         self.direct(actions)
         waking = (*STARTS, "step") if rules["player"]["step_starts"] else STARTS
         last = max((frame for frame, name in self.actions.items() if name in waking and frame < limit), default=0)

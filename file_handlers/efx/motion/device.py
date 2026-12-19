@@ -339,6 +339,7 @@ class Run:
             {} if field is None else {field["attributes"]: self.aligned * rules["attributes"]}) | {
             name: size for spec in specs for name, size in spec["sizes"].items()}
         self.steps, self.shots, self.spent, self.done = [], [], [], []
+        self.capture = None
         self.contour, self.drawn, self.stored, self.screen, self.turn = contour, {}, {}, screen, 0
         self.renamed = {rules["emit"][1]: held["emit"] for held in (screen, contour) if held is not None}
         if screen is not None:
@@ -541,7 +542,10 @@ class Run:
             position = np.frombuffer(data, np.float32, 3 * capacity, capacity * rows["state"][1]).reshape(-1, 3)
             offset = np.frombuffer(data, np.float32, 3 * capacity,
                                    capacity * (rows["state"][1] + rows["position"][1])).reshape(-1, 3)
-            self.done.append((position + offset)[state & mask == alive])
+            live = state & mask == alive
+            if self.capture is not None:
+                self.capture(len(self.done), live, state, position, offset)
+            self.done.append((position + offset)[live])
         self.scene.release(sorted(set(self.spent)))
         self.steps, self.shots, self.spent = [], [], []
 

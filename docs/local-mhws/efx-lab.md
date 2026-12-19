@@ -197,3 +197,13 @@ MCP 服务仍用仓库的 `.venv\Scripts\python.exe -X utf8 tools\efx_mcp\server
 检索范围为文件列表里的顶层容器，默认 `kind="emitters"`，跳过根记录。`items` 必须在同一容器中全部出现。`where` 取字段或 extras 的精确值，也可指定 `gt`、`lt`、`ne` 或不区分大小写的字符串 `contains`。例如 `{"MeshEmitter.staticColorMapPath":{"ne":""}}`。字段键为 `Type.key`，重复类型可用 `Type#1.key` 访问第 2 个。结果中 `matches` 按容器计，`common_items` 给出这些容器最常搭配的其他类型。用 `next_offset` 翻页。首次全量检索这台机器的 9,245 个文件用了约 16.5 秒，已索引后的纯类型查询约 0.05 秒。限制路径会减少首次读取的文件数量。会话内只缓存容器名与类型，筛选值来自 PAK 原件，未保存的本地修改不会污染样本。
 
 `efx_open` 接受结果中的完整 `pak://` 路径，也可用唯一的短名。已有同名文档未保存时须换名或显式 `replace=true`。`efx_validate` 在内存中做编辑器结构检查和写出、重读、再写出比对，同时报告材质参数与曲线的数量差异。此处 `roundtrip` 检查的是当前修改后的字节能否稳定往返，不要求与原版相同。`efx_save` 不能写入 PAK，首次保存需给出版本相符的本地路径。另存后本地副本成为后续保存目标。`tests/efx/check_catalog.py` 覆盖协议、检索、警告定位、另存和撤销。
+
+## 逐粒子追踪
+
+`efx_trace` 捕获一个顶层发射器的指定帧。沿用 `efx_simulate` 的 `sample`、`scene` 和 `actions`。不删除其他发射器。默认返回每帧前 4 个存活槽，另有该帧的总存活数。显式传 `slots` 可以看到指定槽的空闲状态。`draws` 包括该发射器触发的子特效命令，设置 `check_draws=false` 可跳过。
+
+```json
+{"name":"flow","container":3,"frames":[3,5,17],"slots":[0],"fields":["frame","velocity","flowPhase","flowStrength","gravityAccume"]}
+```
+
+CPU 返回 `serial`、`world`、寿命、UV 序列状态和运动记录。`fields=["*"]` 展开全部原生运动记录键。`materials=true` 可取材质覆盖行的 8 个内部浮点分量与标志，用 `hash` 对照参数。材质行值还没经过最终着色。GPU 从原有读回中保留槽号、状态字、位置和偏移，`world` 为后二者之和。槽位可能复用，不能仅凭相同槽号断定是同一粒子。`tests/efx/check_trace.py` 包含跨 GPU 64 帧批次、CPU 统计对照、材质状态和 stdio 协议检查。
