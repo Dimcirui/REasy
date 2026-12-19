@@ -11965,6 +11965,15 @@ PyObject* motion_billboards2d(Motion* self, PyObject* args) {
     });
 }
 
+// Wilds' ParticleInfo is separate from the 80-byte LightedParticles grid.
+// The atlas vertex shader adds lightingOffset after reconstructing world position.
+void atlas_particle(std::vector<uint32_t>& out, const Vec& world, float x, float y, float radius,
+                    const Vec& offset, uint32_t flags = 0, uint32_t neighbours = 0) {
+    out.insert(out.end(), {raw(world[0]), raw(world[1]), raw(world[2]), flags,
+                           raw(std::abs(x)), raw(std::abs(y)), raw(radius), neighbours,
+                           raw(offset[0]), raw(offset[1]), raw(offset[2]), 0u});
+}
+
 PyObject* motion_billboards(Motion* self, PyObject* args) {
     PyObject *slots, *lives, *lighting;
     unsigned int flags;
@@ -11978,7 +11987,7 @@ PyObject* motion_billboards(Motion* self, PyObject* args) {
         std::array<float, 3> ratios{};
         float pivot_x = ZERO, pivot_y = ZERO;
         std::array<float, 4> offset{};
-        const bool lit = lighting != Py_None, oriented = flags & 8;
+        const bool lit = lighting != Py_None, oriented = flags & 8, atlas = lit && (flags & 32);
         if (lit && !PyArg_ParseTuple(lighting, "IIfffIIffIffff", &level, &mark, &ratios[0], &ratios[1], &ratios[2],
                                      &tone, &tail, &pivot_x, &pivot_y, &grid, &offset[0], &offset[1], &offset[2],
                                      &offset[3]))
@@ -12000,13 +12009,18 @@ PyObject* motion_billboards(Motion* self, PyObject* args) {
             const float life = flags & 1 ? ONE : (float)whole(PySequence_Fast_GET_ITEM(alphas.object, at)) / WHITE;
             const float alpha = life * ((float)r.vanish / WHITE) * (float)r.color[3] * r.alphaRate;
             const float across = flags & 2 ? -(x * HALF) : x * HALF;
-            const uint32_t index = (uint32_t)(lights.size() / 20);
+            const uint32_t index = (uint32_t)(lights.size() / (atlas ? 12 : 20));
             out.insert(out.end(), {(uint32_t)slot, raw(world[0]), raw(world[1]), raw(world[2]),
                                    r.color[0] | (uint32_t)r.color[1] << 8 | (uint32_t)r.color[2] << 16 |
                                        (uint32_t)_mm_cvttss_si32(_mm_set_ss(alpha)) << 24,
                                    half_of(across) | half_of(y * HALF) << 16, lit ? index & 0xffff : 0u});
             if (!lit) continue;
             const Vec moved = r.lit(offset);
+            if (atlas) {
+                const float radius = length(x * (HALF + std::abs(pivot_x)), y * (HALF + std::abs(pivot_y)), ZERO);
+                atlas_particle(lights, world, x, y, radius, moved);
+                continue;
+            }
             const float turn = (r.useRotationOffset ? r.rotation[0] + r.rotationOffset[0] : r.rotation[0]) *
                                (flags & 4 ? -ONE : ONE);
             const Quat q = !shape ? Quat{} : r.look ? euler_quaternion(r.rotation, r.rotationOrder)
@@ -15031,6 +15045,7 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     if (!module) return nullptr;
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
         PyModule_AddIntConstant(module, "LOCAL_WIND", 1) < 0 ||
+        PyModule_AddIntConstant(module, "PARTICLE_ATLAS", 1) < 0 ||
         PyModule_AddIntConstant(module, "POINT_CLOUD", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_IMPACT", 1) < 0 ||

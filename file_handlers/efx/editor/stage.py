@@ -245,6 +245,11 @@ class StagePanel(QWidget):
             lights.setToolTip(self.tr("Estimate point and spot lights. Adds a ground receiver."))
             lights.toggled.connect(self._lights)
             menu.addAction(self.tr("Indirect lighting…"), self._indirect)
+            atlas = menu.addAction(self.tr("Per-pixel particle lighting"))
+            atlas.setCheckable(True)
+            atlas.setChecked(self.state.particle_atlas)
+            atlas.setToolTip(self.tr("Run the Wilds lighting atlas for supported particles."))
+            atlas.toggled.connect(self._particle_atlas)
             menu.addAction(self.tr("Emitter mesh…"), self._surface)
             menu.addAction(self.tr("Enabled mesh parts…"), self._parts)
             menu.addAction(self.tr("Point clouds…"), self._clouds)
@@ -269,6 +274,10 @@ class StagePanel(QWidget):
 
     def _lights(self, enabled):
         self.state.light_scale = 1. if enabled else None
+        self.state.staging.emit()
+
+    def _particle_atlas(self, enabled):
+        self.state.particle_atlas = enabled
         self.state.staging.emit()
 
     def _indirect(self):

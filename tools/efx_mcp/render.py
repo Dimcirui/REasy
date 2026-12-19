@@ -284,6 +284,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_decals = state.decals
         previous_scale = state.light_scale
         previous_indirect = state.indirect
+        previous_atlas = state.particle_atlas
         previous_cast = panel.cast_override
         previous_parts = state.enabled_parts
         previous_clouds = state.point_clouds
@@ -310,6 +311,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.decals = setup["decals"]
             state.light_scale = setup["light_scale"]
             state.indirect = setup["indirect"]
+            state.particle_atlas = setup["particle_atlas"]
             stage.indirect_trace = set() if state.indirect is not None else None
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
@@ -338,6 +340,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.decals = previous_decals
             state.light_scale = previous_scale
             state.indirect = previous_indirect
+            state.particle_atlas = previous_atlas
             panel.cast_override = previous_cast
             state.enabled_parts = previous_parts
             state.point_clouds = previous_clouds

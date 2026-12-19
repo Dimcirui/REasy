@@ -247,6 +247,11 @@ def _timeline(effect, *given, **named) -> Timeline:
     # Linked fluid producers play their own effects outside this hierarchy.
     groups = named.pop("groups", None)
     parameters = named.pop("parameters", None)
+    if not named.pop("particle_atlas", True) and named.get("packs") is not None:
+        # Library caches Packs by list path. Never change another preview's bindings.
+        from copy import copy
+        packs = named["packs"] = copy(named["packs"])
+        packs.rule = packs.rule | {"perpixel": packs.rule["perpixel"] | {"atlas": False}}
     subscene = named.pop("subscene_sources", ())
     wind = named.pop("wind_sources", ())
     if paths := named.pop("fluid_sources", ()):
@@ -761,6 +766,7 @@ class TimelinePanel(QWidget):
             decal_source=library.decal if staged and self.state.decals else None,
             light_scale=self.state.light_scale if staged else None,
             indirect=self.state.indirect if staged else None,
+            particle_atlas=self.state.particle_atlas,
             fluid_sources=self.state.fluid_sources if staged else (),
             subscene_sources=self.state.subscene_sources if staged else (),
             local_wind=self.state.local_wind, wind_sources=self.state.wind_sources if staged else (),

@@ -61,10 +61,13 @@ def inputs(version, scene=None):
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
                 "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds",
                 "groups", "parameters", "decals", "lights", "light_scale", "subscene_sources",
-                "local_wind", "wind_sources", "indirect")
+                "local_wind", "wind_sources", "indirect", "particle_atlas")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
+    atlas = scene.get("particle_atlas", True)
+    if type(atlas) is not bool or "particle_atlas" in scene and not wilds:
+        raise ValueError("particle_atlas requires a Wilds effect and true or false")
     indirect = None
     if "indirect" in scene:
         from file_handlers.mesh.scene_indirect import Indirect
@@ -155,7 +158,7 @@ def inputs(version, scene=None):
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
                  stable_slots=stable, collision_stencil=stencil, solid=solid, local_wind=local_wind, **linked,
                  point_clouds=clouds, enemy=enemy, groups=groups, decals=decals, light_scale=scale if lights else None,
-                 parameters=parameters, indirect=indirect, **rig),
+                 parameters=parameters, indirect=indirect, particle_atlas=atlas, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"enemy_triangles": scene["enemy_triangles"]} if enemy is not None else {}),
@@ -169,4 +172,4 @@ def inputs(version, scene=None):
                  **({"enabled_parts": scene["enabled_parts"]} if "enabled_parts" in scene else {}),
                  **({"point_clouds": clouds.values} if clouds is not None else {}),
                  **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil,
-                     "local_wind": local_wind} if wilds else {})))
+                     "local_wind": local_wind, "particle_atlas": atlas} if wilds else {})))

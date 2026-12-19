@@ -22,6 +22,43 @@ class LightingProbe:
         self.results[frame][key] = dict(family=family, emitter=draw.top_index, track=draw.track,
                                         program=draw.program, count=count, records=rows)
 
+    def atlas(self, atlas, number, frame, current):
+        from file_handlers.mesh.scene_effect_atlas import RECORD, rectangle
+        if frame not in self.results:
+            return
+        selected = [(kind, draw, atlas.phase.atlas_starts[kind]) for kind, draw in current
+                    if kind.number == number and atlas.applies(kind)]
+        if not selected:
+            return
+        reads = {}
+
+        def receive(which, data):
+            reads[which] = data
+            if len(reads) != 2:
+                return
+            indices = np.frombuffer(reads["indices"], "<u4")
+            pixels = np.frombuffer(reads["image"], "<f2").reshape(*atlas.size[::-1], 4)
+            for kind, draw, first in selected:
+                count, rows = len(draw.atlas_records) // RECORD, []
+                for i in range(min(count, self.limit)):
+                    pos = i * RECORD
+                    word = int(indices[first + i])
+                    box = rectangle(word, atlas.div)
+                    entry = dict(index=i, position=struct.unpack_from("<3f", draw.atlas_records, pos),
+                                 size=struct.unpack_from("<2f", draw.atlas_records, pos + 16),
+                                 offset=struct.unpack_from("<3f", draw.atlas_records, pos + 32),
+                                 allocated=box is not None)
+                    if box:
+                        x, y, w, h = box
+                        area = pixels[y:y + h, x:x + w, :3].astype(np.float32)
+                        entry.update(level=word >> 30, rect=box, center=area[h // 2, w // 2].tolist(),
+                                     mean=area.mean(axis=(0, 1)).tolist(), peak=area.max(axis=(0, 1)).tolist())
+                    rows.append(entry)
+                self._save(frame, "atlas", draw, count, rows, kind.seen)
+
+        atlas.lit.read_after_frame(atlas.indices, lambda data: receive("indices", data))
+        atlas.lit.read_after_frame(atlas.filtered[1], lambda data: receive("image", data))
+
     def cpu(self, lit, number, gathered, result):
         times, drawn, starts, packed, _ = gathered
         frame = times[number]

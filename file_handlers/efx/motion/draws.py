@@ -56,6 +56,8 @@ class EffectDraw:
     top_index: int = -1
     down: bool = False
     nested: bool = False
+    atlas_program: int = 0
+    atlas_records: bytes = b""
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,9 +183,9 @@ def lit_values(motion, rule: dict) -> tuple[tuple, int, tuple, int]:
             half_bits(pair[0]) | half_bits(pair[1]) << 16)
 
 
-def lit_head(motion, material: bytes, rule: dict) -> tuple | None:
+def lit_head(motion, material: bytes, rule: dict, atlas=False) -> tuple | None:
     key, beauty = struct.unpack_from("<QI", material)
-    if not key >> rule["bit"] & 1:
+    if not atlas and not key >> rule["bit"] & 1:
         return None
     words, items = motion.words, motion.constant.items
     (ratios, tone, offset, coef), mark = lit_values(motion, rule), rule["mark"]
@@ -193,8 +195,8 @@ def lit_head(motion, material: bytes, rule: dict) -> tuple | None:
             | (beauty & 0xF) << mark["beauty"], *ratios, tone, coef, *offset)
 
 
-def lighting(motion, material: bytes, rule: dict) -> tuple | None:
-    head = lit_head(motion, material, rule)
+def lighting(motion, material: bytes, rule: dict, atlas=False) -> tuple | None:
+    head = lit_head(motion, material, rule, atlas)
     if head is None:
         return None
     items = motion.constant.items
@@ -561,6 +563,18 @@ def packed(motion, packs: Packs) -> list[str]:
             ) + motion.unported + unported(items, rule)
 
 
+def atlas_shader(motion, rule, key):
+    per = rule["perpixel"]
+    if not per.get("atlas") or not all(key >> bit & 1 for bit in per["bits"]):
+        return 0
+    import fastparticles
+    if not getattr(fastparticles, "PARTICLE_ATLAS", False):
+        return 0
+    shader = rule["shader"]
+    slot = per["slots"][bool(motion.constant.inputs[per["switch"]])]
+    return motion.constant.items[shader["item"]][shader["programs"]][slot]
+
+
 def drawn(run, packs: Packs, emitters: dict) -> EffectDraw | None:
     emitter, rule = run.emitter, packs.rule
     motion = emitter.motion
@@ -572,13 +586,17 @@ def drawn(run, packs: Packs, emitters: dict) -> EffectDraw | None:
     flags = (passes(rule["life"], {}, words) | passes(flip, {}, words) << 1 | passes(rule["mirror"], {}, words) << 2
              | passes(rule["oriented"], {}, words) << 3)
     material = motion.material.current(motion.instances, motion.engine.final(), 0)
+    key = struct.unpack_from("<Q", material)[0]
+    atlas = atlas_shader(motion, rule, key)
+    if atlas:
+        flags |= 32
     instances, lights = motion.engine.billboards([slot for slot, _ in slots], [alpha for _, alpha in slots], flags,
-                                                 lighting(motion, material, rule["lighting"]))
+                                                 lighting(motion, material, rule["lighting"], bool(atlas)))
     if not instances:
         return None
+    records, lights = (lights, b"") if atlas else (b"", lights)
     number, firsts = first_drawn(emitter, emitters,
                                  np.frombuffer(instances, np.uint32)[::rule["stride"] // 4].tolist())
-    key = struct.unpack_from("<Q", material)[0]
     pack, program, textures, precalc, lit_target = programmed(motion, packs, key)
     files, made = ((), ()) if motion.fluid is None else motion.fluid.bound(words, textures)
     uvs, mode = motion.constant.uvs, sorting(rule, key)
@@ -591,6 +609,7 @@ def drawn(run, packs: Packs, emitters: dict) -> EffectDraw | None:
                       precalc, lit_target, sorting=mode,
                       order=instance_order(instances, mode, rule["stride"]) if mode else b"",
                       fluid=None if motion.fluid is None else (motion.fluid, len(motion.fluid.inputs), made),
+                      atlas_program=atlas, atlas_records=records,
                       **dissolved(motion, rule))
 
 

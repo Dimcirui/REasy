@@ -749,3 +749,27 @@ Wilds 公式的 `EM_SPEED` 接入和 DD2 相同的速度读取。读取发射器
 ```
 
 `tests/efx/check_indirect.py` 验证输入范围、单色增益、空间插值和材质。以 480×270、稳定槽位、无地面、yaw 5、pitch −20 单独画第 7 帧，`11_em0046_00_561` #11、`11_em0046_00_132` #7、`11_em0100_51_010` #5、`11_em0002_50_110` #17 的第一条漫反射红通道均增加 5，只有中间两组在这帧改变图像，分别 983 和 581 像素。前向材质使用 yaw 20、pitch −30，漫反射或镜面反射单独设 `[20,0,0]`。`11_em0159_00_306` #20 第 37 帧分别改 226 和 137 像素。`11_em0046_00_200` #4 关 `material.enableDrawInGBuffer` 后，第 9 帧两组各改 2112 像素，组间有 2028 像素不同。`11_em0157_00_100` #3 第 15 帧给体光照同样的红色，改 9725 像素。
+
+## Wilds 逐像素光照图集
+
+Stage 的 Scene → Per-pixel particle lighting 以及 `scene.particle_atlas` 默认启用。关掉可以复现之前把光照索引设为无效时的着色。需要重编 `fastparticles`，确认 `PARTICLE_ATLAS` 至少为 1。DD2 屏幕空间的逐像素路径保持独立。
+
+* 由原 EFX 的 `EffectShader.shaderHashTbl.default` 选择图集程序。原索引 5 和 6 在 DD2 布局分别对应 7 和 8。Wilds 的组合键需要第 38 和 45 位，单改 `perPixelLighting` 不会为没有对应程序的 VSDF 增加变体。普通 `TypeBillboard3D` 和 `TypePolygon` 的每个可绘制实例各有一条 48 字节 `ParticleInfo`。0 处是世界位置，12 是边界标志，16 是宽高，24 是包围半径，28 是邻居步长，32 是粒子光照偏移。半径保守估计，旋转与透视由原着色器处理。
+* 用 `primitivecslighting.vsdf` 的 `PreComputePerPixelAtlas` 做视锥检查和分配，`PrepareIndirectArgsPerPixelAtlas` 生成各层的间接调度参数。每轨用自身的 `PerpixelLighting` 或 `PerpixelLightingOutdoor` 变体写入浮点目标，然后调用 `FillEdgePerPixelAtlas` 和 `FilterPerPixelAtlas`，原主程序读取过滤后的 `ParticleLightingTex`。灯光、DPGI 和脚本灯的输入与其他绘制共用。索引先在各轨局部生成，最终绘制前按同一帧的实际记录数修正，排序不改变绑定。
+* 预览使用 64、32、16、8 像素四级格子，按峰值记录数调整，整张图最大 2048×2048。分辨率系数为 0.5，随机抖动为零。不保证与游戏的画质设置一致。分配失败的粒子用程序原有的无效索引处理。`efx_trace` 的 `draws` 有 `atlas_program` 和 `atlas_records`。`efx_render` 和 `efx_compare` 开启 `lighting_samples` 后，`family="atlas"` 提供是否分配、层级、像素矩形、中心 RGB、区域均值与峰值。这是过滤后、主材质采样前的值，可能包含空白区域。分配器使用原子计数，地址可随轨道数与运行顺序变化。
+* 原始库中 `particleLighting=5` 且 `enableLighting=1` 的结构共有 18,810 处，包含内嵌 EFX。普通公告板和多边形 15,271 处。其中 28 处 `AdDl` 程序没有图集槽位，主着色器直接读灯光。不要把 `particleLighting` 一项当成实际执行分支。
+
+`tests/efx/check_particle_atlas.py` 比较实例隔离、通道、灯光与重复渲染。下面的参数可以直接在 `efx_compare` 复现。`11_hit_accurate_000` 的 #4、11、12 各有 4 个粒子。输入红光，原始灰度比为 1，三轨第一格中心都是约 [3.08,3.08,3.08]。只改 #4 的灰度比，#4 变为 [10.95,0.95,0.95]，其他两轨保留灰色。第 4、7 帧共画三轨，重复组零差异，灰度变体分别改变 7906 和 9785 个像素。直射和间接系数同时归零时图集亮度落到约 0.00001。`11_em0100_51_621` #10 多边形与 #12 脚本灯同画，第 7 帧关灯后中心从约 [12.90,20.59,47.94] 变为 [0.95,0.95,0.95]，改变 22,189 像素。
+
+```json
+{
+  "name":"hit","container":4,"frames":[4,7],"out":"lab/hit-grey",
+  "scene":{"stable_slots":true,"ground":null,"indirect":{"volume":[10,0,0]}},
+  "render":{"only":[4,11,12],"width":480,"height":270,"yaw":5,"pitch":-20,"lighting_samples":4},
+  "variants":[
+    {"edits":[{"item":"ShaderSettings","values":{"lightingGrayscaleRatio":0}}]},
+    {"edits":[{"item":"ShaderSettings","values":{"particleDirectLightingCoef":0,"particleIndirectLightingCoef":0}}]},
+    {"scene":{"particle_atlas":false}}
+  ]
+}
+```

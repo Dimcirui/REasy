@@ -42,6 +42,8 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                "Try ground=-1, pitch=-45 for lights near the origin. No C# execution."},
     "light_scale": {"type": "number", "minimum": 0, "description": "Preview multiplier when lights=true and "
                     "EnableIntensityScale is set. Defaults to 1."},
+    "particle_atlas": {"type": "boolean", "description": "Wilds per-pixel particle lighting. Enabled by default "
+                       "for supported draws. Use false to compare with full-strength unlit fallback."},
     "indirect": {"type": ["object", "null"], "description":
                  "Wilds DPGI inputs, linear RGB. Forward diffuse and specular are uniform. Particle and transparent "
                  "volume accepts RGB or {min:XYZ,max:XYZ,corners:[8 RGB triples, X fastest]}. Optional scale "

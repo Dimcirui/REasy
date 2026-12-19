@@ -18,8 +18,7 @@ lazy from .motion import vortexel
 
 LENDERS = {5571972: 5965310}
 # Resources only the borrower's programs read, bound as the lender binds the game textures it has no use for.
-# Wilds' particles read their lighting from an atlas through a light index each; with every index none they skip
-# it and are lit at full strength, as the lender's are with no lighting drawn. Its GI volumes are off (zero).
+# When no atlas or GI input is available the Wilds shaders use the index of none and a disabled GI volume.
 _BINDINGS = {5571972: {"FlowMapTex": "none", "LightIndexBuffer": "unlit", "ParticleLightingTexAtlasCB": "zero",
                        "DPGITransCB": "zero", "DPGITransGIDSRV": "none"}}
 # The same for the particle lighting programs: with DPGITransCB zero they light from the sky probes, as DD2's do.
@@ -27,7 +26,7 @@ _LIGHTING = {5571972: {"zero": ["DPGITransCB"], "none": ["DPGITransGIDSRV", "Blu
 # No world-driven colour, dissolve or foliage overrides on the preview stage.
 # These ByteAddressBuffers are separate from the mesh's actual MDF parameters.
 _MESH_SCENE = {5571972: ("DynamicMat_BAB", "FoliageBAB_StaticParam", "FoliageBAB_DynamicParam")}
-# Families whose lit programs take their per-pixel lighting from the atlas, so draw no per-pixel pass.
+# Families that use the particle atlas instead of DD2's screen-space per-pixel pass.
 _ATLASED = {5571972}
 # The borrower's GPU draw programs, from the lender's names: Wilds has no SSR variants and no deferred-lit ones, so
 # those draw as the plain program does (their lighting is the atlas', left out as for the CPU draws).
@@ -178,6 +177,8 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
                 if spec["model"] in ("ribbon_follow", "ribbon_chain", "ribbon_fixend"):
                     rules["unbuilt"].append([name, {spec["members"]["count"]: [0, 1]}])
         rules["draw"]["perpixel"]["drawn"] = version not in _ATLASED
+        if version in _ATLASED:
+            rules["draw"]["perpixel"]["atlas"] = True
         for compute in (rules["draw"]["lighting"]["compute"], rules["draw"]["gpu"]["lighting"]):
             for part, names in _LIGHTING.get(version, {}).items():
                 compute[part] = [*compute[part], *names]

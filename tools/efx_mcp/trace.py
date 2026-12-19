@@ -66,6 +66,8 @@ def draw_record(draw, family):
             row[key] = value
     if family == "particles":
         row.update(column_bytes=len(draw.columns), instance_bytes=len(draw.instances))
+        if draw.atlas_program:
+            row.update(atlas_program=draw.atlas_program, atlas_records=len(draw.atlas_records) // 48)
         if draw.flat:
             row["screen_space"] = True
             row["sorting"] = "alpha" if draw.sorting == 2 else "slots"

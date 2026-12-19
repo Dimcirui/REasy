@@ -81,6 +81,7 @@ class Kind(NamedTuple):
     lit_target: bool
     stride: int
     material: str
+    atlas: int
     seen: int
 
 
@@ -88,7 +89,7 @@ def kinds_of(draws: Sequence, number: int = 0) -> dict[Kind, object]:
     seen, out = Counter(), {}
     for draw in draws:
         kind = (number, draw.track, draw.pack, draw.program, draw.textures, draw.precalc, draw.lit_target,
-                draw.stride, draw.material)
+                draw.stride, draw.material, draw.atlas_program)
         out[Kind(*kind, seen[kind])] = draw
         seen[kind] += 1
     return out
@@ -156,7 +157,8 @@ def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict)
         temporal = any(draw.temporal is not None for draws in source.frames for draw in draws)
         meshed = [draw for draws in source.meshes for draw in draws]
         timed = temporal or any(draw.temporal is not None for draw in meshed)
-        packs = [source.rule["lighting"]["compute"]["pack"]] * (bool(lights) or any(draw.lights for draw in meshed)) + [
+        lighting = bool(lights) or any(kind.atlas for kind in kinds) or any(draw.lights for draw in meshed)
+        packs = [source.rule["lighting"]["compute"]["pack"]] * lighting + [
             source.rule["temporal"]["feedback"]["pack"]] * timed + [source.rule["events"]["clear"][0]] * any(
             draw.run is not None and draw.run.screen is not None
             for draw in (*meshed, *(draw for draws in source.gpu for draw in draws)))
@@ -438,6 +440,19 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         self._kept_bytes = 0
         self._sorted: tuple = (None, {})
         self._keys = [effect.source.key for effect in self.effects]
+        self.atlas_starts = {}
+        self._atlas = None
+        if any(kind.atlas for e in effects for kind in e.kinds):
+            from .scene_effect_atlas import ParticleAtlas, capacity
+            count = capacity(effects)
+            if 0 < count < 65536:
+                try:
+                    self._atlas = ParticleAtlas(self, count)
+                    lit.add_before_scene(self._atlas.steps)
+                except MaterialPreviewError as exc:
+                    self.refuse(str(exc))
+            elif count:
+                self.refuse("Per-pixel lighting exceeds the 16-bit particle index range.")
         self._subscene = subscene_target(lit.scene, effects)
         if self._subscene:
             self._clear_subscene = lit.device.scene.clear(*self._subscene[:2])
@@ -521,6 +536,10 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             return False
         if sum(effect.lights for effect in effects) > self.capacity or _passes_of(effects) != self._plan:
             return False
+        if any(kind.atlas for e in effects for kind in e.kinds):
+            from .scene_effect_atlas import capacity
+            if self._atlas is None or capacity(effects) > self._atlas.count:
+                return False
         stale = set()
         for kind in {*self._steps, *self._passes, *self._depths}:
             given, held, key = effects[kind.number], old[kind.number], kind._replace(number=0)
@@ -532,6 +551,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         for kind in stale:
             for made in (self._steps, self._passes, self._depths):
                 made.pop(kind, None)
+        if self._atlas:
+            self._atlas.forget(stale)
         mine = id(self)
         self.lit.device.unfollow(lambda key: isinstance(key, tuple) and len(key) > 2 and key[0] == mine
                                  and key[1] in stale)
@@ -558,6 +579,12 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             frames[number][frame] if 0 <= frame < len(frames[number]) else (), number).items()}
         starts = dict(zip(drawn, np.cumsum([0, *(len(draw.lights) // self.rule["lighting"]["compute"]["record"]
                                                  for draw in drawn.values())]).tolist()))
+        if self._atlas:
+            self.atlas_starts, offset = {}, 0
+            for kind, draw in drawn.items():
+                if kind.atlas:
+                    self.atlas_starts[kind] = offset
+                    offset += len(draw.atlas_records) // 48
         feeds = [((kind.number, draw.temporal[0]), draw.temporal[1], draw.temporal[3],
                   ribbon_indices(draw.temporal, starts[kind]) if draw.indices else
                   light_indices(draw.instances, draw.temporal, starts[kind], self.rule["stride"]))
@@ -720,16 +747,20 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                     self.rule["flat"]["stride"] if draw.flat else self.rule["stride"]), 0, 0)
         if draw is None:
             return bytes(size)
-        if not sorting and not (part == "instances" and draw.lights):
+        if not sorting and not (part == "instances" and (draw.lights or kind.atlas)):
             data = getattr(draw, part)
         else:
             key = (kind, part, self._now[0], self._camera() if sorting else None)
             data = self._kept.get(key)
             if data is None:
                 data = ordered(draw, part, self.rule, self.lit.scene.camera.view) if sorting else getattr(draw, part)
-                if part == "instances" and data and draw.lights:
+                if part == "instances" and data and (draw.lights or kind.atlas):
                     held = np.frombuffer(data, np.uint32).reshape(-1, (strip or self.rule["stride"]) // 4).copy()
-                    held[:, 6] = held[:, 6] & 0xFFFF0000 | held[:, 6] + self._now[2][kind] & 0xFFFF
+                    if kind.atlas and kind not in self.atlas_starts:
+                        held[:, 6] &= 0xFFFF0000
+                    else:
+                        start = self.atlas_starts[kind] if kind.atlas else self._now[2][kind]
+                        held[:, 6] = held[:, 6] & 0xFFFF0000 | held[:, 6] + start & 0xFFFF
                     data = held.tobytes()
                 self._keep(key, data)
             else:
@@ -742,11 +773,11 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         while self._kept_bytes > _KEPT_MOST and len(self._kept) > 1:
             self._kept_bytes -= len(self._kept.popitem(last=False)[1])
 
-    def _made(self, kind: tuple, precalc: bool = False, prepass: bool = False) -> list[int]:
+    def _made(self, kind: tuple, precalc: bool = False, prepass: bool = False, atlas: bool = False) -> list[int]:
         lit, rule, device = self.lit, self.rule, self.lit.device
-        number, _track, pack, shown, textures, drawn, _lit, strip, material, _seen = kind
+        number, _track, pack, shown, textures, drawn, _lit, strip, material, producer, _seen = kind
         draw = self._current()[kind]
-        hashed = draw.prepass if prepass else drawn if precalc else shown
+        hashed = producer if atlas else draw.prepass if prepass else drawn if precalc else shown
         textures, surface = dict(textures), self.effects[number].materials.get((draw.material, draw.rows))
         if material and surface is None:
             raise MaterialPreviewError(QT_TRANSLATE_NOOP(
@@ -774,7 +805,9 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         before: list[int] = []
         tables = self._tables(kind, names[hashed], contracts, buffers, before, textures, precalc)
         hazed = not (prepass or precalc or draw.layer) and draw.haze
-        if draw.layer == "subscene":
+        if atlas:
+            targets = [self._atlas.target]
+        elif draw.layer == "subscene":
             targets = [self._subscene[:2]]
         elif prepass:
             targets = []
@@ -807,6 +840,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         if strip:
             job |= {"indices": buffers["indices"][0], "index_format": strips["index_format"],
                     "strip_cut": strips["strip_cut"]}
+        if atlas:
+            return [*before, *lit.scene.target_steps(job, targets, self._atlas.size)]
         if draw.layer == "subscene":
             return [*before, *lit.scene.target_steps(job, targets, self._subscene[2])]
         if precalc:
@@ -877,6 +912,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
 
     def _buffer(self, kind: Kind, buffers: dict, precalc: bool, resource, bound, layout) -> int | None:
         lit, rule, device = self.lit, self.rule, self.lit.device
+        if resource.name == "ParticleLightingTexAtlasCB" and self._atlas and self._atlas.applies(kind):
+            return self._atlas.constant
         if bound in buffers and buffers[bound][1] == layout.byte_size:
             return buffers[bound][0]
         if bound == "words":
@@ -904,6 +941,13 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
     def _texture(self, kind: Kind, draw, buffers: dict, before: list[int], textures: Mapping[str, str],
                  made: Mapping[str, str], stage: str, resource, contract, bound):
         lit, rule, device, name = self.lit, self.rule, self.lit.device, resource.name
+        if self._atlas and self._atlas.applies(kind):
+            if name == "ParticleInfo":
+                return 0, 0, lit.stride(resource, contract), self._atlas.info
+            if name == "LightIndexBuffer":
+                return 0, 0, 0, self._atlas.indices
+            if name == "ParticleLightingTex":
+                return 0, *self._atlas.filtered
         if bound in ("columns", "user"):
             return (0, 0, lit.stride(resource, contract), buffers[bound][0]) if bound in buffers else None
         if bound == "cutouts":
@@ -950,6 +994,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         read through it is skipped, and the particle is lit at full strength, as when no lighting is drawn."""
         if self._no_atlas is None:
             count = self.capacity // self.rule["lighting"]["compute"]["record"] + 1
+            if self._atlas:
+                count = max(count, self._atlas.count)
             self._no_atlas = self.lit.device.buffer(b"\xff" * 4 * count)
         return self._no_atlas
 
