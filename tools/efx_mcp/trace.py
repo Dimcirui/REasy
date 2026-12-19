@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .metrics import status, timeline
+from .metrics import _points, _stats, status, timeline
 from .scene import inputs
 from .session import AgentError, plain
 
@@ -63,7 +63,7 @@ def draw_record(draw, family):
 
 
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
-           actions=None, check_draws=True, materials=False):
+           actions=None, check_draws=True, materials=False, statistics=False):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
@@ -121,6 +121,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         else:
             live = [i for i, p in enumerate(emitter.particles) if p.alive]
             row["count"] = len(live)
+            if statistics:
+                row["stats"] = _stats([emitter.motion.engine.record(i) | {"life_alpha": emitter.particles[i].alpha}
+                                       for i in live])
             for i in slots if slots is not None else live[:limit]:
                 particle = cpu_record(emitter, i, fields)
                 if materials and particle["alive"]:
@@ -136,6 +139,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         tick = ticks.get(now)
         if tick is not None:
             row["count"], row["particles"] = readbacks[tick]
+        if statistics:
+            points = next((p for t, _, p in made.shots[now] if t is track), [])
+            row.setdefault("stats", {}).update(_points(points))
         if check_draws:
             row["draws"] = [draw_record(draw, family)
                             for family, groups in (("particles", made.draws), ("gpu", made.gpu_draws),

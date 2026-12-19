@@ -350,6 +350,14 @@ class Session:
             stack.redo()
         return {"index": stack.index(), "can_redo": stack.canRedo()}
 
+    def batch(self, name: str, which, edits: list) -> dict:
+        from .experiment import batch
+        return batch(self, name, which, edits)
+
+    def compare(self, name: str, which, frames: list, variants: list, **options) -> dict:
+        from .compare import compared
+        return compared(self, name, which, frames, variants, **options)
+
     def validate(self, name: str) -> dict:
         from .validation import checked
         return checked(self._doc(name).document)

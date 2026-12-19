@@ -207,3 +207,27 @@ MCP 服务仍用仓库的 `.venv\Scripts\python.exe -X utf8 tools\efx_mcp\server
 ```
 
 CPU 返回 `serial`、`world`、寿命、UV 序列状态和运动记录。`fields=["*"]` 展开全部原生运动记录键。`materials=true` 可取材质覆盖行的 8 个内部浮点分量与标志，用 `hash` 对照参数。材质行值还没经过最终着色。GPU 从原有读回中保留槽号、状态字、位置和偏移，`world` 为后二者之和。槽位可能复用，不能仅凭相同槽号断定是同一粒子。`tests/efx/check_trace.py` 包含跨 GPU 64 帧批次、CPU 统计对照、材质状态和 stdio 协议检查。
+
+## 一次比较多组设置
+
+`efx_compare` 从当前文档建立独立副本，包含未保存的修改。每个副本保留其余发射器的模拟，只追踪选中的顶层发射器，画面也会包含它触发的子特效。以下是从 `pak://11_it10_002` 打开 `flow` 后的用例。
+
+```json
+{
+  "name":"flow","container":3,"frames":[5,17],"sample":0,
+  "variants":[
+    {"label":"强度归零","edits":[{"item":"FlowMap","values":{"strength.s":0,"strength.r":0}}]},
+    {"label":"换贴图","edits":[{"item":"FlowMap","values":{"texture":"Art/VFX/Texture/Common/FlowMap/11_flowmap_003_MSK4.tex"}}]}
+  ],
+  "out":".research/wilds-efx/comparison-flow","render":{"pitch":-60,"yaw":20}
+}
+```
+
+省略 `out` 和 `render` 就只比较数值与绘制元数据。带 `out` 会在指定目录写 `comparison.json` 和各组的 `trace.json`、`render.json`、PNG，同名文件会被新实验覆盖。相机默认按基线全部指定帧取景并锁定，亦可在 `render` 里给定 `position`、`yaw` 和 `pitch`。数值追踪与 Stage 图像是两次独立播放，画面中的 GPU 抽样可能与追踪不同。可给每个 variant 指定 `scene`，顶层键覆盖共享场景。数值对照可试验 `scene.camera`，含图像的实验统一用 `render` 控制相机。
+
+- `base` 为未调整的结果。`repeat` 是同一配置再跑一次，用于显示自身波动，设置 `repeat=false` 可省略。`variants` 各自与基线比，不累积前一组改动。
+- `stats` 是存活粒子整体统计，`changes` 还比较采样槽的逐项数据，每个字段列出变化最大的样本和槽号。默认每帧取前 4 个存活槽，`slots` 可手动指定。`epsilon` 默认 0.000001。`also_changed_in_repeat` 标出重复基线时也变化的字段。`draw_metadata_changed` 只比较程序、贴图、列宽等元数据，着色常量的值仍可不同。
+- `pixels.changed` 统计任一 RGB 分量绝对差超过 `pixel_tolerance` 的像素，默认阈值 0。`outside_repeat` 排除两次基线间有变化的像素。两次基线不足以估计所有随机性。
+- 该例的基线重复均为 0 个像素变化。强度归零导致 `record.flowStrength` 和画面变化，未改变绘制元数据。换贴图的粒子记录不变，元数据不同，两帧分别相差 2,348、1,625 个像素。高容量 `11_em0071_00_000` 第 1 号的重复基线则能观测到第 3、7、11 帧的均值和包围盒波动。
+
+确定要采用哪组设置后，把该组的 `edits` 数组连同 `name`、`container` 交给 `efx_batch`。它先在副本上试做和校验，成功后作为一个撤销步骤应用到内存。每步 `op` 缺省为 `set`，其他可选 `set_formula`、`set_header`、`set_parameter`、`add_item`、`remove_items`，参数沿用对应的 `efx_` 工具。测试见 `tests/efx/check_compare.py`。

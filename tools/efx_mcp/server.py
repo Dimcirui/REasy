@@ -179,6 +179,36 @@ TOOLS = {
 }
 
 
+_EDITS = {"type": "array", "items": {"type": "object", "properties": {
+    "op": {"enum": ["set", "set_formula", "set_header", "set_parameter", "add_item", "remove_items"]},
+    "item": _ITEM, "items": {"type": "array", "items": _ITEM}, "type": {"type": "string"},
+    "values": {"type": "object"}, "slot": {"type": "string"}, "text": {"type": ["string", "null"]},
+    "parameter": {"type": "string"}, "kind": _ADDRESS["kind"], "container": _ADDRESS["container"]}},
+    "description": "Steps use the matching efx_<op> arguments without name. Defaults to op=set, kind=emitters "
+                   "and the selected container. Example [{item: 'FlowMap', values: {'strength.s': 0}}]."}
+
+TOOLS["efx_batch"] = (
+    "batch", "Try edits on a copy, check serialization and apply as one undo step to the open document.",
+    _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"], "edits": _EDITS},
+            ["name", "container", "edits"]))
+TOOLS["efx_compare"] = (
+    "compare", "Compare independent variants on copies of the current effect. Trace one top-level emitter with "
+    "the same sample, include an unchanged repeat by default. With out, render isolated PNGs on one locked "
+    "camera and write comparison.json plus full traces. No edits to the original.",
+    _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"],
+             "frames": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+             "variants": {"type": "array", "items": _schema({"label": {"type": "string"}, "edits": _EDITS,
+                                                             "scene": _SCENE}, [])},
+             "scene": _SCENE, "sample": {"type": "integer"}, "actions": _ACTIONS,
+             "repeat": {"type": "boolean"}, "epsilon": {"type": "number", "minimum": 0},
+             "pixel_tolerance": {"type": "integer", "minimum": 0, "maximum": 255},
+             "slots": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+             "limit": {"type": "integer", "minimum": 1}, "out": {"type": "string"},
+             "render": _schema({k: v for k, v in TOOLS["efx_render"][2]["properties"].items()
+                                if k not in {"name", "frames", "out", "sample", "scene", "actions", "only", "fit",
+                                             "markers", "inline"}}, [])}, ["name", "container", "frames", "variants"]))
+
+
 class Server:
     def __init__(self, out):
         from tools.efx_mcp.session import Session
