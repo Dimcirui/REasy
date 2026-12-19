@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections
 import html
+import json
 from dataclasses import replace
 from weakref import WeakMethod, ref
 
@@ -28,7 +29,7 @@ lazy from ui.scene.scene_buffers import transform_points
 lazy from ui.scene.scene_model import SceneDrawMesh
 lazy from utils.resource_file_utils import resource_context_for_handler
 
-from .owner import CastJoints, JointPaths, OwnerPath, owner_inputs
+from .owner import CastJoints, JointPaths, OwnerPath, PartKeys, owner_inputs
 
 _AXES = ((235, 80, 80, 255), (110, 205, 90, 255), (90, 140, 255, 255))
 _LOCUS, _LIVE, _CHOSEN = (150, 155, 165, 110), (235, 238, 245, 255), (255, 226, 60, 255)
@@ -223,6 +224,7 @@ class StagePanel(QWidget):
         effect = self.state.document.effect
         if effect.version == 5571972:
             menu.addAction(self.tr("Emitter mesh…"), self._surface)
+            menu.addAction(self.tr("Enabled mesh parts…"), self._parts)
         if shared_target(effect) and any(it.type == SIMULATOR for row in effect.emitters for it in row.items):
             menu.addAction(self.tr("Fluid sources…"), self._fluid_sources)
         menu.addSection(self.tr("Comparison"))
@@ -275,6 +277,27 @@ class StagePanel(QWidget):
             return
         self.surface_path = path
         self.state.staging.emit()
+
+    def _parts(self):
+        surface = self.owner_mesh()
+        if surface is None:
+            self.state.refused.emit(self.tr("Select an emitter mesh or a character first."))
+            return
+        groups = surface[0].meshes[0].lods[0].mesh_groups
+        ids = ", ".join(str(g.part_id) for g in groups)
+        current = self.state.enabled_parts
+        text, ok = QInputDialog.getMultiLineText(
+            self, self.tr("Enabled mesh parts"),
+            self.tr("LOD 0 part IDs\n{0}\n\nFor syncEmissionWithPartsEnabled, enter an ID list such as [10,11]\n"
+                    "or frame keys such as {{\"0\":[10],\"20\":[],\"40\":null}}. Clear to enable all.").format(ids),
+            json.dumps(current.values) if current is not None else "")
+        if ok:
+            try:
+                self.state.enabled_parts = PartKeys(json.loads(text)) if text.strip() else None
+            except ValueError as error:
+                self.state.refused.emit(str(error))
+                return
+            self.state.staging.emit()
 
     def _fluid_sources(self):
         from ..errors import EfxFormatError

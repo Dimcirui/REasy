@@ -30,6 +30,7 @@ class EditorState(QObject):
         self.selection: list = []
         self.staged, self.playback, self.camera, self.owner, self.cast = False, Playback(self), None, {}, None
         self.owner_mesh = None
+        self.enabled_parts = None
         self.mirror, self.world, self.solid, self.view = False, 0.0, None, None
         self.wind = (0.0, 0.0, 0.0)
         self.stable_slots = False

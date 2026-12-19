@@ -94,7 +94,8 @@ def _changes(before, after, epsilon):
         if key not in signals or item.get("max_delta", math.inf) > signals[key].get("max_delta", math.inf):
             signals[key] = item
 
-    for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss", "fluid"):
+    for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss", "fluid",
+                "surface"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -191,7 +192,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
             for current in trace["samples"]:
                 at = current["frame"]
                 entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener",
-                                                 "hqss", "fluid")
+                                                 "hqss", "fluid", "surface")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
                 if "constant_source" in current:

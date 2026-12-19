@@ -213,6 +213,10 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if emitter is not None and emitter.item_buffer is not None and (surface := emitter.item_buffer.contoured):
+            lod, part, cluster = surface.held
+            row["surface"] = dict(lod=lod, part=part, part_id=surface.part_id, cluster=cluster,
+                                  enabled=emitter.part_enabled)
         if not active:
             return
         row["transform"] = emitter.motion.engine.final()

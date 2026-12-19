@@ -142,6 +142,8 @@ class EffectRun:
         lives = []
         for run in self.runs:
             run.emitter.owner, run.emitter.joints = self.owner, tick.joints
+            if run.emitter.part_keys is not None:
+                run.emitter.part_enabled = run.emitter.part_keys(tick.now, run.emitter.item_buffer.contoured.part_id)
             lives.append(run.update(tick, muted))
             for held in (*[run] * (not run.led), *run.followers):
                 if held.emitter.pending is not None:

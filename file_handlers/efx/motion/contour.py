@@ -134,6 +134,7 @@ class Contour:
         groups = data.lods[lod].mesh_groups
         base = min(sub.verts_index_offset for group in groups for sub in group.submeshes)
         group, sub = groups[part], groups[part].submeshes[cluster]
+        self.part_id = group.part_id
         compact = rule.get("cluster_buffers", False)
         index = sub.buffer_index if compact else 0
         payload = mesh.mesh_buffer.buffer_payloads.get(index)

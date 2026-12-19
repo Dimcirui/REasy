@@ -32,6 +32,31 @@ class OwnerPath:
                                      tuple(scale + (end[2] - scale) * rate)).T.ravel().tolist())
 
 
+class PartKeys:
+    """Stepped world-frame visibility. The mesh's part IDs are independent of LOD group indices."""
+
+    def __init__(self, values):
+        self.values = values
+        if isinstance(values, list):
+            values = {0: values}
+        if not isinstance(values, dict):
+            raise ValueError("enabled_parts needs an ID list or frame to ID list mapping")
+        keys = {}
+        for key, parts in values.items():
+            if not str(key).isascii() or not str(key).isdecimal() or str(int(key)) != str(key) or int(key) in keys:
+                raise ValueError("enabled_parts frames must be unique nonnegative integers")
+            if parts is not None and (not isinstance(parts, list) or any(
+                    type(p) is not int or not 0 <= p <= 0xffffffff for p in parts)):
+                raise ValueError("enabled_parts needs unsigned part IDs or null for all parts")
+            keys[int(key)] = None if parts is None else frozenset(parts)
+        self.frames, self.keys = sorted(keys), keys
+
+    def __call__(self, now, part):
+        index = bisect.bisect_right(self.frames, now) - 1
+        active = None if index < 0 else self.keys[self.frames[index]]
+        return active is None or part in active
+
+
 class CastJoints:
     __slots__ = ("names", "models", "owner", "partners")
 

@@ -465,3 +465,15 @@ MCP 先用 `efx_open` 打开 `pak://11_evc0026_50_301`，取名 `a`。再用 `ef
 - 名称被改过、共用特效或要换模型时，传 `hosts` 数组，元素为 `.pfb` 或 `.mesh` 资源路径。例如 `{"name":"shared","hosts":["gamedesign/enemy/_prefab/character/em0157_00_0.pfb"]}`。
 
 本机 39 份文件的 579 条外部发射轨里，577 条查到匹配项。共用的 `11_em_crystal` 和 `11_em_molded` 各一条用上述手选宿主。按模型分别跑 16 帧，558 条见粒子，另 21 条延长到 240 帧，最晚在第 90 帧第一次发射。合并后 579 条都有粒子并通过绘制命令检查。这个检查不衡量图像相似度。见 `tests/efx/check_surfaces.py` 和 `check_owner.py`。
+
+### 控制宿主部件的发射
+
+Stage → Scene → Enabled mesh parts… 和 MCP `scene.enabled_parts` 接受部件 ID 列表，也可以按播放帧给不同的列表。`[]` 禁止新粒子，帧值 `null` 恢复全部。首次设定之前默认全开。MCP 还需提供 `scene.owner_mesh`。
+
+```json
+{"owner_mesh":"art/vfx/mesh/enemy/em0071/11_em0071_00_100.mesh","enabled_parts":{"0":[],"3":[10],"6":[],"8":null}}
+```
+
+只有引用宿主且打开 `MeshEmitter.syncEmissionWithPartsEnabled` 的轨道受影响。使用实际选中 LOD 的部件 ID，`efx_trace` 和 `efx_compare` 返回 `surface.part_id` 及组号 `surface.part`。`11_em0071_00_000` 第 1 轨对应 ID 10、组号 0，临时打开同步后，第 0、2、5、6、8 帧依次有 0、0、21、21、42 个粒子。实现假设部件隐藏时继续走时间和更新已有粒子，丢弃当次发射，不累积补发。没有原生可见性数据验证这点。
+
+实测 `11_evc2003_50_020` 第 0 轨，指定 `11_evc2003_fish_02.mesh`，部件 7。固定相机和 GPU 分配顺序，比对第 4、10、20 帧，原样重复每帧 0 像素差。`enabled_parts=[]` 后每帧均从 50 个粒子降为 0，2,676 个像素改变。再单独关闭该轨同步开关，三帧与基线完全一致。

@@ -327,7 +327,8 @@ class Timeline:
                  stop=None, motion: dict | None = None, camera: np.ndarray | None = None, device=None, owner=None,
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
-                 mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None):
+                 mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
+                 enabled_parts=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -336,6 +337,8 @@ class Timeline:
         """
         if mesh_timer == "particle":
             rules = rules | {"formula": rules["formula"] | {"mesh_timer": mesh_timer}}
+        if enabled_parts is not None:
+            rules = rules | {"enabled_parts": enabled_parts}
         if device is not None and motion is not None and motion.get("borrower") == 5571972:
             # Real source particle data lets SpawnListener handle collision,
             # timing and moving-source limits that the counter model cannot.

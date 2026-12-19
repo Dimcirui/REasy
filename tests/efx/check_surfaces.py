@@ -97,6 +97,30 @@ class SurfaceTests(unittest.TestCase):
         self.assertTrue(best["scene"]["owner_mesh"].endswith("/11_ch02_059_0102.mesh"))
         self.assertFalse(result["unmatched"])
 
+    def test_parts(self):
+        from file_handlers.efx.editor.owner import PartKeys
+        for bad in ([-1], [True], {"-5": []}, {1: [], "1": []}, {"00": None}, {"1": 5}):
+            with self.assertRaises(ValueError):
+                PartKeys(bad)
+        self.stock.load(self.stock.named("11_em0071_00_000"))
+        effect = self.session._doc("x").document.effect
+        effect.emitters[:] = [effect.emitters[1]]
+        it = self.session.item(effect.emitters[0], "MeshEmitter")
+        keys = {"0": [], "3": [10], "6": [], "8": None}
+        scene = dict(owner_mesh="art/vfx/mesh/enemy/em0071/11_em0071_00_100.mesh", stable_slots=True)
+
+        def run(parts):
+            return self.session.trace("x", 0, [0, 2, 5, 6, 8], scene=dict(scene, enabled_parts=parts))["samples"]
+
+        self.assertEqual([f["count"] for f in run([])], [21, 42, 63, 63, 84])
+        it.fields["syncEmissionWithPartsEnabled"] = 1
+        rows = run(keys)
+        self.assertEqual([f["count"] for f in rows], [0, 0, 21, 21, 42])
+        self.assertEqual([f["surface"]["enabled"] for f in rows], [False, False, True, False, True])
+        self.assertEqual(rows[0]["surface"]["part_id"], 10)
+        self.assertEqual(rows[0]["surface"]["part"], 0)
+        self.assertFalse(any(f["count"] for f in run([0])))
+
 
 if __name__ == "__main__":
     unittest.main()

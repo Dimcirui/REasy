@@ -86,12 +86,12 @@ def triangle_solid(values):
 
 
 def inputs(version, scene=None):
-    from file_handlers.efx.editor.owner import OwnerPath
+    from file_handlers.efx.editor.owner import OwnerPath, PartKeys
     from file_handlers.engine_math import camera_world
 
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
-                "collision_stencil", "triangles", "fluid_sources")
+                "collision_stencil", "triangles", "fluid_sources", "enabled_parts")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
@@ -131,6 +131,10 @@ def inputs(version, scene=None):
         raise ValueError("joints maps joint names to nonempty frame keys")
     paths = {name: OwnerPath(owner_keys(track)) for name, track in poses.items()}
     rig = {"owner_mesh": path, "joints": paths} if path or paths else {}
+    if "enabled_parts" in scene:
+        if not path:
+            raise ValueError("enabled_parts requires owner_mesh")
+        rig["enabled_parts"] = PartKeys(scene["enabled_parts"])
     wind = scene.get("wind", [0, 0, 0] if wilds else None)
     if wind is not None:
         if not wilds or not isinstance(wind, (list, tuple)) or len(wind) != 3:
@@ -143,4 +147,5 @@ def inputs(version, scene=None):
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"fluid_sources": labels} if sources else {}),
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
+                 **({"enabled_parts": scene["enabled_parts"]} if "enabled_parts" in scene else {}),
                  **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil} if wilds else {})))

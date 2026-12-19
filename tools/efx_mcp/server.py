@@ -36,6 +36,9 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                   "description": "Static world-space Wilds collision triangles, three XYZ points each. "
                                  "Used for CPU solid tests and DepthOperator. No visible mesh."},
     "mirror": {"type": "boolean"},
+    "enabled_parts": {"type": ["array", "object"],
+                      "description": "For syncEmissionWithPartsEnabled on owner_mesh. IDs of emitting parts, "
+                                     "or frame -> ID list (null restores all). Empty list suppresses new births."},
     "fluid_sources": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
                       "description": "Wilds EFX resource paths, pak:// names or doc://openName producers sharing "
                                      "the same global FluidParticleEmitterTarget.userDataPath as this simulator."},

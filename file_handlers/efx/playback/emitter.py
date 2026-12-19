@@ -167,6 +167,7 @@ class Emitter:
         self.listener = Listener(items, rules, capacity) if capacity and heard and not reacting else None
         self.reaction = Reaction(items, rules) if gpu and heard and reacting else None
         self.deferred, self.pending, self.owner, self.joints = False, None, None, None
+        self.part_keys, self.part_enabled = None, True
         self.life = Life(life, rules["life"], self.seeds, externs, () if flat else items) if life is not None else None
         self.packed = Life(seen["Life"], rules["life"], self.seeds, externs) if "Life" in self.after else self.life
         self.aging = solved.get(ITEMS[1]) if life is not None else None
@@ -354,7 +355,11 @@ class Emitter:
                     and self.listener is None):
                 self.approximations.append("Stable slots: prefer low indices on partial free-slot GPU bursts")
             if items.get("MeshEmitter", {}).get("syncEmissionWithPartsEnabled"):
-                self.approximations.append("MeshEmitter: all owner parts assumed enabled")
+                if self.item_buffer.contoured and not self.item_buffer.assigned and "enabled_parts" in rules:
+                    self.part_keys = rules["enabled_parts"]
+                    self.approximations.append("MeshEmitter: hidden part suppresses new births only")
+                else:
+                    self.approximations.append("MeshEmitter: all owner parts assumed enabled")
             if self.device is not None and "MeshEmitter" in items:
                 contour = packing["device"]["contour"]
                 if self.item_buffer.assigned and any(items["MeshEmitter"][key] != value
@@ -606,12 +611,16 @@ class Emitter:
         seed = self.reseed() if first else None
         if self.reshaping is not None:
             self.reshape(first)
+        # Consume the burst on schedule. Already live particles keep aging
+        # and follow their animated geometry while the source is hidden.
+        if not self.part_enabled:
+            self.spawn.count = 0
         if self.item_buffer is not None:
             self.buffered(first, frames, delta, finishing)
         self.gpu.pack(self.packed)
         self.gpu.common(self.spawn, None if "Life" in self.after else self.life, first)
         count = self.spawn.count
-        if self.listener is not None:
+        if self.listener is not None and self.part_enabled:
             count = len(self.gpu.alive)
             if not finishing:
                 self.listener.grant(self.gpu, delta)
