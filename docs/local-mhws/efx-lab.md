@@ -1007,3 +1007,19 @@ Wilds 的 `PtVortexelPhysics.interactParticle` 会在同一条 GPU 轨道上启�
 ### 径向模糊的跳帧复核
 
 `11_em5001_10_000` #6，`scene={"radial_blur":true,"stable_slots":true,"ground":-1}`，480×270，yaw=0、pitch=−20、位置 [0,3,7]，开启 `checkerboard` 和 `ground_depth`。原来先刷新常量再选径向参数，缓存的 LDR 和可见性缓冲区可能晚一帧。6 轮中第 1 帧出现了两种基线，相差 20468 个像素，即使 `compute_alpha` 都是 1。把选择提到刷新之前，重跑 6 轮，第 1、6 帧各 12 次基线及重复图逐字节一致。正序和倒序分别跳到 1、4、6、9 帧也得到相同的对应 PNG。见 `tests/efx/check_radial_blur.py`。
+
+## 逐粒子检查深度、角度和缩放
+
+给 `efx_trace` 或 `efx_compare` 加 `"visibility":true`，配合 `slots` 或 `limit`。需要 `check_draws` 和相机。可以只跑 trace，无需输出 PNG。适用于顶层 `TypeBillboard3D` 和 `TypeGpuBillboard`，缺少直接绘制时会说明原因。比较带 `out` 时使用渲染锁定的相机。例如打开 `11_hit_blow_000` 后运行以下 `efx_trace`。
+
+```json
+{"name":"x","container":7,"frames":[0,8],"limit":8,"visibility":true,
+ "scene":{"camera":{"position":[0,0,7],"pitch":0,"yaw":0,"size":[640,360]}}}
+```
+
+- `samples[].visibility` 从该帧绘制常量读取表达式处理后的值。`depth` 为近起、近止、远起、远止。`samples` 中每项有 `slot`、中心裁剪坐标 `w`、左上原点的 `pixel`、中心是否在视锥内、`depth_alpha` 和 `scale`。深度按 w 计算，离轴时与相机到粒子的直线距离不同。
+- `angle_score` 是从目标指向相机的单位向量与锥轴的点积，双向取绝对值。`emitter_score` 是发射器到相机和到粒子两个方向的点积。无方向时为 null。`angle_alpha` 和 `emitter_alpha` 分别应用锥角、过渡区、最低 alpha、反转或近距离恢复及启用系数。`blend` 取 0、1 时按 (alpha+1)×启用系数选较大、较小的分支，取 2 时相乘，3 时为 1。`combined` 为 `angle_blend` 乘深度因子。`positive` 只统计已采样的活槽。
+- `input_alpha` 在 CPU 取按相机排序后的实例字节，含生命期与消失倍率，`instance` 是该次绘制中的序号，未提交的槽位为 null。GPU 使用 `record.color`，手动排除该字段就不估算 alpha。`estimated_alpha` 为输入值乘 `combined`，`positive_alpha` 统计其中大于零的槽位。`11_guide_006` #1 第 16 帧槽 0 的原始颜色 alpha 为 255，打包后为 76，实际读回 0.298039。`11_guide_005` #1 第 2 帧有 30 个活粒子通过淡化，只有 20 个输入颜色非零。
+- 估算使用未震动的相机和粒子中心，未包含遮挡采样、贴图、材质、额外顶点修正及像素测试。GPU 的 `expanded_depth=true` 提醒实际程序可按展开后的顶点深度处理，`occlusion_requested` 表示有遮挡属性。要确认输出请同时开 `vertex_samples`。
+
+按上一节机位和样本验证 7 个文件。3 组淡化示例各取两帧，另测 `11_guide_300` #7（6、10 帧）、`11_em0001_00_506` #16（14、18 帧）、`11_guide_005` #1（2、6 帧）、`11_guide_006` #1（14、16 帧）。两条缩放测试把自动缩放关掉，近端设 9 到 11，远端 100 到 120，再把 `nearScale` 从 1 改成 2。同一组顶点的横纵跨度均翻倍。基线与两个编辑分支共 42 次绘制、4458 个采样槽、35100 个输出顶点。按本批 CPU 每实例 18、GPU 每实例 6 个输出顶点换算，正 alpha 数量一致，alpha 峰值最大绝对差约 1.31e−7。`11_em0001_00_506` 的 6 次均到 3072 上限，只比较采样范围。14 次未编辑重跑无变化。见 `tests/efx/check_visibility.py`。

@@ -167,7 +167,7 @@ class GridTrace:
 
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
            actions=None, check_draws=True, materials=False, statistics=False, ribbons=False, constants=None,
-           fluid=False, gpu_items=None, expressions=None, instances=None, children=None):
+           fluid=False, gpu_items=None, expressions=None, instances=None, children=None, visibility=False):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
@@ -196,6 +196,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         validate_fields(fields)
     cpu_fields = CPU if fields is None else fields
     setup, environment = inputs(document.effect.version, scene)
+    if type(visibility) is not bool or visibility and (
+            document.effect.version != 5571972 or not check_draws or setup["view"] is None):
+        raise AgentError("visibility requires a Wilds effect, check_draws and a camera")
     result, readbacks, ticks = {}, {}, {}
     wind_packets = {}
     gpu = False
@@ -432,6 +435,10 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                 row["fluid"] = grid.sample(grid.record.ticks[now])
             if constants and emitter is not None:
                 row.update(read_constants(emitter, draws, set(constants)))
+            if visibility:
+                from .visibility import inspect_centers
+                row["visibility"] = inspect_centers(track, emitter, draws, row["particles"], setup,
+                                                    made.packs.rule if made.packs is not None else None)
     if descendants is not None and root is None:
         descendants.bind(track)
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,

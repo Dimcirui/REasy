@@ -267,6 +267,11 @@ TOOLS = {
                                                         "For example TypeNoDraw.color or Attractor.offset. "
                                                         "Includes fields selected by expressions before particle draws."},
                            "materials": {"type": "boolean", "description": "Include raw material override lanes."},
+                           "visibility": {"type": "boolean", "description":
+                                          "Wilds CPU/GPU billboard centers. Estimate depth, scale and both angle "
+                                          "fades from draw constants for the sampled slots. Excludes occlusion, "
+                                          "vertex expansion, material and camera shake. Estimated alpha uses "
+                                          "CPU packed instances or GPU record.color when available. Needs a camera."},
                            "constants": {"type": "array", "items": {"type": "string"},
                                          "description": "Named values or ['*'] from the first direct Stage draw "
                                                         "at each frame. Read both float and unsigned bit patterns "
@@ -414,6 +419,7 @@ TOOLS["efx_compare"] = (
              "scene": _SCENE, "sample": {"type": "integer"}, "actions": _ACTIONS,
              "repeat": {"type": "boolean"}, "epsilon": {"type": "number", "minimum": 0},
              "constants": TOOLS["efx_trace"][2]["properties"]["constants"],
+             "visibility": TOOLS["efx_trace"][2]["properties"]["visibility"],
              "gpu_items": TOOLS["efx_trace"][2]["properties"]["gpu_items"],
              "expressions": TOOLS["efx_trace"][2]["properties"]["expressions"],
              "instances": TOOLS["efx_trace"][2]["properties"]["instances"],
