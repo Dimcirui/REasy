@@ -10,7 +10,7 @@ lazy from file_handlers.efcsv import EfcsvFile
 lazy from file_handlers.uvs.uvs_file import UvsFile
 
 lazy from ..motion.engine import Motion
-lazy from ..motion.gpu import Items
+lazy from ..motion.gpu import Items, recover_layout
 lazy from ..motion.node import NodeChain
 lazy from ..motion.words import first_material, passes as matches
 
@@ -148,6 +148,10 @@ class Emitter:
         seen = {name: zeroed(fields) if name in self.after else fields for name, fields in items.items()
                 if name not in self.after or name not in rules["gpu"]["absent"]}
         layout = seen.get("Layout")
+        self.layout_note = None
+        if gpu and layout and rules["formula"].get("effect_version") == 5571972:
+            seen["Layout"], self.layout_note = recover_layout(layout)
+            layout = seen["Layout"]
         self.fault = fault(items, rules, kind, self.after, gpu)
         capacity, count = (count * (shader(items, rules) != ""), 0) if gpu else (0, count)
         readings, owners, solved = self._seeded(items, rules, source, player, values, index, lanes, fixed, capacity)
@@ -305,6 +309,8 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
+        if self.layout_note is not None:
+            self.approximations.append(self.layout_note)
         if self.motion is not None and self.motion.single_stretch:
             self.approximations.append("TypeRibbonFollow: shapeDivision 1 previewed as one stretched segment")
         if flat and self.motion is not None and self.motion.rules["draw2d"].get("preview_overlay"):

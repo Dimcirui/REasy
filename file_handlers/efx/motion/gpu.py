@@ -243,19 +243,59 @@ def layout(items: dict[str, dict], rules: dict) -> tuple[bytes, dict[str, tuple[
     return struct.pack("<22I", *table) + bytes(particles), offsets, unit, at
 
 
+_SAVED = (
+    ("", "positions", "xyz", "f"), ("", "particleTimes", ("value",), "f"),
+    ("saveRotation", "rotations", "xyz", "f"), ("saveScale", "scales", "xyzw", "f"),
+    ("saveLife", "lifes", ("life", "lifeMax", "lifeState"), "I"),
+    ("saveVelocity", "velocities", "xyz", "f"), ("saveGravity", "gravities", ("value",), "f"),
+    ("saveRibbon", "ribbonControlPointCounts", ("value",), "I"),
+    ("saveRibbon", "ribbonControlPoints", "xyz", "f"))
+
+
+def recover_layout(fields: dict) -> tuple[dict, str | None]:
+    """Isolate damaged saved slots in the Wilds preview, preserving the original item and its row order."""
+    count, rows = fields["particleLength"], fields.get("lifes", ())
+    if not (fields["isGpuParticle"] and fields["saveLife"] and count and len(rows) == count
+            and any(not 0 <= row["lifeState"] <= 3 for row in rows)):
+        return fields, None
+    # An unknown life tag alone is fine. Only recover when a float in the
+    # same table is non-finite or cannot even be squared in float32.
+    unsafe, arrays = set(), {}
+    for flag, key, names, code in _SAVED:
+        if flag and not fields[flag]:
+            continue
+        values = fields.get(key) or ()
+        width = fields["ribbonControlPointMaxNum"] if key == "ribbonControlPoints" else 1
+        if len(values) != count * width:
+            return fields, None  # report malformed array lengths in saved_layout
+        arrays[key] = width
+        if code == "f":
+            unsafe.update(i // width for i, row in enumerate(values)
+                          if any(not abs(row[k]) < 2 ** 64 for k in names))
+    if not unsafe:
+        return fields, None
+    # Keep known stages with nonempty 16-bit frame counters. Keep and
+    # vanish frames can exceed the preceding stage's lifeMax.
+    kept = [i for i, row in enumerate(rows) if i not in unsafe and 0 <= row["lifeState"] <= 3
+            and 0 <= row["life"] <= 65535 and 0 <= row["lifeMax"] <= 65535
+            and (row["life"] or row["lifeMax"] or row["lifeState"])]
+    result = fields | {"particleLength": len(kept)}
+    for key, width in arrays.items():
+        result[key] = [fields[key][i * width + j] for i in kept for j in range(width)]
+    # Report original indices compactly, including all discarded intervals.
+    removed = [(a + 1, b - 1) for a, b in zip([-1, *kept], [*kept, count]) if a + 1 < b]
+    label = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in removed)
+    return result, (f"Layout: unsafe floats and unknown life data, kept {len(kept)}/{count} saved rows, "
+                    f"skipped [{label}]")
+
+
 def saved_layout(fields: dict, unified: bytearray) -> dict | str:
     """Append the captured particle arrays to the shared table buffer without editing the source asset."""
     count, width = fields["particleLength"], fields["ribbonControlPointMaxNum"]
     base, offsets = len(unified), []
     # Offsets are relative to the first position. GPU life fields are three
     # full 32-bit words. Velocities stay in m/frame (the shader multiplies by 60).
-    for flag, key, names, code in (
-            ("", "positions", "xyz", "f"), ("", "particleTimes", ("value",), "f"),
-            ("saveRotation", "rotations", "xyz", "f"), ("saveScale", "scales", "xyzw", "f"),
-            ("saveLife", "lifes", ("life", "lifeMax", "lifeState"), "I"),
-            ("saveVelocity", "velocities", "xyz", "f"), ("saveGravity", "gravities", ("value",), "f"),
-            ("saveRibbon", "ribbonControlPointCounts", ("value",), "I"),
-            ("saveRibbon", "ribbonControlPoints", "xyz", "f")):
+    for flag, key, names, code in _SAVED:
         offsets.append(len(unified) - base)
         if not count or flag and not fields[flag]:
             continue
