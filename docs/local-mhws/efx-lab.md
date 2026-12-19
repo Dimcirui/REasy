@@ -98,3 +98,9 @@ Wilds 的 `meshvfx` 使用单一的 `UpdateInstanceId`，每次派发一组 32 �
 第 49 号记录 32 字节。0 处是半精度四元数，8 处是三个半精度半宽和 `fadeoutStart`，16 处是中心坐标的三个 float，28 处低三位分别禁用 X、Y、Z 轴。复用 CPU Repeat 步骤逐帧计算的发射器旋转、中心和各轴长度。按属性顺序派发 `UpdateRepeatArea`，跟随拖尾使用带 `WithRibbonFollow` 后缀的版本。GPU 属性必须放在 Type 项之前。
 
 `tests/efx/check_repeat.py` 覆盖五种 GPU Type，另测固定单粒子、轴开关和挂点平移旋转。6 m/s 匀速时，半宽 0.25 m 的 X 轴在第 3 帧从 +0.2 回到 −0.2。转动 90° 后在第 4 帧按 Y 的 0.35 m 半宽回绕。
+
+## Forward 材质
+
+`via.render.MaterialShadingType.Forward` 为 17。CPU 和 GPU 的网格在第 8 段、拷贝颜色后绘制。Wilds 材质的 `ForwardStaticVfx` 需要预先写入完全相等的深度。离线 Stage 改用同一材质内的 `DirectForwardStaticVfx` 和实例变体，为其写深度的目标使用独立副本，保留可采样的场景深度。`SolidGBufferNormalRoughnessSRV` 来自 G-buffer 1，`BlueNoise32` 来自 `systems/rendering/bluenoise.tex` 的 32×32 数组。场景 DPGI 关闭，`BlurredSolid` 和 `RE_SceneColorTex` 使用当前场景色副本，缺少原版多级模糊和场景光照。检查 `prepared_programs[].scene_color_copy` 和 `scene_defaults`。
+
+`11_em0155_00_101` #31 与 `11_evc2040_65_002` #0 分别覆盖 CPU 和 GPU。`11_em0159_00_306` #20 在第 37 帧默认深色背景上只有很小的像素差异，保持相机不变，将 `background` 改成 [140,153,164] 后清晰得多。`pixels_changed` 表示与边缘中位数有任意差异的像素数，`max_border_delta` 是最大分量差。被隔离的发射器若整段都没有绘制命令，`efx_render` 立即返回原因，避免等到超时或读取旧帧。

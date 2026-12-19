@@ -7863,6 +7863,11 @@
    "purpose": "gbuffer",
    "name": "BlueNoise16",
    "file": "systems/rendering/bluenoise16x16.tex"
+  },
+  {
+   "purpose": "gbuffer",
+   "name": "BlueNoise32",
+   "file": "systems/rendering/bluenoise.tex"
   }
  ]
 }

@@ -285,9 +285,11 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         if PROGRAM_TRACE is not None:
             defaults = {resource.name for contract in contracts.values() for resource in contract.resources
                         if self.rule["mesh"]["bindings"].get(resource.name) in ("none", "zero")}
+            copies = {resource.name for contract in contracts.values() for resource in contract.resources
+                      if self.rule["mesh"]["bindings"].get(resource.name) == "copy"}
             PROGRAM_TRACE[surface.mmtr_path, name] = dict(mmtr=surface.mmtr_path, name=name,
                 target=lit.scene.shader_target, program=program.program_index, phase=which or "main",
-                scene_defaults=sorted(defaults))
+                scene_defaults=sorted(defaults), scene_color_copy=sorted(copies))
         arguments = None if draw.run is None else self._arguments(kind, draw, program, contracts)
         if draw.lighting and draw.lighting not in self._plans:
             self._plan(draw.lighting, self.rule["gpu"]["lighting"])
@@ -304,8 +306,10 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
                                    and (reach := texture_reach(disassemble_dxil(bytes(program.shader(role).payload)),
                                                                resource.name)) is not None]
         order = self.rule["order"]
-        depth = lit.depth_copy(self.number, order["depth"]) if which == "prepass" or not which and \
-            draw.phase != GBUFFER_PURPOSE and order["over"][0] <= draw.stage <= order["over"][1] else None
+        # A DirectForward pass writes depth while sampling ReadonlyDepth from the opaque scene.
+        own = draw.stage in self.rule["mesh"].get("own_depth", ()) or order["over"][0] <= draw.stage <= order["over"][1]
+        depth = lit.depth_copy(self.number, order["depth"]) if which == "prepass" or (
+            not which and draw.phase != GBUFFER_PURPOSE and own) else None
         if which:
             targets = [self._target()] if which == "precalc" else []
         elif draw.phase == GBUFFER_PURPOSE:
@@ -468,6 +472,8 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             return 0, 0, lit.stride(resource, contract), self.results
         if bound == "copy":
             return 0, *lit.colour_copy(self.number, self.rule["order"]["copy"])
+        if bound == "normals":
+            return 0, lit.scene.target_formats[1], lit.scene.targets[1]
         if bound in ("engine", "catalog") and (read := engine_read(lit, bound, name)):
             return self._entry(stage, resource, contract, before, read)
         if bound == "intermediate" and draw.precalc is not None:

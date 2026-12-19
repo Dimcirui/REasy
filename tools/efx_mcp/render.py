@@ -119,10 +119,12 @@ def pixels(image) -> dict:
     rgb = np.frombuffer(held.constBits(), np.uint8).reshape(held.height(), held.bytesPerLine())
     rgb = rgb[:, :held.width() * 3].reshape(held.height(), held.width(), 3)
     border = np.median(np.concatenate((rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1])), axis=0)
-    changed = (np.abs(rgb.astype(np.int16) - border.astype(np.int16)) > 2).any(axis=2)
+    difference = np.abs(rgb.astype(np.int16) - border.astype(np.int16)).max(axis=2)
+    changed = difference > 2
     y, x = np.nonzero(changed)
     return {"border_rgb": border.tolist(), "mean_rgb": rgb.mean(axis=(0, 1)).round(3).tolist(),
-            "peak_rgb": rgb.max(axis=(0, 1)).tolist(), "pixels_off_border": int(len(x)),
+            "peak_rgb": rgb.max(axis=(0, 1)).tolist(), "max_border_delta": int(difference.max()),
+            "pixels_changed": int(np.count_nonzero(difference)), "pixels_off_border": int(len(x)),
             "bounds": [int(x.min()), int(y.min()), int(x.max()), int(y.max())] if len(x) else None}
 
 
@@ -295,6 +297,15 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
     for frame in frames:
         if frame >= len(timeline.shots):
             saved.append({"frame": frame, "error": "the effect ended before this frame"})
+            continue
+        # Without a Stage source and with the origin hidden the renderer has
+        # nothing to submit. A previous frame in the editor is not a result.
+        if not markers and not stage._effects():
+            reasons = list(dict.fromkeys(why for t in timeline.tracks for why in (*t.unbuilt, *t.undrawn)))
+            refused.update(dict.fromkeys(reasons))
+            saved.append({"frame": frame, "error": "no draw commands in the selected timeline",
+                          "particles": int(len(_points(timeline, [frame]))), "not_drawn": reasons,
+                          "draws": {"draws": 0, "gpu_draws": 0, "mesh_draws": 0}})
             continue
         if fit == "frame":
             aim([frame])

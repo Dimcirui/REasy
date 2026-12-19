@@ -94,6 +94,8 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["list"], rules["draw"]["suffix"] = listed, ours
         rules["draw"]["bindings"] |= _BINDINGS.get(version, {})
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
+        if version == 5571972:
+            _wilds_forward(rules["draw"])
         rules["draw"]["perpixel"]["drawn"] = version not in _ATLASED
         for compute in (rules["draw"]["lighting"]["compute"], rules["draw"]["gpu"]["lighting"]):
             for part, names in _LIGHTING.get(version, {}).items():
@@ -127,6 +129,28 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
                                "programs": [None, "UpdateRepeatArea"],
                                "overrides": {"TypeGpuRibbonFollow": [None, "UpdateRepeatAreaWithRibbonFollow"]}}}
     return rules
+
+
+def _wilds_forward(draw: dict) -> None:
+    # MaterialShadingType.Forward (17), e.g. VFX_RoughTransparent_D. The CPU
+    # stage table already assigns it to segment 8, just after the colour copy.
+    mesh, gpu = draw["mesh"], draw["gpu_mesh"]
+    mesh["bindings"].update(DPGIForwardCB="zero", DPGIGIDSRV3="none", DPGIGISSRV3="none",
+                            SolidGBufferNormalRoughnessSRV="normals", BlurredSolid="copy", RE_SceneColorTex="copy")
+    mesh["segments"]["transparent"]["8"] = gpu["segments"]["transparent"]["8"] = "forward"
+    mesh["own_depth"] = [8]
+    # The plain Forward variant tests EQUAL against a prior depth pass. Use the
+    # master's own single-pass variant here (GREATER_EQUAL and depth writes).
+    direct = {flags: [program.replace("ForwardStatic", "DirectForwardStatic") for program in names]
+              for flags, names in mesh["pipelines"]["16"]["0"].items()}
+    mesh["pipelines"]["17"] = dict.fromkeys(("0", "1", "4"), direct)
+    forward = ["in", mesh["shading"], [17]]
+    gpu["layers"].insert(0, [forward, "transparent"])
+    gpu["stages"]["transparent"].insert(0, [forward, 8])
+    gpu["slots"]["transparent"].insert(0, [forward, 0, 1])
+    for test, _reason in gpu["refused"]:
+        if test == ["not", ["in", mesh["shading"], [0, 9, 16]]]:
+            test[1][2].append(17)
 
 
 def topped_up(own: dict, lent: dict) -> dict:

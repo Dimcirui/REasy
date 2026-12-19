@@ -61,6 +61,13 @@ class RenderTests(unittest.TestCase):
             self.assertGreater(image["pixels"]["pixels_off_border"], 20)
             self.assertEqual(image["draws"], {"draws": 1, "gpu_draws": 0, "mesh_draws": 0})
 
+    def test_unbuilt_solo(self):
+        self.stock.load(self.stock.named("11_it01_902"))
+        result = self.session.render("x", [3], self.temp.name, size=(640, 360), only=[7], scene={"wind": None})
+        self.assertIn("no draw commands", result["images"][0]["error"])
+        self.assertIn("PtVortexelWind: no wind input", result["not_drawn"])
+        self.assertNotIn("path", result["images"][0])
+
 
 if __name__ == "__main__":
     unittest.main()

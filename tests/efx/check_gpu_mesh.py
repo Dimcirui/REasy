@@ -98,6 +98,29 @@ class MeshTests(unittest.TestCase):
         self.visible("11_it00_902", 1, [3, 10, 19])
         self.visible("11_em0022_00_310", 23, [3, 10, 19])
 
+    def test_forward(self):
+        for stem, index, instanced in (("11_em0155_00_101", 31, False), ("11_evc2040_65_002", 0, True)):
+            result = self.visible(stem, index, [10, 20, 33])
+            program = next(p for p in result["prepared_programs"] if "DirectForward" in p["name"])
+            self.assertEqual("Instancing" in program["name"], instanced)
+            self.assertIn("BlurredSolid", program["scene_color_copy"])
+            self.assertIn("DPGIForwardCB", program["scene_defaults"])
+            noise = next(t for t in result["prepared_textures"] if t["slot"] == "BlueNoise32")
+            self.assertEqual((noise["width"], noise["height"]), (32, 32))
+
+    def test_forward_background(self):
+        self.stock.load(self.stock.named("11_em0159_00_306"))
+        def measure(**kwargs):
+            out = self.session.render("x", [37], self.temp.name, size=(640, 360), only=[20], **kwargs)
+            self.assertFalse(out["not_drawn"])
+            return out["images"][0]
+
+        dark = measure()
+        light = measure(background=[140, 153, 164], **dark["camera"])
+        self.assertGreater(dark["pixels"]["pixels_changed"], 0)
+        self.assertGreater(light["pixels"]["max_border_delta"], dark["pixels"]["max_border_delta"])
+        self.assertGreater(light["pixels"]["pixels_off_border"], 0)
+
     def test_moving_trails(self):
         for stem, index in (("11_em0082_00_005", 7), ("11_em0151_00_211", 1)):
             self.visible(stem, index, [3, 10, 19], {"owner": {0: [-2, 0, 0], 20: [2, 1, 0]}})
