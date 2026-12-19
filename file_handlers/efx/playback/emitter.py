@@ -345,6 +345,8 @@ class Emitter:
             if self.device is not None and "DepthOperator" in items:
                 value = packing["device"]["depth"]["surface"]
                 self.approximations.append(f"DepthOperator: preview depth with uniform collision stencil {value}")
+                if items["DepthOperator"]["operator"] in (3, 4):
+                    self.approximations.append("DepthOperator: HQSS uses static scene triangles only")
             if (packing["device"].get("stable_slots") and self.device is not None and self.device.screen is None
                     and self.listener is None):
                 self.approximations.append("Stable slots: prefer low indices on partial free-slot GPU bursts")

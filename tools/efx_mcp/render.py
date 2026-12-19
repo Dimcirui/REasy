@@ -262,6 +262,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         state = stage.state
         previous_timer, previous_stable = state.mesh_timer, state.stable_slots
         previous_stencil = state.collision_stencil
+        previous_solid = state.solid
         previous_cast = panel.cast_override
         old = state.wind, state.mirror, state.world, state.owner, stage.only, stage.hide_helpers, panel.action_override
         hidden = stage.view.hidden_keys
@@ -273,6 +274,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.checkerboard = checkerboard
             state.mesh_timer, state.stable_slots = setup["mesh_timer"], setup["stable_slots"]
             state.collision_stencil = setup["collision_stencil"]
+            state.solid = setup["solid"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
             stage.marking.setChecked(bool(markers))
@@ -286,6 +288,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.checkerboard = previous_checker
             state.mesh_timer, state.stable_slots = previous_timer, previous_stable
             state.collision_stencil = previous_stencil
+            state.solid = previous_solid
             panel.cast_override = previous_cast
             stage.marking.setChecked(marking)
             stage.view.set_hidden_keys(hidden)

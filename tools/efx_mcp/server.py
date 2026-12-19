@@ -29,13 +29,18 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                "description": "position [x,y,z], pitch, yaw (degrees), near, far, size [width,height]. "
                               "Wilds defaults to [0,0,10] facing -Z. false disables the view."},
     "ground": {"type": ["number", "null"], "description": "Ground height (default Wilds 0). null disables it."},
+    "triangles": {"type": "array", "minItems": 1,
+                  "items": {"type": "array", "minItems": 3, "maxItems": 3,
+                            "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}},
+                  "description": "Static world-space Wilds collision triangles, three XYZ points each. "
+                                 "Used for CPU solid tests and DepthOperator. No visible mesh."},
     "mirror": {"type": "boolean"},
     "mesh_timer": {"enum": ["emitter", "particle"],
                    "description": "Wilds TypeMeshExpression TIMER. Default emitter, particle for experimental A/B."},
     "wind": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
              "description": "Wilds global wind [x,y,z] (default still air). null withholds the wind input."},
     "collision_stencil": {"type": "integer", "minimum": 0, "maximum": 16,
-                          "description": "Wilds DepthOperator surface ID for the preview plane, default 0. "
+                          "description": "Wilds DepthOperator surface ID for plane and triangles, default 0. "
                                          "0-15 select ignoreStencilValue bits. 16 selects ignoreSkinnedMesh."},
     "stable_slots": {"type": "boolean", "description": "Prefer lower free GPU particle slots for Wilds parameter "
                      "comparisons. Off by default. This does not fix all sources of randomness."},
@@ -132,6 +137,7 @@ TOOLS = {
                   "life, serial, world position, UVs and raw motion fields. GPU returns live bits, position "
                   "and offset in the actual readback slot. With draw checks, static meshes include mesh_world "
                   "(row-major 3x4) and 2D billboards include screen position, packed extent, RGBA and order. "
+                  "GPU trigger, listener and HQSS samples are per emitter, independent of slot selection. "
                   "Draw commands include children. First 4 live slots "
                   "by default. A GPU slot can be reused.",
                   _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"],

@@ -303,7 +303,7 @@ Wilds 的 `DepthEmitter` 和 `DepthCollision` 都读 `CollisionStencil.y`，右�
 
 `tests/efx/check_depth.py` 在静止空气下以每秒 6 米向下发射单粒子，开启 `ignoreStencilValue1`，`frontDistance=.2`、`backDistance=.5`。从 1.75 米出发，第 25 帧表面 0 时反弹模式 Y 为 .55，贴附模式为 .05，换为表面 1 均为 -.75。没有 Listener 时，`DepthCollision` 在粒子年龄不超过约 0.15 秒时跳过通常的表面检测。从 .35 米出发会在这个时间窗内穿过地面。发射模式另测 0、1、4、8、15、16 这六个编号。
 
-本机 301 个带该属性的文件，572 条轨道，前 12 帧 226 条有粒子，550 条实际检查了绘制命令。先前因 stencil 标志无法构建的 28 条已可构建。`11_pl_debuf_freeze` 第 10 轨的 `operator=3` 仍需要 HQSS 的对象、顶点和骨骼场景查询，保留未实现提示。
+本机 301 个带该属性的文件，572 条轨道，前 12 帧 226 条有粒子，550 条实际检查了绘制命令。先前因 stencil 标志无法构建的 28 条已可构建。最初单独排除的 `11_pl_debuf_freeze` 第 10 轨已接入下文的 HQSS 查询。
 
 ## AssignCSV 和 DestinationCSV
 
@@ -393,3 +393,18 @@ Stage 的 Fit 和 `efx_render` 的 `fit=all/frame` 使用原网格的包围盒�
 
 - `11_evc0103_50_029` 第 24 轨保留 1 至 7 共 7/33 行，延迟 130 帧，首帧均值 [2.1001, -2.8937, 1.5409]。第 31 轨保留 226/265 行。第 25 轨以及 `11_evc0031_50_051`、`052` 的第 1 轨没有可恢复的保存行，使用常规 Spawn。
 - 上述五轨和第 23 轨对照，均实测 156 帧无异常，预览后重写字节一致。`tests/efx/check_layout.py` 还覆盖了每粒子两点的拖尾行重排、正常文件的严格拒绝逻辑和不含极值的未知寿命。
+
+## DepthOperator 的 HQSS 查询
+
+`operator=3` 运行 `SendDepthCollisionHQSS → HQSSFetch → PostDepthCollisionHQSS`，`operator=4` 改用发射时的 `SendDepthEmitterHQSS` 和 `PostDepthEmitterHQSS`。三个阶段都来自本机 Wilds 的 `depthoperatorcoprocessor.vsdf`。使用静态场景分支，物体 ID 取决于光栅化的三角形编号，每 21,845 个三角形一组 16 位索引。支持平地、Stage 的静态实心模型和 MCP 的 `scene.triangles`。没有场景骨骼、动态物体、动态表面跟随或独立的 HQSS 拖尾段。第 4 种模式用编辑测试，库中只有第 3 种。
+
+`triangles` 是三角形数组，每个三角形由三个世界空间 XYZ 点组成，顺序决定法向。它们供 CPU 实体碰撞和深度查询使用，不画可见模型。地面在列表末尾，`ground=null` 可去掉，`collision_stencil` 对所有面统一设置。以下场景可用于 `11_pl_debuf_freeze` 第 10 轨。
+
+```json
+{"ground":null,"owner":{"0":[0,0.4,0]},"camera":{"position":[0,8,8],"pitch":-45},
+ "triangles":[[[-4,-0.6,-4],[0,0.4,4],[4,1.4,-4]]]}
+```
+
+- `efx_trace` 第 63、64、65 帧各有 50 个粒子。本机每帧有 22 个查询。渲染调用使用独立相机，移除 `camera` 后设 yaw 0、pitch -35、640×360，第 20 帧有 2,302 个非背景像素。
+- `hqss.count` 是本帧查询数。`samples` 按提交顺序抽取前 `limit` 条，顺序可受并行调度影响，与粒子槽位无对应保证。结果包含从 0 起计的 `triangle`、`query`、`input`、返回的 `position`、重心 `weights` 和解码的 `normal`。初次投射用位置，已贴附后可直接查询上一帧的三个权重。回读在 Post 清除查询计数前复制，随普通帧批次取回，常规播放不读回。
+- `tests/efx/check_depth.py` 以 6 m/s 向下发射。模式 3 在 −0.25、0、0.2、0.45 米的地面均停在相应高度，取消地面或忽略表面后第 25 帧为 −0.75 米。斜面在第二个索引块，命中点满足 Y=0.25X+0.4，法向约 [−0.2425, 0.9701, 0]。第 11 帧的返回权重与第 12 帧的输入完全一致。

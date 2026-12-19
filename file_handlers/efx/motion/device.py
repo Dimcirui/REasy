@@ -25,7 +25,7 @@ lazy from file_handlers.tex.tex_file import TexFile
 lazy from utils.resource_file_utils import resource_version_from_path
 
 from ..playback.generator import truncated
-lazy from . import stable_slots, vortexel
+lazy from . import hqss, stable_slots, vortexel
 from .capture import mesh_worlds, transformed_box
 lazy from .listening import Listening
 
@@ -40,9 +40,11 @@ DRAWING = threading.Lock()
 
 
 @functools.cache
-def world_program(target: str, surface: int | None = None) -> bytes:
+def world_program(target: str, surface: int | None = None, objects: bool = False) -> bytes:
     code = WORLD_DEPTH[target]
-    if surface is not None:
+    if objects:
+        code = hqss.shader(surface)
+    elif surface is not None:
         code = ("void main(float4 position : SV_Position, out float depth : SV_Target0, "
                 "out uint2 stencil : SV_Target1) "
                 f"{{ depth = position.z; stencil = uint2(0, {int(surface) << 5}u); }}")
@@ -212,7 +214,8 @@ class Device:
         resident, programs, views = self.made
         camera, scene = packed.view, resident.scene
         surface = rule.get("surface")
-        key = (rule["item"], packed.world, packed.solid, camera_key(camera), surface)
+        objects = program.endswith("HQSS")
+        key = (rule["item"], packed.world, packed.solid, camera_key(camera), surface, objects)
         if key in views:
             return views[key]
         (name, form, depth_form), (stencil, stencil_form, texel) = rule["depth"], rule["stencil"]
@@ -222,7 +225,8 @@ class Device:
         corners = [np.frombuffer(packed.solid.corners(), np.float32).reshape(-1, 3)] if packed.solid else []
         if packed.world is not None:
             (a, b), (c, d), h = (x - far, x + far), (z - far, z + far), packed.world
-            corners.append(np.array([[a, h, c], [b, h, c], [b, h, d], [a, h, c], [b, h, d], [a, h, d]], np.float32))
+            plane = np.array([[a, h, c], [b, h, c], [b, h, d], [a, h, c], [b, h, d], [a, h, d]], np.float32)
+            corners.append(plane[::-1] if objects else plane)
         target = resident.texture(form, (width, height), RENDER_TARGET)
         targets = [(form, target)]
         steps = [scene.clear(form, target)]
@@ -232,12 +236,20 @@ class Device:
             steps.append(scene.clear(stencil_form, ids))
         else:
             ids = resident.zeros(stencil_form, (width, height), 0, width * height * texel)
+        extra = {}
+        if objects:
+            texture = resident.texture(hqss.OBJECT_FORMAT, (width, height), RENDER_TARGET)
+            targets.append((hqss.OBJECT_FORMAT, texture))
+            steps.append(scene.clear(hqss.OBJECT_FORMAT, texture))
+            extra["ObjectIDTex"] = (hqss.OBJECT_FORMAT, texture)
+        whole = np.concatenate(corners) if corners else np.empty((0, 3), np.float32)
+        if objects:
+            extra |= hqss.bindings(resident, whole)
         if corners:
-            whole = np.concatenate(corners)
             zbuffer = resident.texture(depth_form, (width, height), DEPTH_STENCIL)
             placed = scene.buffer(np.asarray(values["viewProjMat"], np.float32).tobytes(), 0, 1)
             steps += [scene.clear(depth_form, zbuffer), scene.draw({
-                "vertex_shader": world_program("vs_5_0"), "pixel_shader": world_program("ps_5_0", surface),
+                "vertex_shader": world_program("vs_5_0"), "pixel_shader": world_program("ps_5_0", surface, objects),
                 "vertex_buffers": [(scene.buffer(whole.tobytes(), 0, 1), 12)],
                 "elements": [("POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, 0, 0)], "indices": None,
                 "index_format": DXGI_FORMAT_R32_UINT, "topology": _TRIANGLE_LIST, "draw": (len(whole), 1, 0, 0, 0),
@@ -248,7 +260,7 @@ class Device:
         scene.run(steps, [])
         layout = programs.get(packed.rules["device"]["target"], rule["pack"], program)[1].buffer(rule["scene"])
         views[key] = {rule["scene"]: scene.buffer(bytes(laid_out(layout, values, True)), 0, 1), name: (form, target),
-                      stencil: (stencil_form, ids)}
+                      stencil: (stencil_form, ids)} | extra
         return views[key]
 
 
@@ -364,6 +376,7 @@ class Run:
         self.mesh_capture = None
         self.mesh_boxes, self.mesh_reads = {}, {}
         self.listener = None
+        self.fetch = hqss.Fetch(self) if depth is not None and "@heap" in depth[1] else None
         self.trigger_bytes, self.triggered = 0, {}
         if trigger_limit is not None:
             # One append per slot at most. The counter is incremented even
@@ -405,11 +418,19 @@ class Run:
     def listen(self, parent) -> None:
         self.listener = Listening(self, parent.capacity, source=parent)
 
-    def dispatch(self, name: str, bound: dict, groups=None, pack: str | None = None) -> None:
+    def dispatch(self, name: str, bound: dict, groups=None, pack: str | None = None, *, heap=()) -> None:
         payload, contract = self.programs.get(self.rules["target"], pack or self.rules["pack"], name)
-        job = {"compute_shader": payload, "tables": self.tables(contract, bound), "heap": []}
+        job = {"compute_shader": payload, "tables": self.tables(contract, bound), "heap": heap}
         job |= {"groups": groups} if groups is not None else {"indirect": (self.buffers["UpdateIndirectArgs"], 0)}
         self.steps.append(self.scene.dispatch(job))
+
+    def depth_pass(self) -> None:
+        program, views = self.depth
+        pack = self.rules["depth"]["pack"]
+        if self.fetch is None:
+            self.dispatch(program, self.bound | views, pack=pack)
+        else:
+            self.fetch.dispatch(self, program, self.bound | views, pack)
 
     def reset(self) -> None:
         if self.listener is not None:
@@ -495,7 +516,7 @@ class Run:
         if self.ribbon is not None:
             self.dispatch(self.ribbon["construct"], bound, (self.aligned // rules["group"], 1, 1), self.ribbon["pack"])
         if self.depth is not None and mesh is None:
-            self.dispatch(self.depth[0], bound | self.depth[1], pack=rules["depth"]["pack"])
+            self.depth_pass()
         if self.trigger_bytes:
             pack = rules["trigger"]["pack"]
             self.dispatch("ResetTrigger", bound, (1, 1, 1), pack)
@@ -587,7 +608,7 @@ class Run:
             self.dispatch(mesh["fields"][mesh["vertex"]][self.seeded], bound | {mesh["trail"]: data},
                           (self.capacity, 1, 1), mesh["pack"])
         if self.depth is not None:
-            self.dispatch(self.depth[0], self.bound | self.depth[1], pack=self.rules["depth"]["pack"])
+            self.depth_pass()
         if bounds and self.taking and self.shots and "@box" in mesh["fields"]:
             # Only retain two points per tick after the chunk has completed. No
             # readback on the replay path or in simulations without draw data.
@@ -607,7 +628,15 @@ class Run:
         pending = self.listener.ready() if self.listener is not None else []
         first, masks = len(self.done), []
         buffers = self.shots + list(self.mesh_reads.values()) + pending
+        end = len(buffers)
+        if self.fetch is not None:
+            samples = list(self.fetch.pending)
+            buffers.extend(self.fetch.pending.values())
+            self.fetch.pending.clear()
         for i, data in enumerate(self.scene.run(self.steps, buffers)):
+            if i >= end:
+                self.fetch.history[samples[i - end]] = hqss.report(data, self.fetch.limit)
+                continue
             if len(self.shots) <= i < len(self.shots) + len(masks):
                 tick, live = masks[i - len(self.shots)]
                 worlds = mesh_worlds(data)[:capacity]

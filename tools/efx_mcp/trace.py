@@ -159,6 +159,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         if device is not None:
             device.capture = capture
             device.mesh_capture = mesh_capture
+            if device.fetch is not None:
+                device.fetch.limit = min(limit, capacity)
 
     def record(now, play):
         if now not in wanted:
@@ -206,6 +208,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             if tick in emitter.device.triggered:
                 count, points = emitter.device.triggered[tick]
                 row["trigger"] = dict(count=count, stored=len(points), positions=points[:limit].tolist())
+            if (fetch := emitter.device.fetch) is not None and tick in fetch.history:
+                row["hqss"] = fetch.history[tick]
             if (link := emitter.device.listener) is not None:
                 counts = np.frombuffer(link.history[tick], np.uint32, link.count)
                 sources = np.flatnonzero(counts)

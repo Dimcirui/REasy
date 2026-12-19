@@ -105,16 +105,37 @@ def owner_inputs(library, owner, owner_mesh=None, joints=None):
     return ((mesh, set(cast.names)) if mesh is not None else None, cast if cast.names else None)
 
 
+def triangle_solid(values):
+    import fastparticles
+
+    if not isinstance(values, (list, tuple)) or not values:
+        raise ValueError("triangles needs a nonempty array of three XYZ points per triangle")
+    points = np.asarray(values)
+    if points.ndim != 3 or points.shape[1:] != (3, 3) or points.dtype.kind not in "fiu":
+        raise ValueError("triangles needs three numeric XYZ points per triangle")
+    with np.errstate(over="ignore"):
+        points = np.ascontiguousarray(points, dtype=np.float32)
+    if not np.isfinite(points).all():
+        raise ValueError("triangles needs finite float32 coordinates")
+    a, b, c = np.moveaxis(points.astype(np.float64), 1, 0)
+    if not np.any(np.cross(b - a, c - a), axis=1).all():
+        raise ValueError("triangles cannot contain degenerate faces")
+    return fastparticles.Solid(points.reshape(-1, 3))
+
+
 def inputs(version, scene=None):
     from file_handlers.efx.editor.owner import OwnerPath
     from file_handlers.engine_math import camera_world
 
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
-                "collision_stencil")
+                "collision_stencil", "triangles")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
+    if "triangles" in scene and not wilds:
+        raise ValueError("triangles requires a Wilds effect")
+    solid = triangle_solid(scene["triangles"]) if "triangles" in scene else None
     stencil = scene.get("collision_stencil", 0)
     if type(stencil) is not int or not 0 <= stencil <= 16 or "collision_stencil" in scene and not wilds:
         raise ValueError("collision_stencil requires a Wilds effect and an integer between 0 and 16")
@@ -147,7 +168,8 @@ def inputs(version, scene=None):
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
-                 stable_slots=stable, collision_stencil=stencil, **rig),
+                 stable_slots=stable, collision_stencil=stencil, solid=solid, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
+                 **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
                  **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil} if wilds else {})))
