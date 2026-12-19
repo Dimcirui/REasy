@@ -12,6 +12,7 @@ import math
 import os
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 
 GAME = os.environ.get("EFX_GAME_DIR", r"E:\Program\Steam\steamapps\common\MonsterHunterWilds")
 FILE_LIST = os.environ.get("EFX_FILE_LIST", r"E:\Data\MODTools\RE9\REE PAK\ree-pak-tools\filelist\MHWS_STM.list")
@@ -76,6 +77,14 @@ class Session:
     def resolve(self, path: str):
         return self.context.resolve(path, allow_selection_dialog=False)
 
+    @cached_property
+    def catalog(self):
+        from .catalog import Catalog
+        return Catalog(self)
+
+    def find_examples(self, **query) -> dict:
+        return self.catalog.find(**query)
+
     def app(self):
         if self._app is None:
             from PySide6.QtWidgets import QApplication
@@ -88,17 +97,29 @@ class Session:
             raise AgentError(f"no open effect {name!r}; open: {sorted(self.documents)}")
         return self.documents[name]
 
-    def open(self, path: str, name: str | None = None) -> dict:
+    def open(self, path: str, name: str | None = None, summary: bool = False, replace: bool = False) -> dict:
         self.app()
         from file_handlers.efx.document import EfxDocument
+        pak = path.casefold().startswith("pak://")
+        if pak:
+            path = "pak://" + self.catalog.lookup(path)
         found = _VERSION.search(path)
         if found is None:
             raise AgentError("the path must end in .efx.<version>, as in name.efx.5571972")
-        with open(path, "rb") as handle:
-            document = EfxDocument.read(handle.read(), int(found.group(1)))
         name = name or os.path.basename(path)
+        if not replace and name in self.documents and self.documents[name].document.modified:
+            raise AgentError(f"{name!r} has unsaved edits; use a different name or replace=true")
+        if pak:
+            data = self.catalog.data(path[6:])
+        else:
+            with open(path, "rb") as handle:
+                data = handle.read()
+        document = EfxDocument.read(data, int(found.group(1)))
         self.close(name)
         self.documents[name] = Open(path, document)
+        if summary:
+            return dict(name=name, path=path, version=document.effect.version,
+                        **{k: len(getattr(document.effect, k)) for k in KINDS})
         return {"name": name, **self.outline(name)}
 
     def close(self, name: str) -> None:
@@ -142,6 +163,8 @@ class Session:
         hits = [item for item in container.items if item.type == kind]
         if not hits:
             raise AgentError(f"{container.name} has no {kind}; it has {[item.type for item in container.items]}")
+        if nth and (not nth.isdigit() or int(nth) >= len(hits)):
+            raise AgentError(f"{container.name} has {len(hits)} {kind} items; use #0 through #{len(hits)-1}")
         return hits[int(nth or 0)]
 
     def get(self, name: str, kind: str, which, item=None) -> dict:
@@ -325,15 +348,26 @@ class Session:
             stack.redo()
         return {"index": stack.index(), "can_redo": stack.canRedo()}
 
+    def validate(self, name: str) -> dict:
+        from .validation import checked
+        return checked(self._doc(name).document)
+
     def save(self, name: str, path: str | None = None) -> dict:
+        from PySide6.QtCore import QSaveFile, QIODevice
         held = self._doc(name)
         path = path or held.path
-        if _VERSION.search(path) is None:
-            raise AgentError("the path must end in .efx.<version>")
+        if path.casefold().startswith("pak:"):
+            raise AgentError("PAK entries are read-only; provide a local output path")
+        if (suffix := _VERSION.search(path)) is None or int(suffix.group(1)) != held.document.effect.version:
+            raise AgentError(f"the path must end in .efx.{held.document.effect.version}")
         data = held.document.write()
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        with open(path, "wb") as handle:
-            handle.write(data)
+        handle = QSaveFile(path)
+        if not handle.open(QIODevice.OpenModeFlag.WriteOnly) or handle.write(data) != len(data) or not handle.commit():
+            raise AgentError(f"could not save {path}: {handle.errorString()}")
+        held.path = path
+        if held.host is not None:
+            held.host.filepath = path
         held.document.mark_saved()
         return {"path": path, "bytes": len(data)}
 

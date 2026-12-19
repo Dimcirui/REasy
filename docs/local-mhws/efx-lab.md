@@ -177,3 +177,23 @@ Wilds 有些 UVS 在资源头声明有裁切轮廓，但发射器实际选择四
 Wilds 从指定 LOD 的 submesh 所在流读取索引、位置、UV、权重和颜色，只将该 cluster 的顶点范围上传。`cbCSSkinning` 比 DD2 少一个源 UV 偏移。多部件共享每帧的蒙皮矩阵。上例绑定姿势的 48,764 个 GPU 顶点相对源位置最大绝对误差约 0.000002 米。颜色采样现绑定 `staticColorMapPath` 与 `colorUVSet`，写入独立的平移和分块数。`11_em0157_00_004` 第 20 号使用 `art/model/character/ch90/157/0000/ch90_157_0000.mesh`。只在第 1 帧将所有骨骼上移 3 米，只有同时打开 `ParentOptions.particleUseLocal` 和 `MeshEmitter.useMeshLocal` 时已发射粒子随之上移。`constFrame.s` 值 0 和 60 的这组结果相同。见 `tests/efx/check_owner.py`。
 
 本机 595 条 MeshEmitter 中 579 条未直接指定网格。按怪物编号和活动模型材质查找候选，31 个文件中 563 条可建立模拟，其中 527 条在 12 帧内有粒子且通过绘制检查。按文件和发射器索引去重，每条只要求至少一组候选成功。例如 `11_evc2003_50_019` 使用 `art/vfx/mesh/event/food/mesh_emitter/11_evc2003_fish_03.mesh` 可以满足全部 35 条，`fish_00` 缺少其中 14 条要用的第 2 个 cluster。候选模型不能证明实机绑定。大容量 GPU 发射器同种子重复运行也可能出现位置分布变化，研究微小差异前先跑同配置对照。
+
+## 从 PAK 选取对照样本
+
+MCP 服务仍用仓库的 `.venv\Scripts\python.exe -X utf8 tools\efx_mcp\server.py` 启动。以下对象依次传给 `efx_find_examples`、`efx_open` 和 `efx_validate`。
+
+```json
+{"contains":"/weapon/","items":["FlowMap","UVSequence"],"exclude":["RgbWater"],"where":{"FlowMap.texture":{"contains":"/FlowMap/"}},"select":["FlowMap.strength.s","ShaderSettings.softParticleDist"],"limit":5}
+```
+
+```json
+{"path":"pak://11_it10_002","name":"flow","summary":true}
+```
+
+```json
+{"name":"flow"}
+```
+
+检索范围为文件列表里的顶层容器，默认 `kind="emitters"`，跳过根记录。`items` 必须在同一容器中全部出现。`where` 取字段或 extras 的精确值，也可指定 `gt`、`lt`、`ne` 或不区分大小写的字符串 `contains`。例如 `{"MeshEmitter.staticColorMapPath":{"ne":""}}`。字段键为 `Type.key`，重复类型可用 `Type#1.key` 访问第 2 个。结果中 `matches` 按容器计，`common_items` 给出这些容器最常搭配的其他类型。用 `next_offset` 翻页。首次全量检索这台机器的 9,245 个文件用了约 16.5 秒，已索引后的纯类型查询约 0.05 秒。限制路径会减少首次读取的文件数量。会话内只缓存容器名与类型，筛选值来自 PAK 原件，未保存的本地修改不会污染样本。
+
+`efx_open` 接受结果中的完整 `pak://` 路径，也可用唯一的短名。已有同名文档未保存时须换名或显式 `replace=true`。`efx_validate` 在内存中做编辑器结构检查和写出、重读、再写出比对，同时报告材质参数与曲线的数量差异。此处 `roundtrip` 检查的是当前修改后的字节能否稳定往返，不要求与原版相同。`efx_save` 不能写入 PAK，首次保存需给出版本相符的本地路径。另存后本地副本成为后续保存目标。`tests/efx/check_catalog.py` 覆盖协议、检索、警告定位、另存和撤销。

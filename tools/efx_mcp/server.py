@@ -48,9 +48,23 @@ def _schema(properties: dict, required: list[str]) -> dict:
 
 
 TOOLS = {
-    "efx_open": ("open", "Open a .efx file (path ends in .efx.<version>). Returns its outline: emitters, actions, "
-                 "fields with their item types, and extern parameters.",
-                 _schema({"path": {"type": "string"}, "name": {"type": "string"}}, ["path"])),
+    "efx_find_examples": ("find_examples", "Search top-level PAK containers by path substring, required and "
+                          "excluded item types, and fields. Use the returned path with efx_open. Counts are "
+                          "containers, not item instances. First use indexes matching files in memory.",
+                          _schema({"contains": {"type": "string"}, "kind": _ADDRESS["kind"],
+                                   "items": {"type": "array", "items": {"type": "string"}},
+                                   "exclude": {"type": "array", "items": {"type": "string"}},
+                                   "where": {"type": "object", "description": "Map Type.field, Type#n.field "
+                                             "or Type.extra to an exact value or {gt, lt, ne, contains} conditions."},
+                                   "select": {"type": "array", "items": {"type": "string"},
+                                              "description": "Also show these Type.field values on the page."},
+                                   "version": {"type": "integer"}, "offset": {"type": "integer", "minimum": 0},
+                                   "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, [])),
+    "efx_open": ("open", "Open a local .efx.<version> path or a read-only PAK entry (pak:// followed by a "
+                 "full resource path or unique stem). Returns the outline, or counts with summary=true.",
+                 _schema({"path": {"type": "string"}, "name": {"type": "string"}, "summary": {"type": "boolean"},
+                          "replace": {"type": "boolean", "description": "Discard unsaved edits under this name."}},
+                         ["path"])),
     "efx_close": ("close", "Close an open effect.", _schema({"name": _ADDRESS["name"]}, ["name"])),
     "efx_outline": ("outline", "The effect's emitters, actions and fields with their item types.",
                     _schema({"name": _ADDRESS["name"]}, ["name"])),
@@ -103,7 +117,11 @@ TOOLS = {
                   _schema({"name": _ADDRESS["name"], "kind": _ADDRESS["kind"]}, ["name"])),
     "efx_undo": ("undo", "Undo edits.", _schema({"name": _ADDRESS["name"], "steps": {"type": "integer"}}, ["name"])),
     "efx_redo": ("redo", "Redo edits.", _schema({"name": _ADDRESS["name"], "steps": {"type": "integer"}}, ["name"])),
-    "efx_save": ("save", "Write the effect (to its own path, or to path).",
+    "efx_validate": ("validate", "Check the document and nested effects with REasy validation, report "
+                     "material clip mismatches and verify write/read/write stability in memory. No playback.",
+                     _schema({"name": _ADDRESS["name"]}, ["name"])),
+    "efx_save": ("save", "Write the effect atomically. A PAK source requires a local path. Save As changes "
+                 "the active path for subsequent saves.",
                  _schema({"name": _ADDRESS["name"], "path": {"type": "string"}}, ["name"])),
     "efx_simulate": ("simulate", "Play the effect offline as REasy's Stage does (MH Wilds through DD2's motion "
                      "rules). Per emitter: what was not built / drawn / run and why, first and last frame, peak "
