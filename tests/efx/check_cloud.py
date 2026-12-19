@@ -59,10 +59,11 @@ class CloudTests(unittest.TestCase):
 
     def test_select_and_follow(self):
         self.load()
-        scene = {"point_clouds": {"3": {"0": [[5, 0, 0]], "2": [[8, 0, 0]], "4": []}}}
-        rows = self.session.trace("x", 3, [0, 2, 4], slots=[0], scene=scene)["samples"]
-        self.assertEqual([s["count"] for s in rows], [1, 3, 4])
-        self.assertEqual([s["particles"][0]["point_index"] for s in rows], [0, 0, 0])
+        scene = {"point_clouds": {"3": {"0": [[5, 0, 0]], "2": [[8, 0, 0]], "4": [], "6": [[18, 0, 0]]}}}
+        rows = self.session.trace("x", 3, [0, 2, 4, 6], slots=[0], scene=scene)["samples"]
+        self.assertEqual([s["count"] for s in rows], [1, 3, 4, 5])
+        self.assertEqual([s["particles"][0].get("point_index") for s in rows], [0, 0, None, None])
+        self.assertAlmostEqual(rows[3]["particles"][0]["world"][0], rows[2]["particles"][0]["world"][0], 5)
         self.assertAlmostEqual(rows[1]["particles"][0]["world"][0] - rows[0]["particles"][0]["world"][0], 3, 5)
         missing = self.session.trace("x", 5, [0], scene=scene)
         self.assertFalse(missing["samples"][0]["point_list"]["supplied"])

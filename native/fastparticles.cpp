@@ -1426,6 +1426,7 @@ struct Parent : Step {
     struct Block {
         float rate = ZERO;
         int64_t wait = 0, fade = 0, length = 0;
+        bool detached = false;
     };
     bool local, endless = false, started;
     Pair rate{};
@@ -1519,6 +1520,7 @@ struct Parent : Step {
     }
     float inherited(size_t slot) const {
         const Block& block = blocks[slot];
+        if (block.detached) return ZERO;
         if (!local || endless || block.wait >= 1) return block.rate;
         return !block.length ? release : (float)block.fade / (float)block.length * (block.rate - release) + release;
     }
@@ -1527,6 +1529,7 @@ struct Parent : Step {
     }
     void begin(Engine& engine, Record& record, size_t slot, Block& block, Random& random,
                const Context& context) {
+        block.detached = false;
         if (local) {
             const float drawn = within(random, rate);
             block.rate = drawn < ZERO ? ZERO : drawn < ONE ? drawn : ONE;
@@ -1584,6 +1587,12 @@ struct Parent : Step {
         record.transform = context.mirror
                                ? mirrored(blended(engine, mirrored(record.transform), mirrored(far), by))
                                : blended(engine, record.transform, far, by);
+        // An empty cloud releases the point after this update. A later list
+        // reusing the same index must not attach this particle again.
+        if (engine.cloud_local && engine.points.empty() && !engine.point_indices.empty()) {
+            engine.point_indices[slot] = SIZE_MAX;
+            block.detached = true;
+        }
     }
 };
 
