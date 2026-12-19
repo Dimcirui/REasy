@@ -6,7 +6,7 @@ import functools
 
 lazy from file_handlers.layout_codec import load_table, merged
 
-from ..borrowed import borrowed, lender, topped_up
+from ..borrowed import borrowed, has_cpu_wind, lender, topped_up
 from ..errors import EfxFormatError
 from ..rules import DATA_DIRECTORY
 
@@ -31,6 +31,14 @@ def playback_rules(version: int) -> dict:
             "PtVortexelSnap": {"part": "local", "terms": []}}
         own["limits"] = [rule | {"device": True} if rule["item"] == "PtVortexelSnap" else rule
                          for rule in own["limits"]]
+        if has_cpu_wind():
+            wind = {"owner": "PtVortexelWind", "slots": [
+                ["float", "ptVortexelWind.transitionRate", "rate", 0, "item"],
+                ["float", "ptVortexelWind.transitionRateRange", "rate", 1, "item"],
+                ["float", "ptVortexelWind.transitionThreshold", "threshold", 0, "item"],
+                ["float", "ptVortexelWind.maxSpeed", "cap", 0, "item"]]}
+            passes = own["formula"]["passes"] | {"PtVortexelWindExpression": wind}
+            own["formula"] = own["formula"] | {"passes": passes}
     # Borrow the binary layout without losing the actual game for expression semantics.
     return own | {"version": lender(version), "formula": own["formula"] | {"effect_version": version}}
 

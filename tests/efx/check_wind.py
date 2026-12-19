@@ -5,6 +5,7 @@ import struct
 import unittest
 
 from stock import Stock, VERSION
+from file_handlers.efx.borrowed import has_cpu_wind
 from file_handlers.efx.codec import write_effect
 from file_handlers.efx.motion.gpu import record
 from file_handlers.efx.motion.rules import gpu_rules
@@ -57,6 +58,64 @@ class WindTests(unittest.TestCase):
             self.assertEqual(write_effect(self.session.documents["x"].document.effect), source)
         row = self.session.simulate("x", 2, only=[3], scene={"wind": None})["emitters"][0]
         self.assertIn("PtVortexelWind: no wind input", row["status"]["not_built"])
+
+    @unittest.skipUnless(has_cpu_wind(), "rebuild fastparticles to run the Wilds CPU wind tests")
+    def test_cpu_and_gpu(self):
+        def run(stem, index):
+            self.stock.load(self.stock.named(stem))
+            entry = self.session.documents["x"].document.effect.emitters[index]
+            wind = still_particle(entry)
+            velocity = next(a.fields for a in entry.items if a.type == "Velocity3D")
+            velocity.update(offset=(0., 0., 0.), size=(1., 1., 1.))
+
+            def positions(target=(6, 0, 0), initial=0, speed=0., gravity=0., rate=1., merge=0, wait=0, span=0, per=0,
+                          cap=10., threshold=0.):
+                velocity.update(speed=(speed, 0.), gravityRate=(gravity, 0.))
+                wind.update({"initialTransitionRate.s": float(initial), "initialTransitionRate.r": 0.,
+                             "transitionRate.s": float(rate), "transitionRate.r": 0., "transitionWaitFrame": wait,
+                             "transitionBlendFrame": span, "isTransitionWaitFramePerParticle": per,
+                             "maxSpeed": cap, "transitionThreshold": threshold, "isMergeGravity": merge})
+                row = self.session.simulate("x", frames=6, only=[index], every=1, scene={"wind": target})["emitters"][0]
+                self.assertEqual(row["peak_count"], 1)
+                return [sample["mean"] for sample in row["samples"]]
+
+            return [positions(), positions(merge=1, gravity=1.), positions(gravity=1.),
+                    positions(target=(3., 4., 0.), cap=2.), positions(initial=1, threshold=7.),
+                    positions(target=(0., 0., 0.), initial=1, speed=3.), positions(rate=.5, wait=2, span=3, per=1),
+                    positions(target=(0., 5., 0.), threshold=5.), positions(cap=4., threshold=5.),
+                    positions(rate=.5, wait=2, span=3, per=0)]
+
+        gpu = run("11_it01_902", 7)
+        cpu = run("11_pl_slinger_029_jimen", 11)
+        for i, (actual, target) in enumerate(zip(cpu, gpu)):
+            for a, b in zip(actual, target):
+                for x, y in zip(a, b):
+                    self.assertAlmostEqual(x, y, delta=.0002, msg=str(i))
+        self.assertEqual(cpu[1][-1][1], -.0136)
+        self.assertEqual(cpu[2][-1][1], -.0409)
+        self.assertEqual(cpu[3][-1][:2], [.1, .1333])
+        self.assertEqual(cpu[4][-1][0], .5)
+        self.assertEqual(cpu[6][-1][0], .0954)
+        self.assertEqual(cpu[6], cpu[9])
+
+    @unittest.skipUnless(has_cpu_wind(), "rebuild fastparticles to run the Wilds CPU wind tests")
+    def test_expression(self):
+        self.stock.load(self.stock.named("11_ch02_081_0001"))
+        exp = next(a for a in self.session.documents["x"].document.effect.emitters[5].items
+                   if a.type == "PtVortexelWindExpression")
+        field = "ptVortexelWind.transitionRate"
+        exp.extras["solvers"][field].update(variables=[], tokens=[{"type": 0, "value": .5}])
+        exp.fields[field] = 4
+        for stem, index in (("11_pl_slinger_029_jimen", 11), ("11_it01_902", 7)):
+            self.stock.load(self.stock.named(stem))
+            entry = self.session.documents["x"].document.effect.emitters[index]
+            wind = still_particle(entry)
+            wind.update({"initialTransitionRate.s": 0., "transitionRate.s": 0., "transitionRate.r": 0.,
+                         "transitionWaitFrame": 0, "transitionBlendFrame": 0, "maxSpeed": 10.,
+                         "transitionThreshold": 0.})
+            entry.items.insert(next(i for i, a in enumerate(entry.items) if a.type == "PtVortexelWind") + 1, exp)
+            row = self.session.simulate("x", frames=4, only=[index], every=1, scene={"wind": [6, 0, 0]})["emitters"][0]
+            self.assertEqual([sample["mean"][0] for sample in row["samples"]], [0, .05, .125, .2125])
 
     def test_response(self):
         self.stock.load(self.stock.named("11_it01_902"))

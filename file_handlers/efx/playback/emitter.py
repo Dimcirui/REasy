@@ -319,8 +319,13 @@ class Emitter:
             if self.device is not None and self.item_buffer.wind is not None:
                 self.approximations.append("PtVortexelWind: uniform wind")
             elif not gpu:
-                self.approximations.append("PtVortexelWind: CPU wind not simulated")
-            if "PtVortexelWindExpression" in items:
+                if "PtVortexelWind" not in self.motion.keys:
+                    self.approximations.append("PtVortexelWind: CPU wind not simulated")
+                elif motion.wind is None:
+                    self.approximations.append("PtVortexelWind: no wind input")
+                else:
+                    self.approximations.append("PtVortexelWind: CPU uniform wind estimated from GPU")
+            if "PtVortexelWindExpression" in items and "PtVortexelWind" not in self.motion.instances:
                 self.approximations.append("PtVortexelWindExpression: base values only")
         self.unfound = [*self.unfound, *(() if self.motion is None else self.motion.unfound)]
         self.drawn = self.motion is not None and (packing is None or self.device is not None)

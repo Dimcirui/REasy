@@ -90,6 +90,17 @@ def borrowed(version: int) -> bool:
     return version in LENDERS
 
 
+@functools.cache
+def has_cpu_wind() -> bool:
+    # Projects with pre-built extensions should keep their existing preview
+    # until fastparticles is rebuilt. GPU wind does not require this extension.
+    try:
+        import fastparticles
+    except ImportError:
+        return False
+    return bool(getattr(fastparticles, "VORTEXEL_WIND", False))
+
+
 def own_packs(version: int, rules: dict | None) -> dict | None:
     """DD2's rules with every shader pack path moved to the borrowing game's files, and its GPU records,
     buffer names and draw bindings where the borrower's programs differ."""
@@ -104,6 +115,16 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         if version == 5571972:
             _wilds_forward(rules["draw"])
+            if has_cpu_wind():
+                item = "PtVortexelWind"
+                rules["apart"].remove(item)
+                rules["steps"][item] = {
+                    "model": "vortexel_wind", "salt": 1956593486,  # name_hash("PtVortexelWind")
+                    "members": {"rate": "transitionRate", "initial": "initialTransitionRate",
+                                "threshold": "transitionThreshold", "cap": "maxSpeed", "wait": "transitionWaitFrame",
+                                "blend": "transitionBlendFrame", "per_particle": "isTransitionWaitFramePerParticle",
+                                "merge": "isMergeGravity"}}
+                rules["order"].insert(next(i for i, row in enumerate(rules["order"]) if row[0] == "mechanics"), [item])
             # A few stock Wilds effects have a one-point trail. The CPU ribbon
             # builders require a pair. Report only that track as unavailable.
             for name, spec in rules["types"].items():

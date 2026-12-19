@@ -278,6 +278,9 @@ class Motion:
                 steps: dict, staged, named: dict) -> dict | None:
         if rule["model"] == "noise":
             extras = {"hides": (named[rule["hide"]],)}
+        elif rule["model"] == "vortexel_wind":
+            extras = {"wind": (0., 0., 0.) if staged.wind is None else staged.wind,
+                      "enabled": (staged.wind is not None,)}
         elif rule["model"] == "mechanics":
             extras = {"launched": (steps[rule["velocity"]][2] is not None,), "hides": (named[rule["hide"]],),
                       "regist": (named[rule["regist"]],), "wind": (self.keys.index(rule["wind"]),)} | {

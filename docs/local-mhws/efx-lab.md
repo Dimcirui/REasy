@@ -134,3 +134,12 @@ Wilds 的 `TypeMeshExpression` 默认读取发射器 `TIMER`。依据是本机 E
 `tests/mmtr/check_mesh_timer.py` 在第 0、4、8 帧发射三颗粒子。第 8 帧默认 TIMER 读出 `[9,9,9]`，实验模式读出 `[9,5,1]`。设置 `enableParticleMaterialClip=1` 并使用独立的 `TypeMeshClip`，从帧 0 开始的线性曲线读出 `[8,4,0]`。因此持续发射、每粒子随年龄溶解时可优先试 Clip。
 
 `11_em0157_00_100` #3、`_102` #15、`_109` #13 的材质列了 3 个参数却只有 2 条曲线。按表中顺序用前两对，保留孤立参数并在 `approximations` 报告。流体共享渲染目标或运动模糊需要场景纹理时只拒绝拥有它的轨道，见 `11_pl_pfluid_000` #1 和 `11_em0159_00_001` #5。
+
+## CPU 均匀风与风表达式
+
+重编 `native/fastparticles.cpp` 后，`fastparticles.VORTEXEL_WIND` 为 1。沿用旧扩展时保留原先的 CPU 预览并标注未模拟。`PtVortexelWind` 在 CPU 的 `mechanics` 前运行，统一适用 `scene.wind` 和编辑器的 Wind 输入。单位是 m/s，写入粒子前按 60 Hz 换算，局部速度会通过变换矩阵转到粒子空间。`null` 停用 CPU 风，`[0,0,0]` 表示静风。两者在非零出生混合下有差别。
+
+- 出生时按 `initialTransitionRate` 混合限速后的风。此时不测试运行阈值和等待帧。静风也可能降低初速。
+- 每帧先限制风速矢量的长度，再比较 `transitionThreshold`。严格超过阈值才趋近风速。强度为 `transitionRate × blend²`，帧步长为 t 时权重为 `1 − (1 − 强度)^t`。`isTransitionWaitFramePerParticle` 切换计时起点，`isMergeGravity` 让累计重力速度也按此权重衰减。
+- `PtVortexelWindExpression` 走现有表达式求值器。全库 18 条使用的都是 `ptVortexelWind.transitionRate`，包括 16 条 CPU 和 2 条 GPU。`tests/efx/check_wind.py` 用替换常量验证两条路径。
+- 离线原生参考驱动在 `11_pl_slinger_029_jimen` #11 上未能完成 tick。CPU 路径借用 GPU 语义推断，未确认 CPU 随机数盐值、完整预滚、形变及空间气流。保留 REasy 的 CPU 速度积分顺序。速度系数为 1 的受控样本通过 10 组逐帧比对，系数为 0.5 时 GPU 先衰减，CPU 在位移后衰减。例如满过渡、6 m/s 风，首次位移各为 0.05 和 0.10 m。

@@ -3544,6 +3544,64 @@ struct Repeat : Step {
     }
 };
 
+// Wilds preview approximation based on the WithVortexel GPU programs.
+// Apply the uniform world-space target before Mechanics integrates and adds gravity.
+struct VortexelWind : Step {
+    struct Block {
+        float draw = ZERO, age = ZERO;
+    };
+    std::vector<Block> blocks;
+    Vec wind, target{};
+    Pair initial{}, rate{};
+    float wait, blend, elapsed = ZERO;
+    bool enabled, per_particle, merge, above;
+
+    VortexelWind(const Values& values, const Values& extras, size_t count)
+        : blocks(count), wind(extras.vector("wind")), wait(values.real("wait")), blend(values.real("blend")),
+          enabled(extras.on("enabled")), per_particle(values.on("per_particle")), merge(values.on("merge")) {
+        read(values);
+    }
+    void read(const Values& values) {
+        rate = values.span("rate");
+        initial = values.span("initial");
+        const float speed = length(wind[0], wind[1], wind[2]);
+        const float limited = std::min(speed, std::max(ZERO, values.real("cap")));
+        const float scale = limited / std::max(speed, 1.0e-6f);
+        above = limited > std::fabs(values.real("threshold"));
+        for (size_t lane = 0; lane < 3; ++lane) target[lane] = wind[lane] * scale;
+    }
+    void update(Engine& engine, Context& context, PyObject* held) override {
+        if (held != Py_None) read(Values{held});
+        if (context.first) elapsed = ZERO;
+        elapsed += context.delta * engine.constants.rate;
+    }
+    static float unit(float x) { return std::min(ONE, std::max(ZERO, x)); }
+    void particle(Engine& engine, Record& record, size_t slot, Context& context) override {
+        if (!enabled || !record.alive || record.freezePosition) return;
+        Block& block = blocks[slot];
+        if (record.start) {
+            Random random = engine.random(*this, record.spawnNo);
+            block = {spread(random), ZERO};
+        }
+        const float step = context.delta * engine.constants.rate;
+        if (!record.start || context.full) block.age += step;
+        const float time = (per_particle ? block.age : elapsed) - wait;
+        const float fraction = time < ZERO ? ZERO : blend > ZERO ? unit(time / blend) : ONE;
+        const float strength = unit((rate[0] + rate[1] * block.draw) * fraction * fraction);
+        const float birth = record.start ? unit(initial[0] + initial[1] * block.draw) : ZERO;
+        float running = ZERO;
+        if (above && step > ZERO && strength > ZERO && (!record.start || context.full))
+            running = strength == ONE ? ONE : ONE - power_of(ONE - strength, step);
+        if (birth == ZERO && running == ZERO) return;
+        const Vec local = record.useVelocityWorldCoordinates
+                              ? target : unscaled(target, record.transform, engine.constants.least);
+        const float weight = birth + (ONE - birth) * running;
+        for (size_t lane = 0; lane < 3; ++lane)
+            record.velocity[lane] += weight * (local[lane] * engine.constants.second - record.velocity[lane]);
+        if (merge) record.gravityAccume *= ONE - running;
+    }
+};
+
 struct Mechanics : Step {
     bool launched, hides, regist;
     int64_t blowing, orbiting, attracting;
@@ -10833,6 +10891,7 @@ std::unique_ptr<Step> built(const std::string& model, const Values& values, cons
     if (model == "reform") return std::make_unique<Reform>(values, extras);
     if (model == "noise") return std::make_unique<Noise>(values, extras, count);
     if (model == "wind") return std::make_unique<Wind>(values, count);
+    if (model == "vortexel_wind") return std::make_unique<VortexelWind>(values, extras, count);
     if (model == "parent") return std::make_unique<Parent>(values, extras, count);
     if (model == "spawn") return std::make_unique<Emission>(values, count);
     if (model == "shape") return std::make_unique<Shape>(values, extras);
@@ -14709,6 +14768,10 @@ PyMODINIT_FUNC PyInit_fastparticles() {
         return nullptr;
     PyObject* module = PyModule_Create(&module_def);
     if (!module) return nullptr;
+    if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0) {
+        Py_DECREF(module);
+        return nullptr;
+    }
     Py_INCREF(&rows_type);
     if (PyModule_AddObject(module, "Rows", (PyObject*)&rows_type) < 0) {
         Py_DECREF(&rows_type);
