@@ -426,7 +426,13 @@ class Emitter:
                     surface = "flat ground" if motion.world is not None and items[name]["collideBrickTree"] else "no ground"
                     self.approximations.append(f"{name}: {surface}, no dynamic colliders")
                     if items[name].get("interactParticle"):
-                        self.approximations.append(f"{name}: particle pairs not simulated")
+                        if self.device is not None and self.device.pairs is not None:
+                            note = "GPU particle pairs within this emitter only, estimated limits and pass order"
+                        elif self.item_buffer.capacity == 1:
+                            note = "single slot, no cross-emitter particle pairs"
+                        else:
+                            note = "particle pairs unavailable (capacity above 512 or missing Wilds compute packs)"
+                        self.approximations.append(f"{name}: {note}")
         if packing and packing["device"]["unified"].get("layout") in self.item_buffer.fields and any(
                 row is None for row in self.lives):
             self.approximations.append("Layout: unknown saved life states skipped")

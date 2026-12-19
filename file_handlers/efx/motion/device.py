@@ -25,7 +25,7 @@ lazy from file_handlers.tex.tex_file import TexFile
 lazy from utils.resource_file_utils import resource_version_from_path
 
 from ..playback.generator import truncated
-lazy from . import hqss, stable_slots, vortexel
+lazy from . import hqss, stable_slots, vortexel, vortexel_pairs
 from .capture import mesh_worlds, transformed_box
 lazy from .listening import Listening
 
@@ -159,7 +159,15 @@ class Device:
                 spec = rules["coprocessors"][name]
                 if spec.get("vortexel"):
                     pair = vortexel.programs(name, packed.fields)
+                    pairs = None
+                    if (name == vortexel.RIGID and packed.fields[name].get("interactParticle")
+                            and 1 < packed.capacity <= vortexel_pairs.MAX_PARTICLES
+                            and all(self.file(p) is not None for p in (vortexel_pairs.TREE, vortexel_pairs.PHYSICS))):
+                        pairs = vortexel_pairs.Pairs(resident.scene, packed.capacity, spec["pack"],
+                                                     vortexel.SHAPES[packed.fields[name]["shape"]],
+                                                     packed.particle_ranges()[name][0] if rules.get("stable_slots") else None)
                     coprocessors.append({"programs": pair, "pack": spec["pack"], "vortexel": True,
+                                         "pairs": pairs,
                                          "views": vortexel.bindings(resident, height)})
                     continue
                 pair = next((pair for key, pair in spec.get("overrides", {}).items() if key in packed.fields),
@@ -365,6 +373,9 @@ class Run:
         self.scene, self.programs, self.rules, self.capacity, self.skipped = scene, programs, rules, capacity, skipped
         self.aligned, self.field = (capacity + rules["group"] - 1) // rules["group"] * rules["group"], field
         self.coprocessors, self.depth = coprocessors, depth
+        self.pairs = next((s["pairs"] for s in coprocessors if s.get("pairs") is not None), None)
+        if self.pairs is not None:
+            self.rules = rules | {"strides": rules["strides"] | vortexel_pairs.STRIDES}
         self.wind = wind
         self.collider, self.taking, self.inputs, self.ribbon, self.mesh = collider, shots, [], ribbon, mesh
         self.per = 1 if ribbon is None else ribbon["count"]
@@ -395,6 +406,9 @@ class Run:
         self.steps, self.shots, self.spent, self.done = [], [], [], []
         self.capture = None
         self.readbacks = []
+        if self.pairs is not None:
+            self.buffers.update(self.pairs.buffers)
+            self.sizes.update(self.pairs.sizes)
         self.readback_size = 0
         self.mesh_capture = None
         self.fluid_slots = None
@@ -442,10 +456,13 @@ class Run:
     def listen(self, parent) -> None:
         self.listener = Listening(self, parent.capacity, source=parent)
 
-    def dispatch(self, name: str, bound: dict, groups=None, pack: str | None = None, *, heap=()) -> None:
+    def dispatch(self, name: str, bound: dict, groups=None, pack: str | None = None, *, heap=(), indirect=None) -> None:
         payload, contract = self.programs.get(self.rules["target"], pack or self.rules["pack"], name)
         job = {"compute_shader": payload, "tables": self.tables(contract, bound), "heap": heap}
-        job |= {"groups": groups} if groups is not None else {"indirect": (self.buffers["UpdateIndirectArgs"], 0)}
+        if groups is not None:
+            job["groups"] = groups
+        else:
+            job["indirect"] = indirect or (self.buffers["UpdateIndirectArgs"], 0)
         self.steps.append(self.scene.dispatch(job))
 
     def depth_pass(self) -> None:
@@ -536,6 +553,8 @@ class Run:
                 if program is not None:
                     views = spec["views"] | dynamic if spec.get("vortexel") and dynamic else spec["views"]
                     self.dispatch(program, bound | views, (self.aligned // rules["group"], 1, 1), spec["pack"])
+                    if name == rules["update"][0] and spec.get("pairs") is not None:
+                        spec["pairs"].update(self, bound | views)
             if name == rules["update"][0] and self.collider is not None:
                 self.dispatch(self.collider, bound, pack=rules["collider"]["pack"])
         if self.ribbon is not None and self.ribbon["update"] is not None:

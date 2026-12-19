@@ -116,8 +116,8 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
     "collision_stencil": {"type": "integer", "minimum": 0, "maximum": 16,
                           "description": "Wilds DepthOperator surface ID for plane and triangles, default 0. "
                                          "0-15 select ignoreStencilValue bits. 16 selects ignoreSkinnedMesh."},
-    "stable_slots": {"type": "boolean", "description": "Prefer lower free GPU particle slots for Wilds parameter "
-                     "comparisons. Off by default. This does not fix all sources of randomness."},
+    "stable_slots": {"type": "boolean", "description": "Prefer lower free Wilds GPU slots and process rigid "
+                     "particle contacts in slot order. Off by default. Other sources of randomness can remain."},
     "owner": {"type": "object", "description": "Frame -> translation [x,y,z] or a 4x4 row-vector transform. "
                                                 "The Stage interpolates between keys."},
     "owner_mesh": {"type": "string", "description": "Wilds mesh resource path for MeshEmitter and bind-pose "
@@ -229,7 +229,8 @@ TOOLS = {
                   "and offset in the actual readback slot. Wilds also decodes GPU Life if present. "
                   "With draw checks, static meshes include mesh_world "
                   "(row-major 3x4) and 2D billboards include screen position, packed extent, RGBA and order. "
-                  "GPU trigger, listener and HQSS samples are per emitter, independent of slot selection. "
+                  "GPU trigger, listener, HQSS and vortexel_pairs samples are per emitter, independent of slot "
+                  "selection. Pair counts are directed. Use stable_slots to identify participants by slot. "
                   "Draw commands include children. First 4 live slots "
                   "by default. A GPU slot can be reused.",
                   _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"],

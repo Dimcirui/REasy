@@ -248,7 +248,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             device.mesh_capture = mesh_capture
             if wilds_gpu:
                 from .gpu_trace import ItemTrace
-                item_trace = ItemTrace(emitter, gpu_items or [], readbacks, fields)
+                item_trace = ItemTrace(emitter, gpu_items or [], readbacks, fields, limit)
             if device.fetch is not None:
                 device.fetch.limit = min(limit, capacity)
 

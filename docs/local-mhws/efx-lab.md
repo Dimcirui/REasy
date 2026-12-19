@@ -129,7 +129,7 @@ Wilds 的 `meshvfx` 使用单一的 `UpdateInstanceId`，每次派发一组 32 �
 
 ## Vortexel 静态碰撞与贴地
 
-Wilds 的 `coprocess.vsdf` 在 `EmitCS_Phase1` 和 `UpdateCS_Phase1` 后执行，贴地程序来自 `vortexelsnapcoprocess.vsdf`。`scene.ground` 控制静态地面高度，`null` 关闭静态平面。`collideBrickTree` 关掉时静态地面无效。动态碰撞体见下文 `VortexelCollider`，`interactParticle` 会在 `approximations` 里单列。`limits.lives` 记录独立时间线的限制，设备可实际回读贴地后的存活粒子。
+Wilds 的 `coprocess.vsdf` 在 `EmitCS_Phase1` 和 `UpdateCS_Phase1` 后执行，贴地程序来自 `vortexelsnapcoprocess.vsdf`。`scene.ground` 控制静态地面高度，`null` 关闭静态平面。`collideBrickTree` 关掉时静态地面无效。动态碰撞体见下文 `VortexelCollider`，同发射器刚体之间的接触见 `interactParticle` 一节。`limits.lives` 记录独立时间线的限制，设备可实际回读贴地后的存活粒子。
 
 | 属性 | 项号 | 字节数 | 逐粒子字节数 | 执行方式 |
 | --- | --- | --- | --- | --- |
@@ -924,3 +924,27 @@ Wilds 的 `PtVortexelPhysics`、`PtVortexelPhysicsSimple` 和 `PtVortexelSnap` �
 本机 PAK 45 文件共 323 条顶层来源，逐文件前 12 帧、稳定槽、移动 owner 检查到 3,874 次存活采样，全部生成了 32+12 字节记录。原文件读写一致。89 条盒、56 条球、178 条胶囊中，3 条零长胶囊按球处理，14 条记录 Z 零缩放。
 
 `tests/efx/check_vortexel_colliders.py` 控制一颗起点 0.35 m、向下 6 m/s 的粒子。第 7 帧组不匹配时 Y 为 −0.35 m，三种形状的顶部都在 0 时简化物理为 0.2691 m。`11_em0001_00_collision` 副本只保留右脚对组 0 生效，移动 `R_Foot2` 使碰撞盒在 5 帧内抬升 0.12 m，读到速度约 1.44 m/s，第 7 帧 Y 为 0.4497 m。用 `11_it01_902` #7 副本将 `FadeByDepth` 近距调为 0.1 到 0.5 m，在 1.8 m 外拍摄。关闭碰撞后，第 1、3、4、6 帧的 480×270 截图分别改变 0、0、438、429 个像素。相同输入重跑、换成顶部同高的球均为零差异。这些是受控输入下的离线结果。
+
+## interactParticle 和同一发射器内的刚体接触
+
+Wilds 的 `PtVortexelPhysics.interactParticle` 会在同一条 GPU 轨道上启用刚体之间的接触。Sphere、Box、Card、Tetrahedron、Capsule 都用原始的提交和反馈程序。关掉 `collideBrickTree`、设 `ground=null` 和 `dynamic_colliders=false` 可以把地形、外部碰撞体从实验里分离出来。
+
+`efx_trace` 和 `efx_compare` 的 `vortexel_pairs` 记录每一次更新的统计。可在打开 `11_evc0021_50_040` 之后运行以下比较。
+
+```json
+{"name":"x","container":13,"frames":[0,2,6,12,23],"limit":3,
+ "scene":{"stable_slots":true,"owner":{"0":[0,1,0]}},
+ "variants":[{"edits":[{"item":"PtVortexelPhysics","values":{"interactParticle":0}}]}]}
+```
+
+实测上例在这五帧分别有 70、918、1816、1079、19 条候选，关掉相互作用后第 23 帧粒子平均位置的最大分量差为 0.0056 米。对 `11_evc0016_50_102` 第 7 轨做同一实验时，差值达到 0.1182 米。两例的同参数重复比较均无差异。
+
+- `active` 是提交的球数，`in_grid` 是进入空间查询的数量。盒子的半径由最短边限制。`11_gm452_000_02` 第 1 轨第 0 帧为 25 个零半径球，全部未入格。只将 `size.y` 改成 0.5 后全部进入。
+- `directed` 和 `entries` 分别是交集程序产生的有方向的候选数和索引表中的条目数。`involved` 是至少有一个候选邻居的粒子数。球形粗筛会将对方的位置和半径压成半精度，极端情况下两个方向不一定对称。不能把条目数除二当作实际产生冲量的接触数。
+- `samples` 按 `limit` 截取参与者，包含邻居数、球心、半径和求解器反馈的速度、角速度。`stable_slots=true` 时追加一次 GPU 排序，在原始 `BuildPairTree` 之后按槽号排列每条邻居列表，参与者给出 `slot`。默认保留并行写入的次序，`compact_index` 只对应当次提交，不能用于跨帧认人。固定种子不约束 GPU 的原子写入顺序，密集接触会放大这种差异。
+
+当前调度是在 `UpdateVortexelPhysicsWith*` 后提交，运行 `VortexelSphereTree` 的 CountupToGrid、AllocateNode、InsertToGrid、IntersectionDualWithPairTreeBySingleThread、SetupPairIndirectArgs、BuildPairTree，然后 `Simulation`、`FeedbackVortexelPhysics`，最后进入常规第二阶段更新。活跃计数和间接调度留在 GPU。这里使用一个坐标范围为 [-32768,32768) 的查询格，允许每个粒子检查其余所有粒子，`cbPenaltyDepthLimit` 暂取 1。容量限制在 2 到 512，超过时会说明原因。没有跨发射器配对，也没有还原实机的全局调度策略。
+
+本机 97 个文件的 275 条原版顶层轨道，最大容量 250，3 条只有单槽。上例场景、样本 0、前 24 帧，177 条提交过粒子，58 个文件的 103 条找到候选邻居。共 131769 个球次，其中 5398 个半径为零，970 个有邻居的轨道帧共有 37994 条候选。两次统计及各轨首次采样一致，无计数异常、非有限读数或构建绘制错误，97 个输入重新序列化后字节相同。这里只核对了模拟数据和绘制准备。
+
+`tests/efx/check_vortexel_pairs.py` 包含五种形状、两颗静止相邻球、零厚度盒子、密集重放和容量边界。另将双球实验的 `FadeByDepth` 近端改为 0.1 到 0.5 米，从 1.25 米外渲染。第 0、3、10、16 帧与关掉 `interactParticle` 时相比，480×270 画面有 0、1124、1506、1756 个像素不同。相同输入重画差异为零。

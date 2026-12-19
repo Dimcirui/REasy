@@ -34,9 +34,40 @@ def validate_fields(fields):
         raise AgentError(f"unknown GPU record fields {sorted(unknown)}, available: {list(_FIELDS)}")
 
 
+_PAIR_BUFFERS = ("gTreeSystem", "gPairTreeCounter", "gSpheres", "gFeedbacks")
+
+
+def pair_summary(data, at, capacity, limit, stable):
+    # Commit uses a compact counter, independent of slot allocation order.
+    grid, _, directed, entries, _, count = np.frombuffer(data, "<u4", 6, at).tolist()
+    at += 24
+    counts = np.frombuffer(data, "<u4", capacity, at)[:count]
+    at += capacity * 4
+    spheres = np.frombuffer(data, "<f4", capacity * 5, at).reshape(-1, 5)
+    at += capacity * 20
+    feedback = np.frombuffer(data, "<f4", capacity * 6, at).reshape(-1, 6)
+    contacts = np.flatnonzero(counts)
+    if stable:
+        slots = np.frombuffer(data, "<u4", capacity, at + capacity * 24)
+        contacts = contacts[slots[contacts].argsort()]
+    samples = []
+    for i in contacts[:limit].tolist():
+        angular = feedback[i, 3:].copy()
+        # Simulation writes the presence of neighbours to the low bit of angular Y.
+        angular.view("<u4")[1] &= 0xfffffffe
+        key = dict(slot=int(slots[i])) if stable else dict(compact_index=i)
+        samples.append(key | dict(neighbors=int(counts[i]), center=spheres[i, :3].tolist(),
+                                  radius=float(spheres[i, 3]), velocity=feedback[i, :3].tolist(),
+                                  angular_velocity=angular.tolist()))
+    zero_radius = int(np.count_nonzero(spheres[:count, 3] == 0))
+    return dict(active=count, in_grid=grid, zero_radius=zero_radius, directed=directed, entries=entries, involved=len(contacts),
+                max_neighbors=int(counts.max(initial=0)), samples=samples)
+
+
 class ItemTrace:
-    def __init__(self, emitter, names, readbacks, fields):
+    def __init__(self, emitter, names, readbacks, fields, limit=8):
         items, self.device = emitter.item_buffer, emitter.device
+        self.limit = limit
         self.frames, self.readbacks = {}, readbacks
         if fields is None:
             fields = _DEFAULT
@@ -77,6 +108,10 @@ class ItemTrace:
         ranges.extend(("GpuParticleBuffer", start, stride * dev.capacity) for start, stride in self.slot.values())
         ranges.extend(("ParticleStructures", start * dev.aligned, stride * dev.capacity)
                       for start, stride in self.fields.values())
+        if dev.pairs is not None:
+            ranges.extend((k, 0, dev.pairs.sizes[k]) for k in _PAIR_BUFFERS)
+            if dev.pairs.stable:
+                ranges.append(("PairSlots", 0, dev.pairs.sizes["PairSlots"]))
         if ranges:
             dev.read_ranges(ranges, lambda data: self.receive(tick, data))
 
@@ -132,3 +167,6 @@ class ItemTrace:
                     else:
                         record[name] = floats.tolist()
             at += stride * self.device.capacity
+        if self.device.pairs is not None:
+            self.frames[tick]["vortexel_pairs"] = pair_summary(data, at, self.device.capacity, self.limit,
+                                                               self.device.pairs.stable)
