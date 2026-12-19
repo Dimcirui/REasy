@@ -46,6 +46,7 @@ class SceneEffectSource:
     gpu: Sequence[Sequence] = ()
     meshes: Sequence[Sequence] = ()
     resource: Callable[[str], object] | None = None
+    ground_depth: float | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -368,6 +369,10 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         self._kept_bytes = 0
         self._sorted: tuple = (None, {})
         self._keys = [effect.source.key for effect in self.effects]
+        ground = next((e.source.ground_depth for e in effects if e.source.ground_depth is not None), None)
+        if ground is not None:
+            from .scene_effect_ground import GroundDepth
+            lit.add(self.at, GroundDepth(lit, ground).steps, inside=True)
         order = rule["order"]
         lit.colour_copy(number, order["copy"])
         lit.depth_copy(number, order["depth"])
@@ -411,8 +416,9 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         """Draws ``effects`` from now on, if they add the same to the light passes; the steps of a kind stay when its
         buffers hold it and what it takes from its first draw is the same. False when the scene must be made again."""
         effects, old = tuple(effects), self.effects
-        if len(effects) != len(old) or any(new.source.game != held.source.game or new.source.rule != held.source.rule
-                                           for new, held in zip(effects, old)):
+        if len(effects) != len(old) or any(
+                new.source.game != held.source.game or new.source.rule != held.source.rule
+                or new.source.ground_depth != held.source.ground_depth for new, held in zip(effects, old)):
             return False
         if sum(effect.lights for effect in effects) > self.capacity or _passes_of(effects) != self._plan:
             return False

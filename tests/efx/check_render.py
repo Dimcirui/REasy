@@ -92,6 +92,35 @@ class RenderTests(unittest.TestCase):
             for a, b in zip(capture("002_MSK2", zero), capture("003_MSK4", zero)):
                 self.assertEqual(a == b, zero)
 
+    def test_ground_depth(self):
+        source = self.stock.load(self.stock.named("11_it10_002"))
+        with self.assertRaisesRegex(ValueError, "ground height"):
+            self.render(1, [9], ground_depth=True, scene={"ground": None})
+        for enabled, height, visible in [(False, 0, False), (True, 0, True),
+                                         (True, -20, False), (True, 0, True), (False, 0, False)]:
+            result = self.render(1, [9], fit="all", yaw=20, pitch=-30,
+                                 ground_depth=enabled, scene={"ground": height})
+            image = result["images"][0]
+            self.assertEqual(result["scene"]["ground_depth"], enabled)
+            self.assertEqual(image["particles"], 1)
+            self.assertEqual(image["pixels"]["pixels_changed"] > 0, visible)
+        self.assertEqual(write_effect(self.session.documents["x"].document.effect), source)
+
+    def test_ground_projection(self):
+        import numpy as np
+        from file_handlers.mesh.lit_preview import free_camera
+        from file_handlers.mesh.scene_effect_ground import pixel_plane
+
+        for pitch, pos in [(-30, [2, 5, 6]), (30, [2, -1, 6])]:
+            camera = free_camera(pos, pitch, 15, 0.1, 100, (960, 540))
+            coeffs = pixel_plane(camera, 2.0, camera.size)
+            for point in [(0, 2, 0, 1), (1, 2, 1, 1), (2, 2, -2, 1)]:
+                clip = np.array(point) @ camera.view_matrix().T @ camera.projection()
+                x, y, z, _ = clip / clip[3]
+                self.assertAlmostEqual(np.dot(coeffs, ((x + 1) * 480, (1 - y) * 270, 1)), z, places=6)
+        edge = free_camera([0, 2, 5], 0, 0, 0.1, 100, (960, 540))
+        self.assertEqual(pixel_plane(edge, 2.0, edge.size), (0, 0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -160,7 +160,7 @@ def _near_distance(timeline, frames) -> float:
 def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch, fit: str, sample: int,
              markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None,
              global4_x: float | None = None, lighting: str | None = None, only=None, scene=None,
-             actions=None, position=None) -> dict:
+             actions=None, position=None, ground_depth=False) -> dict:
     """``background``: [r, g, b] 0..255 behind the effect. ``exposure``: the scene's EV, whose exp2 effects multiply
     their colour by (EvPow2); the Stage's own is 0."""
     from file_handlers.mmtr import frame_clock, light_passes
@@ -187,6 +187,10 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         raise ValueError("use position, yaw, pitch, width and height for the render camera")
     setup, environment = inputs(held.document.effect.version, {"ground": 0.0, **(scene or {}), "camera": False})
     environment.pop("camera")
+    if not isinstance(ground_depth, bool) or ground_depth and (
+            held.document.effect.version != 5571972 or setup["world"] is None):
+        raise ValueError("ground_depth is a boolean. Enabling it requires a Wilds effect and a ground height")
+    environment["ground_depth"] = ground_depth
     overrides = player_actions(actions)
     wanted = max(_RATE, int(math.ceil((max(frames) + 1) / _RATE)) * _RATE)
     if lighting not in (None, "day_sample", "night_sample"):
@@ -219,12 +223,16 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         app = session.app()
         stage, panel = _editor(session, held, size, wanted)
         marking = stage.marking.isChecked()
+        depth = stage.depth_button
+        depth_enabled = depth is not None and depth.isChecked()
         state = stage.state
         previous_timer = state.mesh_timer
         old = state.wind, state.mirror, state.world, state.owner, stage.only, stage.hide_helpers, panel.action_override
         hidden = stage.view.hidden_keys
         try:
             panel.action_override = overrides
+            if depth is not None:
+                depth.setChecked(ground_depth)
             state.mesh_timer = setup["mesh_timer"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
@@ -234,6 +242,8 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             result = _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers,
                             zoom, background, position)
         finally:
+            if depth is not None:
+                depth.setChecked(depth_enabled)
             state.mesh_timer = previous_timer
             stage.marking.setChecked(marking)
             stage.view.set_hidden_keys(hidden)

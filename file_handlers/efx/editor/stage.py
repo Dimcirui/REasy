@@ -146,7 +146,15 @@ class StagePanel(QWidget):
         self.height.setToolTip(self.tr("The ground's height."))
         self.height.valueChanged.connect(self._ground)
         row.addWidget(self.height)
+        self.depth_button = None
         if state.rules.version == 5571972:
+            self.depth_button = tool_button("grid", self.tr(
+                "Write the ground to scene depth for soft particles and contact effects. "
+                "It can hide particles below the plane. This has no effect on the saved file."),
+                self._played, text=self.tr("Depth"))
+            self.depth_button.setCheckable(True)
+            self.depth_button.setEnabled(self.grounding.isChecked())
+            row.addWidget(self.depth_button)
             row.addWidget(self._wind_button(strip))
         row.addWidget(self.note, 1)
         self.transport = Transport(state.playback, self)
@@ -208,6 +216,8 @@ class StagePanel(QWidget):
 
     def _ground(self, *_) -> None:
         self.height.setEnabled(self.grounding.isChecked())
+        if self.depth_button is not None:
+            self.depth_button.setEnabled(self.grounding.isChecked())
         self.state.world = self.height.value() if self.grounding.isChecked() else None
         self.state.staging.emit()
         self.draw()
@@ -294,8 +304,9 @@ class StagePanel(QWidget):
         if timeline is None or timeline.packs is None or context is None or not any(
                 timeline.draws) and not any(timeline.gpu_draws) and not any(timeline.mesh_draws):
             return ()
+        depth = self.state.world if self.depth_button is not None and self.depth_button.isChecked() else None
         return SceneEffectSource(_EFFECT, context.game, timeline.draws, timeline.packs.rule, host.resolve_resource,
-                                 timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource),
+                                 timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource, depth),
 
     def _played(self) -> None:
         timeline, shots = self.shown(), self.shots()

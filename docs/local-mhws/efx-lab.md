@@ -157,3 +157,9 @@ Wilds 的 `TypeMeshExpression` 默认读取发射器 `TIMER`。依据是本机 E
 Wilds CPU 粒子沿用 DD2 的 `flowStrength` 和 `flowPhase` 顶点列。现在 `FlowMap.texture` 也会传入实际程序的 `FlowMapTex`。没有贴图时沿用预览空绑定。原版 PAK 的 1,709 个 FlowMap 实例涉及 Billboard3D、RibbonLength、Polygon、RibbonChain、RibbonParticle 和 RibbonFollow。
 
 `tests/efx/check_render.py -v` 的 `test_flow_map` 使用 `11_it10_002` 第 3 号发射器、样本 0、640×360、yaw 20、pitch −60，将 `002_MSK2` 和 `003_MSK4` 互换。第 5、17 帧本地分别有 2,348、1,625 个像素 RGB 变化。强度及随机幅度清零后两组图片应完全一致。仅检查了离线画面的响应。渲染程序加载贴图或提交绘制命令都不能保证画面能看见粒子，做对照前先确认 `images[].pixels.pixels_changed` 大于零。
+
+## 透明粒子与地面深度
+
+负的 `ShaderSettings.softParticleDist` 会把一部分粒子限制在场景表面附近。只在模拟时设置地面高度，离屏画面仍可能只有背景。Wilds Stage 的 `Ground` 旁新增 `Depth`。打开后，渲染器在背景与透明粒子之间把同一水平面的相机深度写入深度缓冲。使用当前帧的视图投影求交，保留更近的实物。平面无颜色、法线、阴影或材质，不替代关卡。它可能遮住地下粒子，默认关闭。
+
+`efx_render` 对照用 `11_it10_002`、`only=[1]`、`frames=[3,9,16]`、`size=[640,360]`、`fit="all"`、`pitch=-30`、`yaw=20`。`scene={"ground":0}` 时将参数 `ground_depth` 由 false 改为 true。第 9 帧从背景变为水花，改为 `scene={"ground":-20}` 应回到背景。`ground=null` 表示没有地面，不能启用深度。这个选项只影响透明层渲染，模拟中的地面由 `scene.ground` 单独决定。

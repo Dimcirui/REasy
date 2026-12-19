@@ -132,6 +132,9 @@ TOOLS = {
                             "scene": {**_SCENE, "properties": {k: v for k, v in _SCENE["properties"].items()
                                                               if k != "camera"}},
                             "sample": {"type": "integer"}, "markers": {"type": "boolean"},
+                            "ground_depth": {"type": "boolean",
+                                             "description": "Wilds only. Write scene.ground to depth before "
+                                                            "transparent effects (contact and soft particles)."},
                             "inline": {"type": "boolean"},
                             "background": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                             "exposure": {"type": "number"}, "global4_x": {"type": "number"},
