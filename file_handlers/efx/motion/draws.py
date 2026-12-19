@@ -123,12 +123,26 @@ class MeshDraw:
 
 
 class Packs:
-    def __init__(self, rule: dict, load):
+    def __init__(self, rule: dict, load, found=None):
         listed = load(rule["list"])
         self.rule = rule
         self.paths = {} if listed is None else {key: rule["root"] + path.lower() + rule["suffix"]
                                                 for key, path in read_vsdf_list(listed).items()}
         self._cutouts: dict[int, tuple[object, bytes, bytes]] = {}
+        self._found = found
+        self._versions = {}
+
+    def path(self, key: int) -> str:
+        path = self.paths[key]
+        if not self._found or "fallback_suffix" not in self.rule:
+            return path
+        if key not in self._versions:
+            if not self._found(path):
+                old = path.removesuffix(self.rule["suffix"]) + self.rule["fallback_suffix"]
+                if self._found(old):
+                    path = old
+            self._versions[key] = path
+        return self._versions[key]
 
     def cutouts(self, uvs) -> tuple[bytes, bytes]:
         if id(uvs) not in self._cutouts:
@@ -631,7 +645,7 @@ def flat_drawn(run, packs: Packs) -> EffectDraw | None:
         rows = np.frombuffer(instances, np.uint32).reshape(-1, 5)
         order = np.zeros((len(rows), 6), np.uint32)
         order[:, 3], order[:, 5] = rows[:, 3] >> 8 & 0xFF0000, np.arange(len(rows))
-    return EffectDraw(run.track.index, packs.paths[shader[rule["shader"]["pack"]]],
+    return EffectDraw(run.track.index, packs.path(shader[rule["shader"]["pack"]]),
                       shader[rule["shader"]["programs"]][rule["flat"]["slot"]], rule["vertices"][str(int(cut))],
                       instances, motion.constant.rendered(), motion.vertices(alive, alphas, emitter.sequence, True),
                       struct.pack("<IIQ", 0, len(emitter.particles), 0) + motion.headers,
@@ -890,7 +904,7 @@ def programmed(motion, packs: Packs, key: int) -> tuple[str, int, tuple, int, bo
         item, field, name = flow
         if path := items.get(item, {}).get(field):
             textures += ((name, path),)
-    return (packs.paths[shader[rule["shader"]["pack"]]], shader[rule["shader"]["programs"]][slot], textures, precalc,
+    return (packs.path(shader[rule["shader"]["pack"]]), shader[rule["shader"]["programs"]][slot], textures, precalc,
             drawn and bool(key >> perpixel["lit"] & 1))
 
 

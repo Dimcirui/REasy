@@ -135,6 +135,9 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["bindings"] |= _BINDINGS.get(version, {})
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         if version == 5571972:
+            # The Wilds shader list is unversioned. Some stock variants
+            # are still shipped only under the previous VSDF suffix.
+            rules["draw"]["fallback_suffix"] = ".240906215"
             _wilds_forward(rules["draw"])
             _wilds_normals(rules["draw"]["mesh"])
             _wilds_flat(rules)

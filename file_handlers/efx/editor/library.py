@@ -143,7 +143,7 @@ class Library:
 
     def packs(self, rule: dict) -> Packs:
         if rule["list"] not in self._packs:
-            self._packs[rule["list"]] = Packs(rule, self.load)
+            self._packs[rule["list"]] = Packs(rule, self.load, self.found)
         return self._packs[rule["list"]]
 
     def load(self, path: str) -> bytes | None:
