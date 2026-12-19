@@ -42,12 +42,12 @@ def embedded(source, action, item):
     return f"{source}#{action}.{item}"
 
 
-def _payloads(effect, suffix=""):
+def payloads(effect, suffix=""):
     yield suffix, effect
     for a, action in enumerate(effect.actions):
         for i, item in enumerate(action.items):
             if item.type == "PlayEmitter" and (nested := item.extras.get("effectData")) is not None:
-                yield from _payloads(nested, embedded(suffix, a, i))
+                yield from payloads(nested, embedded(suffix, a, i))
 
 
 def _links(payloads):
@@ -71,7 +71,7 @@ def sources(effect, load=None):
     if effect.version != 5571972:
         raise EfxFormatError("effect group selection requires a Wilds effect")
     found, missing, seen = {}, [], set()
-    local = list(_payloads(effect))
+    local = list(payloads(effect))
     pending = list(_links(local)) if load is not None else []
     while pending:
         path = pending.pop()
@@ -83,7 +83,7 @@ def sources(effect, load=None):
         if child is None or child.version != effect.version:
             missing.append(path)
             continue
-        children = list(_payloads(child))
+        children = list(payloads(child))
         if any(document.groups for _, document in children):
             found[path] = children
         pending.extend(_links(children))

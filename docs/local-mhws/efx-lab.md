@@ -540,3 +540,20 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 2. 向 `efx_simulate`、`efx_trace`、`efx_compare` 或 `efx_render` 的 `scene.groups` 传组名或数组即可筛选主文件。多个名称取并集，空数组只留未分组的发射器。不同文件用对象单配，例如 `{"groups":{"$root":"Group_1","$root#0.0":["ShinZaku","Through"]}}`，实际名称以 `efx_groups` 为准。未知名称会报错。41 个文件有 `Group_1&&&Water` 这类组合名，要按完整名称选择。还没有来自游戏的材质、天气或 UVar 自动切换规则。
 3. 过滤在模拟前生效，关联动作、Listener 和随机数也可能受影响。`status.group_enabled` 表示是否入选，`group_source` 标出来源。`only` 仍只控制报告或绘制范围。共享的外部流体源独立播放。13 个原版文件里的某些发射器既有成员关系又设了 `ungrouped`，预览始终保留，`conflicts` 列出重叠下标。
 4. 用 `pak://11_em0156_00_052` 第 1 轨，`scene={"ground":-1.25,"stable_slots":true,"groups":{"11_em_stab_000":"Rock"}}`。只把外部命中特效改为 `Water` 或 `Snow`，第 5 帧像素相同，第 9 帧都触发两次，第 27 帧对岩石组分别有 4135 和 4252 像素变化，原样复跑五帧均为 0。`11_pl_slinger_035` 的 `$root#0.0` 选 `ShinZaku` 时保留 9 条内嵌轨道。见 `tests/efx/check_groups.py`。
+
+## 查找和修改 PtBehavior
+
+在本机的 9245 份 Wilds EFX 内发现 2914 个文件有 `PtBehavior`，共 10433 个条目，含内嵌动作 1345 条。按文件内存储次数统计，不重复展开外部引用。27 种脚本类，序列化属性可拆成 176775 个值。这里使用 EFX 的属性和本地枚举表，读取与修改均不需要游戏或托管脚本。
+
+- `efx_behavior(name="x")` 列出所有脚本的 `scope`、`container`、`item` 和类名。再加 `container`，必要时提供 `scope="$root#0.0"` 之类的内嵌地址，返回 `values`、`types` 和可用的贴花枚举。打开外链时请直接指定对应的 EFX 文件。`efx_find_examples` 的 `where` 与 `select` 可用 `PtBehavior.className`、`PtBehavior.DecalPrefab`、`PtBehavior.Extent.z` 等，查询范围仍为文件顶层。
+- `efx_set_behavior` 使用返回的键名。`efx_batch` 与 `efx_compare` 的编辑步骤使用 `op="set_behavior"`。只改已存在的属性，不补出假定的 C# 默认值。颜色可传打包整数或 4 个 RGBA 字节。原始对象和数组保持顺序。`EffectDecal_V2` 的 `VariableName` 被改名时同步更新同级的 `VariableNameHash`，除非显式给定后者。本机原版 8197 对均匹配 UTF-16LE Murmur3。
+- 示例用 `pak://11_cm_grassburn_fire` 第 4 轨。下列步骤可一起传给 `efx_batch`，作为一次撤销。下标 22 来自原版字符串，不代表它在用户覆盖列表里的排序。见 `tests/efx/check_behavior.py`。
+
+```json
+[{"op":"set_behavior","values":{
+  "ScaleXYZ.s":1.5,
+  "Extent.y":0.25,
+  "BaseColorMod":[255,0,64,128],
+  "OtherMaterialParamater.OtherMaterialParamList.OtherMaterialParamList[22].ValueF":0.5
+}}]
+```

@@ -90,7 +90,8 @@ TOOLS = {
                                             "description": "Test these .pfb or .mesh resource paths in place of "
                                                            "automatic discovery, e.g. for shared effects."}}, ["name"])),
     "efx_find_examples": ("find_examples", "Search top-level PAK containers by path substring, required and "
-                          "excluded item types, and fields. Use the returned path with efx_open. Counts are "
+                          "excluded item types, and fields. Supports PtBehavior.className and properties like "
+                          "PtBehavior.ScaleXYZ.s. Use the returned path with efx_open. Counts are "
                           "containers. Use kind=roots for the root emitter, or prefix an item or field with "
                           "root. to filter other containers by a root attribute. First use builds an in-memory index.",
                           _schema({"contains": {"type": "string"},
@@ -257,6 +258,17 @@ _MATERIAL = {"parameter": _PARAMETER, "storage": {"enum": ["Float", "Range", "Te
              "saturate": {"type": "boolean"}, "part": {"type": "string"}, "text": {"type": "string"},
              "operator": {"enum": ["Assign", "Addition", "Subtraction", "Multiplication", "Division"]}, "keys": _KEYS}
 _CLIP = {"track": _TRACK, "keys": _KEYS, "frames": _FRAMES}
+_SCOPE = {"type": "string", "description": "Effect scope, $root or an embedded PlayEmitter such as $root#1.0."}
+TOOLS["efx_behavior"] = (
+    "behavior", "List PtBehavior scripts in the open file including embedded PlayEmitter scopes. "
+    "With container, read the serialized property values, types and available decal enums. "
+    "Use the returned keys verbatim in efx_set_behavior. This does not execute managed scripts.",
+    _schema({**_AT, "scope": _SCOPE}, ["name"]))
+TOOLS["efx_set_behavior"] = (
+    "set_behavior", "Change existing PtBehavior properties by name. Use values such as "
+    "{\"Extent.x\":2.5,\"BaseColorMod\":[255,60,20,128],\"ScaleXYZ.s\":1.1}. "
+    "Nested objects use dotted names from efx_behavior. One undo step.",
+    _schema({**_AT, "scope": _SCOPE, "values": {"type": "object"}}, ["name", "container", "values"]))
 TOOLS["efx_material"] = (
     "material", "Inspect a base item's MDF overrides, available parameters, and named formulas and curve bindings. "
     "A null track indicates an unmatched material driver.",
@@ -280,7 +292,7 @@ TOOLS["efx_set_clip"] = (
 _EDITS = {"type": "array", "items": {"type": "object", "properties": {
     **_CLIP, **_MATERIAL, "action": {"type": "string"},
     "op": {"enum": ["set", "set_formula", "set_header", "set_parameter", "add_item", "remove_items", "set_clip",
-                    "set_material"]},
+                    "set_material", "set_behavior"]}, "scope": _SCOPE,
     "item": _ITEM, "items": {"type": "array", "items": _ITEM}, "type": {"type": "string"},
     "values": {"type": "object"}, "slot": {"type": "string"}, "text": {"type": ["string", "null"]},
     "kind": _ADDRESS["kind"], "container": _ADDRESS["container"]}},

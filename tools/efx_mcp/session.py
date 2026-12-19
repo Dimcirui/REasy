@@ -156,9 +156,13 @@ class Session:
         return out
 
     def container(self, name: str, kind: str, which):
+        return self._container(self._doc(name).document.effect, kind, which)
+
+    @staticmethod
+    def _container(effect, kind: str, which):
         if kind not in KINDS:
             raise AgentError(f"kind is one of {KINDS}")
-        rows = getattr(self._doc(name).document.effect, kind)
+        rows = getattr(effect, kind)
         if isinstance(which, int) or (isinstance(which, str) and which.isdigit()):
             at = int(which)
             if not 0 <= at < len(rows):
@@ -364,6 +368,13 @@ class Session:
                 break
             stack.redo()
         return {"index": stack.index(), "can_redo": stack.canRedo()}
+
+    def behavior(self, name: str, which=None, item="PtBehavior", scope="$root", kind="emitters") -> dict:
+        from .behavior import inspect
+        return inspect(self, name, kind, which, item, scope)
+
+    def set_behavior(self, name: str, which, values, item="PtBehavior", scope="$root", kind="emitters") -> dict:
+        return self.batch(name, which, [dict(op="set_behavior", kind=kind, item=item, scope=scope, values=values)])
 
     def clip(self, name: str, which, item, kind="emitters", **options) -> dict:
         from .clip import describe

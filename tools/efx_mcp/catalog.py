@@ -133,7 +133,12 @@ class Catalog:
                                 one = self.session.item(effect.emitters[root], root_item)
                             else:
                                 one = self.session.item(entry, item)
-                            values[address] = one.fields[key] if key in one.fields else one.extras[key]
+                            if one.type == "PtBehavior" and key not in one.fields and key not in one.extras:
+                                from .behavior import properties_by_name
+                                prop, part = properties_by_name(one.extras["properties"])[key]
+                                values[address] = prop[part]
+                            else:
+                                values[address] = one.fields[key] if key in one.fields else one.extras[key]
                         except (AgentError, KeyError):
                             missing[address] += 1
                     if any(k not in values or not _matches(values[k], v) for k, v in where.items()):
