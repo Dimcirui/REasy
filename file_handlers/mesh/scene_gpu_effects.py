@@ -23,6 +23,12 @@ lazy from file_handlers.mmtr.resident import UNORDERED_ACCESS
 
 
 class DeviceReplays:
+    def _probe_lighting(self, number, draw):
+        source = self.effects[number].source
+        if draw.lighting and source.lighting_probe is not None:
+            source.lighting_probe.gpu(self.lit, self.values.now.get(source.key, -1), draw,
+                                      self._replays[id(draw.run)][0])
+
     def _replay(self, number: int, draw) -> list:
         if id(draw.run) not in self._replays:
             self._replays[id(draw.run)] = [draw.run.replay(self._devices[number], draw.packed), 0, True]
@@ -119,8 +125,10 @@ class DeviceReplays:
                 plan.append(((RANGE_SRV, *place, VIEW_DIMENSIONS[resource.dimension], visibility), None,
                              () if sky is None else (sky,)))
             elif register == "t" and name in rule["none"]:
+                entry = lit.point_entry(name)
                 plan.append(((RANGE_SRV, *place, VIEW_DIMENSIONS[
-                    resource.dimension if resource.input_type == "texture" else "buffer"], visibility), None, ()))
+                    resource.dimension if resource.input_type == "texture" else "buffer"], visibility), None,
+                    () if entry is None else (entry,)))
             else:
                 raise MaterialPreviewError(QT_TRANSLATE_NOOP(
                     "MaterialPreview", "The particle lighting program {name} binds {resource}, which REasy does "
@@ -159,6 +167,7 @@ class GpuEffectDraws(EffectPhase, DeviceReplays):
                     self._steps[kind] = self._made(kind, draw)
                 if self._steps[kind] is not None and self._replayed(
                         draw, partial(self._lighted, draw.lighting) if draw.lighting else None):
+                    self._probe_lighting(kind[0], draw)
                     made.append((draw, self._steps[kind]))
             except MaterialPreviewError as exc:
                 self._steps[kind] = None

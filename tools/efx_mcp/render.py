@@ -190,7 +190,7 @@ def _near_distance(timeline, frames) -> float:
 def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch, fit: str, sample: int,
              markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None,
              global4_x: float | None = None, lighting: str | None = None, only=None, scene=None,
-             actions=None, position=None, ground_depth=False, checkerboard=False) -> dict:
+             actions=None, position=None, ground_depth=False, checkerboard=False, lighting_samples=0) -> dict:
     """``background``: [r, g, b] 0..255 behind the effect. ``exposure``: the scene's EV, whose exp2 effects multiply
     their colour by (EvPow2); the Stage's own is 0."""
     from file_handlers.mmtr import frame_clock, light_passes
@@ -227,6 +227,13 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
     if type(checkerboard) is not bool or checkerboard and held.document.effect.version != 5571972:
         raise ValueError("checkerboard requires a Wilds effect and true or false")
     environment["checkerboard"] = checkerboard
+    if type(lighting_samples) is not int or not 0 <= lighting_samples <= 32 or (
+            lighting_samples and held.document.effect.version != 5571972):
+        raise ValueError("lighting_samples accepts 0..32 for Wilds")
+    probe = None
+    if lighting_samples:
+        from .lighting import LightingProbe
+        probe = LightingProbe(frames, lighting_samples)
     overrides = player_actions(actions)
     wanted = max(_RATE, int(math.ceil((max(frames) + 1) / _RATE)) * _RATE)
     if lighting not in (None, "day_sample", "night_sample"):
@@ -262,6 +269,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         depth = stage.depth_button
         depth_enabled = depth is not None and depth.isChecked()
         previous_checker = stage.checkerboard
+        previous_probe = stage.lighting_probe
         state = stage.state
         previous_timer, previous_stable = state.mesh_timer, state.stable_slots
         previous_stencil = state.collision_stencil
@@ -287,6 +295,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             if depth is not None:
                 depth.setChecked(ground_depth)
             stage.checkerboard = checkerboard
+            stage.lighting_probe = probe
             state.mesh_timer, state.stable_slots = setup["mesh_timer"], setup["stable_slots"]
             state.collision_stencil = setup["collision_stencil"]
             state.fluid_sources = setup.get("fluid_sources", ())
@@ -309,6 +318,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             if depth is not None:
                 depth.setChecked(depth_enabled)
             stage.checkerboard = previous_checker
+            stage.lighting_probe = previous_probe
             state.mesh_timer, state.stable_slots = previous_timer, previous_stable
             state.collision_stencil = previous_stencil
             state.fluid_sources = previous_sources
@@ -441,6 +451,7 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
                                  "position": np.asarray(camera.pos).tolist()},
                       "particles": int(len(_points(timeline, [frame]))),
                       "pixels": pixels(box[0], stage.checkerboard, source),
+                      **({"particle_lighting": stage.lighting_probe.at(frame)} if stage.lighting_probe else {}),
                       "draws": {key: len(getattr(timeline, key)[frame])
                                 for key in ("draws", "gpu_draws", "mesh_draws", "decal_draws", "subscene_draws",
                                             "point_lights")

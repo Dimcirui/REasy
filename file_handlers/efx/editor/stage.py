@@ -151,6 +151,7 @@ class StagePanel(QWidget):
         row.addWidget(self.height)
         self.depth_button = None
         self.checkerboard = False
+        self.lighting_probe = None
         if state.rules.version == 5571972:
             self.depth_button = tool_button("grid", self.tr(
                 "Write the ground to scene depth for soft particles and contact effects. "
@@ -575,7 +576,8 @@ class StagePanel(QWidget):
         receiver = self.state.world if any(timeline.decal_draws) or any(timeline.point_lights) else None
         return SceneEffectSource(_EFFECT, context.game, frames, timeline.packs.rule, host.resolve_resource,
                                  timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource, depth,
-                                 self.checkerboard, timeline.decal_draws, receiver, timeline.point_lights),
+                                 self.checkerboard, timeline.decal_draws, receiver, timeline.point_lights,
+                                 self.lighting_probe),
 
     def _played(self) -> None:
         timeline, shots = self.shown(), self.shots()

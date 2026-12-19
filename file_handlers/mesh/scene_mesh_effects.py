@@ -226,6 +226,8 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             if draw.run is not None and self._steps[kind] and not self._replayed(
                     draw, partial(self._lighted, draw.lighting) if draw.lighting else None):
                 continue
+            if draw.run is not None and self._steps[kind]:
+                self._probe_lighting(kind[0], draw)
             frame = self._now[0][kind[0]]
             made.append((draw, list((self._steps[kind] or {}).get((draw.ring, draw.ring >= 0 and (
                 draw.previous or self._shown.get(kind) != frame - 1)), ()))))

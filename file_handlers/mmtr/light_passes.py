@@ -531,6 +531,7 @@ class LightPasses:
         self._sky, self._sky_texture = None if light is None else light.sky, None
         self.light: Light | None = None
         self.point_lights = None
+        self._readbacks = {}
         self.programs = []
         documents = {}
         for item in catalog.passes:
@@ -995,6 +996,7 @@ class LightPasses:
         self._prepassing.clear()
         self._added.clear()
         self._phase_reads.clear()
+        self._readbacks.clear()
         self.point_lights = None
         self.scene = None
 
@@ -1170,7 +1172,12 @@ class LightPasses:
         """Whether frames carry passes' outputs to the next: frames of the same inputs may differ."""
         return bool(self._carried)
 
+    def read_after_frame(self, buffer: int, receive: Callable[[bytes], None]) -> None:
+        """Optional diagnostics for passes which write during this draw."""
+        self._readbacks.setdefault(buffer, []).append(receive)
+
     def drawn(self, light: Light, after: Callable[[int], list[int]]) -> None:
+        self._readbacks.clear()
         self.light, self.scene.exposure = light, light.exposure
         # The frame's passes read history no frame left, zeros: no frame of the game's.
         self.from_zeros = self.carries and self._unwritten
@@ -1186,7 +1193,13 @@ class LightPasses:
         pending.extend([self.device.copy(self.contents(Source("history", value), self.end), self.outputs[value])
                         for value in self._carried])
         self._unwritten = False
-        scene.finish()
+        if not self._readbacks:
+            scene.finish()
+        else:
+            requested, self._readbacks = self._readbacks, {}
+            for callbacks, data in zip(requested.values(), scene.finish(list(requested)), strict=True):
+                for receive in callbacks:
+                    receive(data)
 
 
 @dataclass(frozen=True, slots=True)

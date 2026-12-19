@@ -54,6 +54,7 @@ class SceneEffectSource:
     decals: Sequence[Sequence] = ()
     decal_ground: float | None = None
     point_lights: Sequence[Sequence] = ()
+    lighting_probe: object | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -232,8 +233,11 @@ def lighting_dispatch(lit, programs, rule: Mapping, capacity: int, owner: int) -
                 sky,)))
         elif resource.register_class == "t" and (name == rule["records"] or name in rule["none"]):
             dimension = resource.dimension if resource.input_type == "texture" else "buffer"
-            tables.append((RANGE_SRV, *place, VIEW_DIMENSIONS[dimension], visibility, () if name != rule[
-                "records"] else ((0, 0, lit.stride(resource, contract), held),)))
+            # The same LightInfo count drives deferred, forward and particle
+            # lighting. A null LightParameterSRV discards all local lights.
+            entry = (0, 0, lit.stride(resource, contract), held) if name == rule["records"] else lit.point_entry(name)
+            tables.append((RANGE_SRV, *place, VIEW_DIMENSIONS[dimension], visibility,
+                           () if entry is None else (entry,)))
         elif resource.register_class == "u" and name == rule["results"]:
             tables.append((RANGE_UAV, *place, _UAV_DIMENSIONS["buffer"], visibility,
                            ((0, 0, lit.stride(resource, contract), results),)))
@@ -333,6 +337,9 @@ class LitFrames:
                                                          for index in range(len(self.effects))))):
                     self.lit.device.scene.run(lighting + fed, [])
         steps = lighting + self._fed(self._now)
+        for number, effect in enumerate(self.effects):
+            if (probe := effect.source.lighting_probe) is not None:
+                probe.cpu(self.lit, number, self._now, self.results)
         self._last.update((number, frame) for number, frame in enumerate(self._now[0]) if frame >= 0)
         return steps
 
@@ -496,7 +503,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             return False
         if len(effects) != len(old) or any(
                 new.source.game != held.source.game or new.source.rule != held.source.rule
-                or new.subscene != held.subscene
+                or new.subscene != held.subscene or new.source.lighting_probe is not held.source.lighting_probe
                 or new.source.ground_depth != held.source.ground_depth or new.source.checkerboard != held.source.checkerboard
                 for new, held in zip(effects, old)):
             return False

@@ -12,7 +12,7 @@ from .session import AgentError, plain
 from .trace import frame_numbers
 
 RENDER = ("width", "height", "yaw", "pitch", "position", "zoom", "background", "exposure", "global4_x",
-          "lighting", "ground_depth", "checkerboard", "only")
+          "lighting", "ground_depth", "checkerboard", "only", "lighting_samples")
 
 
 def _rgb(path):
@@ -112,7 +112,8 @@ def _changes(before, after, epsilon):
 
     for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss", "fluid",
                 "surface", "cpu_events", "point_list", "gpu_items", "gpu_emitter", "gpu_unavailable", "bolt_impacts",
-                "subscene_draws", "parameters", "terminal_joint", "expressions", "instances", "wind_field"):
+                "subscene_draws", "parameters", "terminal_joint", "expressions", "instances", "wind_field",
+                "particle_lighting"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -221,10 +222,13 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
             row.update(status=trace["status"], scene=trace["scene"])
             for current in trace["samples"]:
                 at = current["frame"]
+                if "particle_lighting" in images.get(at, {}):
+                    current = current | {"particle_lighting": images[at]["particle_lighting"]}
                 entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener",
                                                  "hqss", "fluid", "surface", "cpu_events", "point_list",
                                                  "gpu_emitter", "gpu_unavailable", "bolt_impacts", "subscene_draws",
-                                                 "parameters", "terminal_joint", "expressions", "instances", "wind_field")
+                                                 "parameters", "terminal_joint", "expressions", "instances", "wind_field",
+                                                 "particle_lighting")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
                 if "constant_source" in current:
