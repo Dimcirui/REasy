@@ -12201,11 +12201,14 @@ void put_vertex(std::vector<uint32_t>& out, const RibbonVertex& v) {
                            v.grid[0] | v.grid[1] << 16, v.octahedral});
 }
 
-void write_ribbon(const RibbonDraw& r, bool quad, bool lit, uint32_t first, uint32_t base,
+void write_ribbon(const RibbonDraw& r, bool quad, bool lit, bool atlas, uint32_t first, uint32_t base,
                   const std::array<uint32_t, 20>& head, std::vector<uint32_t>& vertices,
                   std::vector<uint16_t>& indices, std::vector<uint32_t>& records, uint32_t* feed) {
     const size_t n = r.points.size();
-    const uint32_t side = 1u << r.light, per = quad ? 5 : 2;
+    // Wilds atlas shaders use SV_VertexID modulo 4 (5 for QuadPolygon).
+    // Give each segment its own corners, even along a continuous strip.
+    const bool separate = quad || atlas;
+    const uint32_t side = 1u << r.light, per = quad ? 5 : separate ? 4 : 2;
     const uint32_t total = side == 1 ? (uint32_t)n - 1 : ((side - 1) * ((uint32_t)n - 1) + 1) * side;
     const auto fed = [&]() {
         const uint32_t k = (uint32_t)(records.size() / 20) - first;
@@ -12219,17 +12222,20 @@ void write_ribbon(const RibbonDraw& r, bool quad, bool lit, uint32_t first, uint
             a0[k] = (r.shift ? r.shift[i][k] : ZERO) + p0.position[k];
             a1[k] = p1.position[k] + (r.shift ? r.shift[last ? i : i + 1][k] : ZERO);
         }
-        if (!(quad && last)) {
+        if (!(separate && last)) {
             if (quad) {
                 for (const uint32_t at : {0u, 1u, 4u, 3u, 0xffffu, 0u, 2u, 4u, 3u, 0xffffu})
                     indices.push_back((uint16_t)(at == 0xffffu ? at : base + at));
+            } else if (atlas) {
+                for (uint32_t k = 0; k < 4; ++k) indices.push_back((uint16_t)(base + k));
+                indices.push_back(0xffff);
             } else {
                 indices.push_back((uint16_t)base);
                 indices.push_back((uint16_t)(base + 1));
             }
             base += per;
             std::array<RibbonVertex, 5> group{};
-            for (uint32_t k = 0; k < (quad ? 4u : 2u); ++k) {
+            for (uint32_t k = 0; k < (separate ? 4u : 2u); ++k) {
                 const bool far = k >= 2;
                 const Vec& anchor = far ? a1 : a0;
                 const RibbonPoint& point = far ? p1 : p0;
@@ -12238,12 +12244,12 @@ void write_ribbon(const RibbonDraw& r, bool quad, bool lit, uint32_t first, uint
                 group[k].color = multiplied(r.color, point.color);
                 group[k].octahedral = octahedral(point.tangent);
             }
-            for (uint32_t k = 0; k < (quad ? 4u : 2u); k += 2) {
+            for (uint32_t k = 0; k < (separate ? 4u : 2u); k += 2) {
                 const RibbonPoint& point = k ? p1 : p0;
                 const float scaled = point.scale * r.size_x;
                 const uint32_t lo = half_of(-scaled * r.basing) | half_of(-r.size_y) << 16;
                 const uint32_t hi = half_of((ONE - r.basing) * point.scale * r.size_x) | half_of(r.size_y) << 16;
-                paired(group[k], group[k + 1], r, point, i, lo, hi);
+                paired(group[k], group[k + 1], r, point, i + (atlas && !quad && k ? 1 : 0), lo, hi);
             }
             if (quad) group[4] = centred(r, p0, p1, a0, a1);
             for (uint32_t k = 0; k < per; ++k) {
@@ -12256,6 +12262,19 @@ void write_ribbon(const RibbonDraw& r, bool quad, bool lit, uint32_t first, uint
                 }
                 put_vertex(vertices, group[k]);
             }
+        }
+        if (atlas) {
+            if (last) continue;
+            Vec centre{};
+            for (size_t k = 0; k < 3; ++k) centre[k] = (a0[k] + a1[k]) * HALF + r.offset[k];
+            const float width = std::max(std::abs(p0.scale), std::abs(p1.scale)) * std::abs(r.size_x);
+            const float span = length(a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]);
+            const float radius = length(width * std::max(r.basing, ONE - r.basing), span * HALF, ZERO);
+            // The top/bottom gutter copies from the previous/next cell in
+            // ParticleInfo order. A split or a different particle is a break.
+            const uint32_t edges = (i ? 0x100u : 0u) | (i + 2 < n ? 0x200u : 0u);
+            atlas_particle(records, centre, width, span, radius, r.moved, edges, 1u << 16);
+            continue;
         }
         if (!lit) continue;
         std::array<uint32_t, 20> rec = head;
@@ -12294,7 +12313,7 @@ void write_ribbon(const RibbonDraw& r, bool quad, bool lit, uint32_t first, uint
             }
         }
     }
-    if (!quad) indices.push_back(0xffff);
+    if (!separate) indices.push_back(0xffff);
 }
 
 struct RibbonSlot {
@@ -12456,6 +12475,11 @@ PyObject* motion_ribbons(Motion* self, PyObject* args) {
         if (lit && !PyArg_ParseTuple(lighting, "IIfffIIffff", &level, &mark, &ratios[0], &ratios[1], &ratios[2],
                                      &tone, &tail, &offset[0], &offset[1], &offset[2], &offset[3]))
             throw Raised{};
+        const bool atlas = lit && (flags & 512);
+        if (atlas) {
+            level = 0;
+            per = 0;
+        }
         std::array<uint32_t, 20> head{};
         head[3] = (tone & 0xff) << 16 | (mark & 0xff) << 24;
         for (size_t at = 0; at < 3; ++at) head[16 + at] = raw(ratios[at]);
@@ -12506,6 +12530,10 @@ PyObject* motion_ribbons(Motion* self, PyObject* args) {
             for (int part = 0; part < (s.split ? 2 : 1); ++part) {
                 std::vector<RibbonPoint>& points = part ? s.second : s.points;
                 if (points.empty()) continue;
+                // Sort ranges and vertex indices are both 16-bit. Ask the
+                // caller for the original strip if expansion cannot fit.
+                if (atlas && indices.size() + (points.size() - 1) * (flags & 16 ? 10 : 5) > 0xffff)
+                    Py_RETURN_NONE;
                 const size_t start = part ? from + (size_t)per - last : from;
                 if (lit && per > 0 && (start + counted(points.size()) > entries.size() || part && last > (size_t)per))
                     throw Fault{"a ribbon's temporal lighting entries run past the emitter's"};
@@ -12513,8 +12541,9 @@ PyObject* motion_ribbons(Motion* self, PyObject* args) {
                 if (s.split) d.attribute = d.attribute & ~2u | (uint32_t)part << 1;
                 d.points = std::move(points);
                 const uint32_t first = (uint32_t)indices.size();
-                write_ribbon(d, flags & 16, lit, (uint32_t)(records.size() / 20), (uint32_t)(vertices.size() / 12),
-                             head, vertices, indices, records, lit && per > 0 ? entries.data() + start : nullptr);
+                write_ribbon(d, flags & 16, lit, atlas, (uint32_t)(records.size() / (atlas ? 12 : 20)),
+                             (uint32_t)(vertices.size() / 12), head, vertices, indices, records,
+                             lit && per > 0 ? entries.data() + start : nullptr);
                 const Mat& final = engine.context.final;
                 sorts.insert(sorts.end(), {raw(d.centre[0] - final[12]), raw(d.centre[1] - final[13]),
                                            raw(d.centre[2] - final[14]), (d.color >> 8 & 0xff0000u) | first,
@@ -15045,7 +15074,7 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     if (!module) return nullptr;
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
         PyModule_AddIntConstant(module, "LOCAL_WIND", 1) < 0 ||
-        PyModule_AddIntConstant(module, "PARTICLE_ATLAS", 1) < 0 ||
+        PyModule_AddIntConstant(module, "PARTICLE_ATLAS", 2) < 0 ||
         PyModule_AddIntConstant(module, "POINT_CLOUD", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_IMPACT", 1) < 0 ||

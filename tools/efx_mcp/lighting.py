@@ -17,10 +17,10 @@ class LightingProbe:
         held = self.results.get(frame, {})
         return plain([held[key] for key in sorted(held)], None)
 
-    def _save(self, frame, family, draw, count, rows, ordinal=0):
+    def _save(self, frame, family, draw, count, rows, ordinal=0, **details):
         key = (family, draw.top_index, draw.track, str(draw.program), ordinal)
         self.results[frame][key] = dict(family=family, emitter=draw.top_index, track=draw.track,
-                                        program=draw.program, count=count, records=rows)
+                                        program=draw.program, count=count, records=rows, **details)
 
     def atlas(self, atlas, number, frame, current):
         from file_handlers.mesh.scene_effect_atlas import RECORD, rectangle
@@ -40,6 +40,8 @@ class LightingProbe:
             pixels = np.frombuffer(reads["image"], "<f2").reshape(*atlas.size[::-1], 4)
             for kind, draw, first in selected:
                 count, rows = len(draw.atlas_records) // RECORD, []
+                words = indices[first:first + count]
+                levels = np.bincount(words[words != 0xffffffff] >> 30, minlength=4).tolist()
                 for i in range(min(count, self.limit)):
                     pos = i * RECORD
                     word = int(indices[first + i])
@@ -48,13 +50,18 @@ class LightingProbe:
                                  size=struct.unpack_from("<2f", draw.atlas_records, pos + 16),
                                  offset=struct.unpack_from("<3f", draw.atlas_records, pos + 32),
                                  allocated=box is not None)
+                    if draw.stride:
+                        flags = struct.unpack_from("<I", draw.atlas_records, pos + 12)[0]
+                        entry.update(previous=bool(flags & 256), following=bool(flags & 512))
                     if box:
                         x, y, w, h = box
                         area = pixels[y:y + h, x:x + w, :3].astype(np.float32)
                         entry.update(level=word >> 30, rect=box, center=area[h // 2, w // 2].tolist(),
+                                     nonzero=int(np.count_nonzero(np.any(area != 0, axis=2))),
                                      mean=area.mean(axis=(0, 1)).tolist(), peak=area.max(axis=(0, 1)).tolist())
                     rows.append(entry)
-                self._save(frame, "atlas", draw, count, rows, kind.seen)
+                self._save(frame, "atlas", draw, count, rows, kind.seen, atlas_program=draw.atlas_program,
+                           texture_size=atlas.size, levels=levels, unallocated=count - sum(levels))
 
         atlas.lit.read_after_frame(atlas.indices, lambda data: receive("indices", data))
         atlas.lit.read_after_frame(atlas.filtered[1], lambda data: receive("image", data))

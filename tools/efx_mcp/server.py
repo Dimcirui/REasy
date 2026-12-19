@@ -269,7 +269,9 @@ TOOLS = {
                             "sample": {"type": "integer"}, "markers": {"type": "boolean"},
                             "lighting_samples": {"type": "integer", "minimum": 0, "maximum": 32,
                                                  "description": "Wilds only. Read this many samples per particle "
-                                                 "lighting draw after rendering. Zero disables readback."},
+                                                 "lighting draw after rendering. Atlas samples include filtered RGB, "
+                                                 "tile bounds, adjacent segments and nonzero texel count. Zero "
+                                                 "disables readback."},
                             "checkerboard": {"type": "boolean", "description": "Wilds only. Draw alternating tiles "
                                              "behind effects so distortion and other scene sampling are visible."},
                             "ground_depth": {"type": "boolean",

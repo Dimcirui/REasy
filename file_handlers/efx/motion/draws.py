@@ -577,12 +577,12 @@ def packed(motion, packs: Packs) -> list[str]:
             ) + motion.unported + unported(items, rule)
 
 
-def atlas_shader(motion, rule, key):
+def atlas_shader(motion, rule, key, version=1):
     per = rule["perpixel"]
     if not per.get("atlas") or not all(key >> bit & 1 for bit in per["bits"]):
         return 0
     import fastparticles
-    if not getattr(fastparticles, "PARTICLE_ATLAS", False):
+    if getattr(fastparticles, "PARTICLE_ATLAS", 0) < version:
         return 0
     shader = rule["shader"]
     slot = per["slots"][bool(motion.constant.inputs[per["switch"]])]
@@ -819,15 +819,16 @@ def trail_geometry(emitter, rule: dict, material: bytes, per: int) -> tuple[byte
         motion.keys.index(trails["scroll"]) if trails["scroll"] in motion.keys else -1, per))
 
 
-def ribbon_geometry(emitter, rule: dict, material: bytes, per: int) -> tuple[bytes, bytes, bytes, list[int], bytes,
-                                                                             bytes]:
+def ribbon_geometry(emitter, rule: dict, material: bytes, per: int, atlas=False, quad=None) -> tuple | None:
     motion, ribbons = emitter.motion, rule["ribbons"]
-    flags = sum(passes(test, {}, motion.words) << bit for bit, test in ribbons["flags"]) | (
-        struct.unpack_from("<Q", material)[0] >> ribbons["quad"] & 1) << 4
+    if quad is None:
+        quad = struct.unpack_from("<Q", material)[0] >> ribbons["quad"] & 1
+    flags = sum(passes(test, {}, motion.words) << bit for bit, test in ribbons["flags"]) | quad << 4
     scroll, unit = (motion.keys.index(name) if name in motion.keys else -1 for name in ribbons["steps"])
-    return _stripped(emitter, motion.engine.ribbons(
-        *_strips(emitter), flags, lit_head(motion, material, rule["lighting"]), scroll, unit, ribbons["basing"],
-        per))
+    made = motion.engine.ribbons(*_strips(emitter), flags | (512 if atlas else 0),
+                                 lit_head(motion, material, rule["lighting"], atlas), scroll, unit, ribbons["basing"],
+                                 per)
+    return _stripped(emitter, made) if made is not None else None
 
 
 def ribbon_feed(motion, rule: dict, part: str, number: int, capacity: int) -> tuple | None:
@@ -848,19 +849,41 @@ def ribbon_drawn(run, packs: Packs, emitters: dict, part: str) -> EffectDraw | N
     emitter, rule = run.emitter, packs.rule
     motion = emitter.motion
     material = motion.material.current(motion.instances, motion.engine.final(), 0)
+    key, stride = struct.unpack_from("<Q", material)[0], rule[part]["stride"]
+    custom = passes(rule["material"][part], {}, motion.words)
+    atlas = atlas_shader(motion, rule, key, 2) if part == "ribbons" and not custom else 0
     feed = ribbon_feed(motion, rule, part, emitters.setdefault(id(emitter), (emitter, len(emitters)))[1],
                        len(emitter.particles))
-    geometry = {"ribbons": ribbon_geometry, "trails": trail_geometry}[part]
-    vertices, indices, lights, slots, entries, sorts = geometry(emitter, rule, material, feed[2] if feed else 0)
+    per = feed[2] if feed else 0
+    if part == "trails":
+        made = trail_geometry(emitter, rule, material, per)
+    else:
+        quad = None
+        if (not custom and motion.rules.get("borrower") == 5571972
+                and all(key >> bit & 1 for bit in rule["perpixel"]["bits"])):
+            # The Wilds lighting VS addresses corners by vertex ID % 5 (QD) or & 3.
+            # Some Strain ribbons set the material bit but select a four-corner program.
+            shader = rule["shader"]
+            path = packs.path(motion.constant.items[shader["item"]][shader["pack"]])
+            quad = path.rsplit("/", 1)[-1].split(".", 1)[0].endswith("qd")
+            if quad != (key >> rule["ribbons"]["quad"] & 1):
+                note = f"quadPolygonRibbon: selected Wilds lighting shader uses {5 if quad else 4} vertices per segment"
+                if note not in emitter.approximations:
+                    emitter.approximations.append(note)
+        made = ribbon_geometry(emitter, rule, material, 0, True, quad) if atlas else None
+        if made is None:
+            atlas = 0
+            made = ribbon_geometry(emitter, rule, material, per, False, quad)
+    vertices, indices, lights, slots, entries, sorts = made
     if not vertices:
         return None
-    key, stride = struct.unpack_from("<Q", material)[0], rule[part]["stride"]
+    records, lights = (lights, b"") if atlas else (b"", lights)
     mode = sorting(rule, key)
     order = strip_order(sorts, mode) if mode else b""
     columns = motion.vertices(slots, [emitter.particles[slot].alpha for slot in slots], emitter.sequence, True)
     header = struct.pack("<IIQ", 0, len(emitter.particles), 0) + motion.headers
     temporal_ = (*feed[:4], entries) if feed and lights else None
-    if passes(rule["material"][part], {}, motion.words):
+    if custom:
         mdf, program, textures, rows, user = material_parts(emitter, rule, key, slots)
         return EffectDraw(run.track.index, mdf, program, 0, vertices, bytes(motion.constant.data), columns, header,
                           textures, b"", lights, temporal_, indices=indices, material=mdf, rows=rows, user=user,
@@ -874,7 +897,7 @@ def ribbon_drawn(run, packs: Packs, emitters: dict, part: str) -> EffectDraw | N
         options["layer"] = "early"
     return EffectDraw(run.track.index, pack, program, 0, vertices, bytes(motion.constant.data), columns, header,
                       textures, b"", lights, temporal_, precalc, lit_target, indices, stride=stride, sorting=mode,
-                      order=order, **options)
+                      order=order, atlas_program=atlas, atlas_records=records, **options)
 
 
 def programmed(motion, packs: Packs, key: int) -> tuple[str, int, tuple, int, bool]:
