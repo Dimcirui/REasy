@@ -200,6 +200,16 @@ def tracked(tracks: list[Track]):
             yield from tracked(nested)
 
 
+def stream_keys(tracks, parent):
+    """Keep siblings independent when a comparison enables another action or emitter."""
+    for track in tracks:
+        path = f"{parent}/{track.group_source}:{track.index}"
+        yield track, (path, 0)
+        for launch in track.launches():
+            for number, (_, nested, _) in enumerate(launch.plays):
+                yield from stream_keys(nested, f"{path}/{launch.item.type}:{number}")
+
+
 def idle(items: dict[str, dict], rules: dict) -> bool:
     return not any(name in items for name in ("Spawn", *rules["fluids"]["kinds"], *rules["fluids"]["slotted"]))
 
@@ -375,7 +385,8 @@ class Timeline:
                  enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None,
                  subscene_draws=(), light_scale=None, parameter_curves=None, local_wind=True, wind_inputs=None,
                  indirect=None, clusters=False, cluster_origin="authored", radial_blur=False, camera_shake=False,
-                 collision_material=None, dynamic_colliders=True, colliders=(), collider_inputs=None):
+                 collision_material=None, dynamic_colliders=True, colliders=(), collider_inputs=None,
+                 independent_seeds=False):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -433,6 +444,7 @@ class Timeline:
         self.cluster_origin = cluster_origin
         self.subscene_draws = subscene_draws
         self.tracks = self.describe(effect)
+        self.streams = dict(stream_keys(self.tracks, f"EFX/{sample}")) if independent_seeds else None
         for root in self.tracks:
             for track in tracked([root]):
                 track.top_index = root.index
@@ -877,7 +889,14 @@ class Timeline:
                 strike.item.fields, items[rules["branch"]["type"]])
         unplaced = self.motion is not None and launched in (*self.motion.rules["unplaced"], REFUSED)
         params = track.parameters or self.parameters[()]
-        made = EmitterRun(items, rules, self.source, count, self.player, params.externs, params.values, track,
+        source = self.source
+        if self.streams is not None:
+            path, index = self.streams[track]
+            self.streams[track] = path, index + 1
+            # Distinguish created pool entries. Reusing one keeps its current
+            # stream, including the game's normal restart and fixed-seed rules.
+            source = Stream(name_hash(f"{path}/{index}") or 1, rules["seed"]["bits"])
+        made = EmitterRun(items, rules, source, count, self.player, params.externs, params.values, track,
                           launcher, brancher, collider, None if unplaced else params.motion, params.lanes,
                           launched is not None and embedded, impact)
         if self.decal_source is not None and self.motion is not None and "PtBehavior" in items:

@@ -776,6 +776,7 @@ class TimelinePanel(QWidget):
             resources=library.resource if staged else None, mirror=staged and self.state.mirror,
             world=self.state.world, solid=self.state.solid, wind=self.state.wind, mesh_timer=self.state.mesh_timer,
             stable_slots=self.state.stable_slots, collision_stencil=self.state.collision_stencil,
+            independent_seeds=self.state.independent_seeds,
             enabled_parts=self.state.enabled_parts if staged else None,
             point_clouds=self.state.point_clouds if staged else None,
             enemy=self.state.enemy if staged else None,

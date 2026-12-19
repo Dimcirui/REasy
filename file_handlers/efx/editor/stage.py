@@ -300,8 +300,13 @@ class StagePanel(QWidget):
         stable = menu.addAction(self.tr("Stable GPU slots"))
         stable.setCheckable(True)
         stable.setChecked(self.state.stable_slots)
-        stable.setToolTip(self.tr("Prefer low free slots for GPU bursts. Some effects can still vary between runs."))
+        stable.setToolTip(self.tr("Prefer low GPU slots and order rigid particle contacts by slot."))
         stable.toggled.connect(self._stable_slots)
+        streams = menu.addAction(self.tr("Independent emitter seeds"))
+        streams.setCheckable(True)
+        streams.setChecked(self.state.independent_seeds)
+        streams.setToolTip(self.tr("Give each emitter its own random stream to isolate edits. Changes the baseline."))
+        streams.toggled.connect(self._independent_seeds)
         checker = menu.addAction(self.tr("Checkerboard background"))
         checker.setCheckable(True)
         checker.setToolTip(self.tr("Show distortions and scene sampling on a contrasting reference pattern."))
@@ -589,6 +594,10 @@ class StagePanel(QWidget):
 
     def _stable_slots(self, on: bool) -> None:
         self.state.stable_slots = on
+        self.state.staging.emit()
+
+    def _independent_seeds(self, on: bool) -> None:
+        self.state.independent_seeds = on
         self.state.staging.emit()
 
     def _mirror(self, on: bool) -> None:

@@ -63,7 +63,7 @@ def inputs(version, scene=None):
                 "groups", "parameters", "decals", "lights", "light_scale", "subscene_sources",
                 "local_wind", "wind_sources", "indirect", "particle_atlas", "clusters", "cluster_origin",
                 "radial_blur", "camera_shake", "collision_material", "dynamic_colliders", "collider_sources",
-                "colliders")
+                "colliders", "independent_seeds")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
@@ -150,6 +150,9 @@ def inputs(version, scene=None):
     stable = scene.get("stable_slots", False)
     if type(stable) is not bool or "stable_slots" in scene and not wilds:
         raise ValueError("stable_slots requires a Wilds effect and true or false")
+    independent = scene.get("independent_seeds", False)
+    if type(independent) is not bool or "independent_seeds" in scene and not wilds:
+        raise ValueError("independent_seeds requires a Wilds effect and true or false")
     timer = scene.get("mesh_timer", "emitter")
     if timer not in ("emitter", "particle") or "mesh_timer" in scene and not wilds:
         raise ValueError("mesh_timer requires a Wilds effect and 'emitter' or 'particle'")
@@ -186,6 +189,7 @@ def inputs(version, scene=None):
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
                  stable_slots=stable, collision_stencil=stencil, solid=solid, local_wind=local_wind, **linked,
+                 independent_seeds=independent,
                  collision_material=surface,
                  dynamic_colliders=dynamic, colliders=colliders,
                  point_clouds=clouds, enemy=enemy, groups=groups, decals=decals, light_scale=scale if lights else None,
@@ -210,4 +214,5 @@ def inputs(version, scene=None):
                  **({"enabled_parts": scene["enabled_parts"]} if "enabled_parts" in scene else {}),
                  **({"point_clouds": clouds.values} if clouds is not None else {}),
                  **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil,
+                     "independent_seeds": independent,
                      "local_wind": local_wind, "particle_atlas": atlas} if wilds else {})))

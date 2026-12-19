@@ -264,6 +264,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if emitter is not None and document.effect.version == 5571972:
+            row["seeds"] = dict(seed=emitter.seeds.seed, state=emitter.seeds.state)
         if root is not None:
             row["children"] = descendants.record(root, materials, ribbons)
         if emitter is not None and (bodies := emitter.collider_field) is not None:

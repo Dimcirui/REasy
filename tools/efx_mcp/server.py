@@ -120,6 +120,8 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                                          "0-15 select ignoreStencilValue bits. 16 selects ignoreSkinnedMesh."},
     "stable_slots": {"type": "boolean", "description": "Prefer lower free Wilds GPU slots and process rigid "
                      "particle contacts in slot order. Off by default. Other sources of randomness can remain."},
+    "independent_seeds": {"type": "boolean", "description": "Give each Wilds emitter instance a separate random "
+                          "stream for comparisons. Changes the baseline. Off by default."},
     "owner": {"type": "object", "description": "Frame -> translation [x,y,z] or a 4x4 row-vector transform. "
                                                 "The Stage interpolates between keys."},
     "owner_mesh": {"type": "string", "description": "Wilds mesh resource path for MeshEmitter and bind-pose "

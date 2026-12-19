@@ -114,7 +114,7 @@ def _changes(before, after, epsilon):
                 "surface", "cpu_events", "point_list", "gpu_items", "gpu_emitter", "gpu_unavailable", "bolt_impacts",
                 "subscene_draws", "parameters", "terminal_joint", "expressions", "instances", "wind_field",
                 "collision_influence", "vortexel_colliders", "vortexel_pairs", "particle_lighting", "radial_pass",
-                "shaken_camera", "children"):
+                "shaken_camera", "children", "seeds"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -240,7 +240,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                                                  "gpu_emitter", "gpu_unavailable", "bolt_impacts", "subscene_draws",
                                                  "parameters", "terminal_joint", "expressions", "instances", "wind_field",
                                                  "collision_influence", "vortexel_colliders", "vortexel_pairs",
-                                                 "particle_lighting", "children")
+                                                 "particle_lighting", "children", "seeds")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
                 if "constant_source" in current:

@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 
 from stock import Stock, VERSION
 from check_catalog import stdio
 from file_handlers.efx.codec import write_effect
 from file_handlers.efx.document import EfxDocument
+from tools.efx_mcp.scene import inputs
 from tools.efx_mcp.session import AgentError
 
 
@@ -62,6 +64,41 @@ class ChildTests(unittest.TestCase):
         self.assertTrue(held["particles"][0]["camera_shake"])
         other = self.s.trace("x", 19, [5], children=selected, scene=env | dict(ground=None))
         self.assertEqual(other["samples"][0]["children"][0]["running"], 0)
+
+    def test_seed_isolation(self):
+        self.load(HIT)
+        def sibling(sample=0, **scene):
+            selected = dict(scope=SHAKE["scope"], container=6)
+            r = self.s.trace("x", 1, [0, 2], scene=dict(stable_slots=True, **scene),
+                             sample=sample, children=selected, limit=1)
+            return [(t["seeds"], t["children"][0]["instances"][0]) for t in r["samples"]]
+        shared = sibling()
+        self.assertEqual(shared, sibling(independent_seeds=False))
+        frozen = sibling(independent_seeds=True)
+        self.assertNotEqual(frozen[0][0], sibling(17, independent_seeds=True)[0][0])
+        self.s.batch("x", 1, [ENABLE])
+        self.assertNotEqual(shared[0][1]["seeds"], sibling()[0][1]["seeds"])
+        self.assertEqual(frozen, sibling(independent_seeds=True))
+        self.s.undo("x")
+        self.assertEqual(shared, sibling())
+        with self.assertRaises(ValueError):
+            inputs(VERSION, {"independent_seeds": 1})
+
+    def test_mask_render(self):
+        before = self.load(HIT)
+        scene = dict(stable_slots=True, independent_seeds=True, camera_shake=True)
+        variants = [dict(edits=[ENABLE], scene=dict(camera_shake=enabled)) for enabled in (True, False)]
+        with tempfile.TemporaryDirectory() as out:
+            q = self.s.compare("x", 1, [0, 8], variants, scene=scene, children=SHAKE, out=out,
+                               render=dict(position=[0, 0, 5], yaw=0, pitch=0, width=480, height=270,
+                                           background=[80, 80, 80], only=[]))
+        on, off = q["variants"]
+        for i, repeat in enumerate(q["repeat"]["samples"]):
+            self.assertEqual(repeat["pixels"]["changed"], 0)
+            self.assertGreater(on["samples"][i]["pixels"]["changed"], 500)
+            self.assertEqual(off["samples"][i]["pixels"]["changed"], 0)
+            self.assertEqual(off["samples"][i]["children"][0]["running"], 1)
+        self.assertEqual(before, self.data())
 
     def test_gpu_child(self):
         self.load(MESH)

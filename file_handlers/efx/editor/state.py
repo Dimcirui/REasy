@@ -50,6 +50,7 @@ class EditorState(QObject):
         self.dynamic_colliders = True
         self.collider_sources = self.colliders = ()
         self.stable_slots = False
+        self.independent_seeds = False
         self.collision_stencil = 0
         self.collision_material = None
         self.fluid_sources = ()

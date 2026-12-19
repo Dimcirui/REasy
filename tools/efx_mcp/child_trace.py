@@ -120,6 +120,8 @@ class ChildTrace:
                 continue
             emitter = run.emitter
             entry = dict(via=path, active=bool(emitter.drawn), backend="gpu" if emitter.gpu is not None else "cpu")
+            if self.wilds:
+                entry["seeds"] = dict(seed=emitter.seeds.seed, state=emitter.seeds.state)
             row["instances"].append(entry)
             if not emitter.drawn:
                 continue
