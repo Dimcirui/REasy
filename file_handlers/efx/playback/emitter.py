@@ -322,6 +322,11 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
+        if "wind_speed" in formula and any(
+                var["identifier"] == formula["identifiers"]["override"] and readings.names.get(var["hashID"]) == "wind_speed"
+                for expression in self.solved.values() for solver in expression.fields["solvers"].values()
+                for var in solver.get("variables", ())):
+            self.approximations.append("WIND_SPEED: uniform preview wind magnitude, no local gusts")
         self.decals = ()
         self.point_sources = ()
         if self.spawn is not None and self.spawn.points is not None and not gpu:

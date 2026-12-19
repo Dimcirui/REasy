@@ -206,6 +206,8 @@ class Readings:
         elif name == "signed_random":
             drawn = self.unit(self.source.wide())
             variable.value = drawn + drawn + np.float32(-1)
+        elif name == "wind_speed":
+            variable.value = np.float32(self.rules["wind_speed"])
         elif name == "emitter_speed" and self.moving is not None:
             if (held := self.moving(self.delta)) is not None:
                 variable.value = np.float32(held)

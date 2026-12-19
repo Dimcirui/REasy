@@ -40,7 +40,10 @@ def playback_rules(version: int) -> dict:
                      for kind, slot, prop, *rest in passes["TypeRibbonFollowExpression"]["slots"]
                      if kind == "float" and prop in ("rate", "alpha", "intensity")]
             passes[key] = passes[key] | {"slots": passes[key]["slots"] + blend}
-        own["formula"] = own["formula"] | {"passes": passes}
+        # Wilds reads the composed transform delta at the point of evaluation.
+        # Spawn is evaluated before compose, Life and UV normally after it.
+        variables = own["formula"]["variables"] | {"EM_SPEED": "emitter_speed"}
+        own["formula"] = own["formula"] | {"passes": passes, "variables": variables}
         # EmitCS_Phase1WithVortexel stores one random scalar and two zero counters
         # after Noise, before the RGB life envelopes, even for a zero rate range.
         own["chain"] = own["chain"] | {

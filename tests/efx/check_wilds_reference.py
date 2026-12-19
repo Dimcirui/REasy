@@ -28,12 +28,26 @@ CASES = {
     "spark": ("Common/slinger/11_pl_slinger_053", 7, 120),
     "bug": ("Common/slinger/11_pl_slinger_000", 7, 120),
     "glow": ("Common/slinger/11_pl_slinger_012", 2, 120),
+    "speed-a": ("Enemy/em0046/11_em0046_00_003", 1, 140),
+    "speed-b": ("Enemy/em0046/11_em0046_00_003", 2, 140),
+    "speed-uv": ("Player/pl_cm/pl_acc/11_acc000_040", 1, 140),
+    "speed-fast": ("Enemy/em0158/11_em0158_00_711", 7, 140),
+    "speed-weapon": ("Weapon/it09/11_it09_041", 21, 140),
 }
 TOLERANCES = {
     "position": 1e-4, "noise": 1e-4, "velocity": 1e-5, "size": 1e-4, "rotationX": 1e-4,
     "color": 1, "velocityCoef": 1e-5, "frame": 1e-4, "ratio": 1e-5, "gravity": 1e-5,
     "gravityAccume": 1e-5, "vanish": 1, "uv": 0, "displacement": 1e-4,
 }
+
+
+def movement(ticks):
+    # Cross several different EM_SPEED thresholds, reverse and come to rest.
+    steps = (0., .1, .033, .21, -.1, 0., -.125, .025, -.56, .08)
+    keys = [0.]
+    for i in range(1, ticks):
+        keys.append(keys[-1] + steps[(i // 14) % len(steps)])
+    return keys
 
 
 def native(request):
@@ -55,6 +69,8 @@ def native(request):
     emitter.play()
     frames = []
     for tick in range(request["ticks"]):
+        if request.get("x") is not None:
+            emitter.set_world(((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (request["x"][tick], 0, 0, 1)))
         emitter.tick(1 / 60 if tick else 0.0)
         frames.append({p["slot"]: {
             "position": p["pos"], "noise": p["noise"], "velocity": p["vel"], "size": p["size"],
@@ -90,7 +106,7 @@ def uvs_shape(container, library):
     return len(uvs.sequences), counts.pop()
 
 
-def playback(effect, index, ticks, seed, library):
+def playback(effect, index, ticks, seed, library, x=None):
     from file_handlers.efx.borrowed import lifted
     from file_handlers.efx.motion.rules import motion_rules
     from file_handlers.efx.playback.generator import Generator
@@ -128,8 +144,14 @@ def playback(effect, index, ticks, seed, library):
         frames.append(live)
 
     prepared, _ = lifted(effect)
+    if x is not None:
+        from file_handlers.efx.editor.owner import OwnerPath
+        from tools.efx_mcp.scene import owner_keys
+        owner = OwnerPath(owner_keys({i: [value, 0, 0] for i, value in enumerate(x)}))
+    else:
+        owner = None
     made = ReferenceTimeline(prepared, playback_rules(VERSION), 0, ticks, motion=motion_rules(VERSION),
-                             uvs=library.uvs, resources=lambda path: None, observe=observe)
+                             uvs=library.uvs, resources=lambda path: None, observe=observe, owner=owner)
     if len(frames) < ticks and made.cut:
         raise ValueError("truncated playback")
     # Timeline stops at IDLE. Still check that no native particles come back after that point.
@@ -187,14 +209,17 @@ def main():
         effect = read_effect(data, VERSION, emitter_offsets=offsets)
         container = effect.emitters[index]
         shape = uvs_shape(container, library)
+        x = movement(ticks) if case.startswith("speed-") else None
         for seed in args.seed or [0, 17, 12345]:
             seed &= 0xFFFFFFFF
             row = dict(case=case, file=path.name, index=index, name=container.name, offset=offsets[index],
                        ticks=ticks, seed=seed, uvs=shape, sha256=hashlib.sha256(data).hexdigest())
             try:
-                actual = playback(effect, index, ticks, seed, library)
+                actual = playback(effect, index, ticks, seed, library, x=x)
+                if x is not None:
+                    row["owner_x"] = x
                 expected = reference(args.driver, file=str(path), offset=offsets[index], seed=seed, ticks=ticks,
-                                     shape=shape)
+                                     shape=shape, x=x)
                 row.update(compare(expected, actual))
             except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                 row["errors"] = {"exception": str(error)}

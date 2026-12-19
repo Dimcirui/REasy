@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, field
 
 lazy import numpy as np
@@ -308,7 +309,8 @@ def off(items: dict[str, dict], rules: dict) -> bool:
     return item in items and not items[item][name]
 
 
-def notes(items: dict[str, dict], rules: dict, names: dict[int, str], moved: bool) -> list[tuple[str, str]]:
+def notes(items: dict[str, dict], rules: dict, names: dict[int, str], moved: bool,
+          gpu_speed: bool = False) -> list[tuple[str, str]]:
     if off(items, rules):
         return [("off", rules["draws"]["masked"][0])]
     found = [(why, key) for key, why in rules["notes"].items() if not (moved and why == "moving")
@@ -317,7 +319,7 @@ def notes(items: dict[str, dict], rules: dict, names: dict[int, str], moved: boo
         found.append(("none", "Spawn"))
     if not any(name in items for name in rules["draws"]["typed"]):
         found.append(("untyped", ""))
-    kinds = ("scene",) if moved else ("scene", "emitter_speed")
+    kinds = ("scene",) if moved or gpu_speed else ("scene", "emitter_speed")
     found += [("scene", name) for name in ITEMS if name in items and scene_bound(items[name], rules["formula"], None,
                                                                                    kinds)]
     channels = {name: {slot for pair in entry["slots"].values() for slot in pair}
@@ -377,6 +379,10 @@ class Timeline:
         """
         if mesh_timer == "particle":
             rules = rules | {"formula": rules["formula"] | {"mesh_timer": mesh_timer}}
+        if wind is not None and rules["formula"].get("effect_version") == 5571972:
+            formula = rules["formula"]
+            rules = rules | {"formula": formula | {"wind_speed": math.hypot(*wind),
+                                                  "variables": formula["variables"] | {"WIND_SPEED": "wind_speed"}}}
         if enabled_parts is not None:
             rules = rules | {"enabled_parts": enabled_parts}
         if point_clouds is not None:
@@ -563,7 +569,10 @@ class Timeline:
                 kind is None) and not unbuilt(
                 fields, self.motion, self.rules, tabled(fields, self.rules["parts"], self.tables)[0])
             held, covered = limits(fields, self.rules, loaded, flat, moved)
-            track = Track(container, index, held, notes(fields, self.rules, parameters.names, moved), field_kind=loaded,
+            gpu_speed = (self.motion is not None and kind is not None and not flat
+                         and self.rules["formula"].get("effect_version") == 5571972)
+            hints = notes(fields, self.rules, parameters.names, moved, gpu_speed)
+            track = Track(container, index, held, hints, field_kind=loaded,
                           group_enabled=None if selected is None else index in selected, group_source=scope,
                           parameters=parameters,
                           referenced=referenced, flat=flat, covered=covered, setup={
