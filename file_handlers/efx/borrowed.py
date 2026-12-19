@@ -50,9 +50,21 @@ _TERRAIN = {5571972: {
 _UNRUN = {5571972: ["TypeGpuMesh", "TypeGpuMeshTrail"]}
 # The borrower's GPU item records where they differ from the lender's: Wilds' Noise has no per-frame decay
 # coefficients, so its four frequency pairs are packed one after another.
-_WRITERS = {5571972: {"Noise": {"size": 32, "fields": [
-    [at * 4, "half2", f"{name}.s", f"{name}.r"] for at, name in enumerate(
-        ("lowFrequency", "lowFrequencyWidth", "highFrequency", "highFrequencyWidth"))]}}}
+_WRITERS = {5571972: {
+    "Noise": {"size": 32, "fields": [
+        [at * 4, "half2", f"{name}.s", f"{name}.r"] for at, name in enumerate(
+            ("lowFrequency", "lowFrequencyWidth", "highFrequency", "highFrequencyWidth"))]},
+    # vfxincludes, item 23. Emit reads the initial rate at +4. Update reads the
+    # running rate at +0 and either the slot's counters or the emitter blend at +16.
+    "PtVortexelWind": {"size": 24, "fields": [
+        [0, "half2", "transitionRate.s", "transitionRate.r"],
+        [4, "half2", "initialTransitionRate.s", "initialTransitionRate.r"],
+        [8, "half2", "transitionThreshold", "maxSpeed"],
+        [12, "pair", "transitionWaitFrame", "transitionBlendFrame"],
+        [16, "f32", "@blend"],
+        [20, "field", "isTransitionWaitFramePerParticle", 0, 1],
+        [20, "field", "isMergeGravity", 1, 1]]},
+}}
 
 
 def lender(version: int) -> int:
@@ -90,6 +102,11 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["device"]["renamed"] = renamed
         rules["device"]["terrain"] |= _TERRAIN.get(version, {})
         rules["device"]["unbuilt"] = [*rules["device"]["unbuilt"], *_UNRUN.get(version, ())]
+        if version == 5571972:
+            device = rules["device"]
+            device["wind"] = "PtVortexelWind"
+            device["unbuilt"].remove(device["wind"])
+            device["strides"]["gOutOfRangeVelocityInfos"] = 80
     return rules
 
 

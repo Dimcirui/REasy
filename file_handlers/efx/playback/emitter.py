@@ -295,7 +295,7 @@ class Emitter:
         packing = motion.gpu if self.motion is not None and gpu else None
         self.item_buffer = None if packing is None else Items(seen, packing, rules, self.after, self.motion, member(
             items[gpu_kind(items, rules)], rules["gpu"]["capacity"]) & MASK, referenced, motion.device, uvs,
-            motion.resources, motion.world, motion.solid, motion.view, tables or {}, motion.mesh)
+            motion.resources, motion.world, motion.solid, motion.view, tables or {}, motion.mesh, motion.wind)
         self.solving = None if self.item_buffer is None or ITEMS[2] not in solved else patterns or GpuSequence(
             seen, rules["sequence"], uvs, 0, blank=rules["sequence"]["item"] in self.after)
         programs = [] if packing is None else list(dict.fromkeys(
@@ -304,6 +304,14 @@ class Emitter:
         self.unfound = [] if packing is None or programs else [packing["device"]["pack"]] if motion.device is None \
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
+        self.approximations = []
+        if self.motion is not None and motion.rules.get("borrower") == 5571972 and "PtVortexelWind" in items:
+            if self.device is not None and self.item_buffer.wind is not None:
+                self.approximations.append("PtVortexelWind: uniform wind")
+            elif not gpu:
+                self.approximations.append("PtVortexelWind: CPU wind not simulated")
+            if "PtVortexelWindExpression" in items:
+                self.approximations.append("PtVortexelWindExpression: base values only")
         self.unfound = [*self.unfound, *(() if self.motion is None else self.motion.unfound)]
         self.drawn = self.motion is not None and (packing is None or self.device is not None)
         node = None if self.motion is None else self.motion.rules["draw"]["node"]

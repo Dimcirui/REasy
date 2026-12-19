@@ -70,8 +70,8 @@ def inputs(version, scene=None):
     from file_handlers.engine_math import camera_world
 
     scene = {} if scene is None else scene
-    if not isinstance(scene, dict) or scene.keys() - {"camera", "ground", "mirror", "owner"}:
-        raise ValueError("scene accepts camera, ground, mirror and owner")
+    if not isinstance(scene, dict) or scene.keys() - {"camera", "ground", "mirror", "owner", "wind"}:
+        raise ValueError("scene accepts camera, ground, mirror, owner and wind")
     wilds = version == 5571972
     view, description = _camera(scene.get("camera", {} if wilds else None))
     ground = scene.get("ground", 0.0 if wilds else None)
@@ -81,6 +81,11 @@ def inputs(version, scene=None):
     if not isinstance(mirror, bool):
         raise ValueError("mirror must be true or false")
     keys = owner_keys(scene.get("owner", {}))
+    wind = scene.get("wind", [0, 0, 0] if wilds else None)
+    if wind is not None:
+        if not wilds or not isinstance(wind, (list, tuple)) or len(wind) != 3:
+            raise ValueError("wind requires a Wilds effect and [x, y, z]")
+        wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
-                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None),
-            dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {})))
+                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind),
+            dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind))

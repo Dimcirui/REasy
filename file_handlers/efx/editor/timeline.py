@@ -681,7 +681,7 @@ class TimelinePanel(QWidget):
             owner=OwnerPath(self.state.owner) if staged and self.state.owner else None,
             joints=self.state.cast()(shown) if staged and self.state.cast is not None else None,
             resources=library.resource if staged else None, mirror=staged and self.state.mirror,
-            world=self.state.world, solid=self.state.solid,
+            world=self.state.world, solid=self.state.solid, wind=self.state.wind,
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,
             mesh=self.state.owner_mesh()() if staged and self.state.owner_mesh else None, early=early),

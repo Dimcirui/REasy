@@ -35,12 +35,13 @@ def gpu_rules(version: int) -> dict | None:
 class Staged:
     def __init__(self, rules: dict, effect, camera: np.ndarray | None = None, device=None, resources=None,
                  mirror: bool = False, partners: dict | None = None, world: float | None = None, solid=None,
-                 uvs=None, view=None, mesh=None):
+                 uvs=None, view=None, mesh=None, wind=(0.0, 0.0, 0.0)):
         self.rules, self.version, self.device, self.resources, self.uvs = rules, effect.version, device, resources, uvs
         # A borrowed effect plays in the lender's version, with the borrower's shader packs.
         own = rules.get("borrower", effect.version)
         self.gpu = gpu_rules(own)
         self.view, self.mesh = view, mesh
+        self.wind = wind
         self.mirror, self.partners, self.world, self.solid = mirror, {} if partners is None else partners, world, solid
         self.parameters = {name_hash(parameter.name): (parameter.values.get("value", 0.0), tuple(
             parameter.values.get(f"color.{part}", 0) for part in "rgba")) for parameter in effect.extern_parameters}

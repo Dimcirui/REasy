@@ -275,7 +275,7 @@ def contour_refusal(rule: dict, held: dict, animated: list[str], own: str, mirro
 class Items:
     def __init__(self, items: dict[str, dict], rules: dict, playback: dict, after: set[str], motion, capacity: int,
                  field: dict[str, dict] | None = None, device=None, uvs=None, resources=None,
-                 world: float | None = None, solid=None, view=None, tables=None, mesh=None):
+                 world: float | None = None, solid=None, view=None, tables=None, mesh=None, wind=None):
         self.rules, self.playback, self.timed, self.capacity = rules, playback, "Life" not in after, capacity
         self.world, self.solid, self.view = world, solid, view
         self.flagged = {f"@{name}": int(held) for name, held in motion.flags.items()} | {"@mirror": int(motion.mirror)}
@@ -314,6 +314,12 @@ class Items:
             f"{name}: {held}" for name, held in meshes.items() if isinstance(held, str)] + unbuilt(items, rules)
         rule = rules["device"]["depth"]
         self.unwritten += [f"{rule['item']}: no view"] * (rule["item"] in self.fields and view is None)
+        wind_item = rules["device"].get("wind")
+        self.wind, self.wind_frames = None, 0.0
+        if wind_item in self.fields:
+            self.wind = wind
+            if wind is None:
+                self.unwritten.append(f"{wind_item}: no wind input")
         self._contour(items, rules["device"], device, resources, mesh)
         rule, unified = rules["device"]["unified"], bytearray()
         for name, lists in rule["tables"].items():
@@ -400,6 +406,14 @@ class Items:
                 "@start": truncated(start), "@first": first if cutout else 0}
         fields = {name: held | {"@final": final, "@mirror": int(motion.mirror and name not in self.rewritten)}
                   for name, held in derived(exported(current, motion), self.rules, motion.constant.inputs).items()}
+        if self.wind is not None:
+            name = self.rules["device"]["wind"]
+            held = fields[name]
+            self.wind_frames = (0.0 if starting else self.wind_frames) + float(delta) * 60
+            elapsed = self.wind_frames - held["transitionWaitFrame"]
+            span = held["transitionBlendFrame"]
+            # The shader squares this factor. Per-particle waits and blends are handled entirely there.
+            held["@blend"] = min(1.0, max(0.0, elapsed / span)) if span > 0 else float(elapsed >= 0)
         rule = self.rules["inherit"]
         if rule["item"] in fields:
             held, at = fields[rule["item"]], np.asarray(final, F).reshape(4, 4)[3, :3]

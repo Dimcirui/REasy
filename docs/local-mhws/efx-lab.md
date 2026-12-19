@@ -47,3 +47,22 @@ Wilds 的 TerrainSnap 程序另外读取 `VirtualIndirectMap` 和数组 `GroundL
 ```
 
 调查脚本默认匹配 PAK 清单的 `/weapon/`，每个效果从头跑 12 帧。`--contains` 可换用其它目录，`--frames` 调整时长。输出逐轨道 JSONL 和同名汇总 JSON。只统计顶层非 root 轨道，`gpu` 指带 `TypeGpu*` 的发射器。短时段没有粒子可能是因为延迟、挂点静止或缺少事件输入。
+
+## PtVortexelWind 的 GPU 实验
+
+Wilds 的 Stage 有 Wind 按钮，X、Y、Z 是全局风速，单位米每秒。Still air 归零。MCP 可用 `"scene":{"wind":[6,0,0]}`。默认值为 [0,0,0]，保留属性、随机数和合并重力等选项。设为 null 可检查缺少输入时哪些 GPU 发射器无法构建。所有值仅在预览中使用。
+
+依据本机 `vfxincludes.vsdf.250206180` 的 EmitCS_Phase1WithVortexel 和 UpdateCS_Phase1WithVortexel。模拟和绘制重放都使用这组程序。`cbTurbulenceVoxelSize=0` 时程序读取 `cbTurbulenceGlobalVelocity`，不采样局部体素。速度场和场外网格绑定占位资源，不模拟障碍物、气流或气压。`status.approximations` 会列出均匀风。
+
+| 偏移 | 格式 | PtVortexelWind 的输入 |
+| --- | --- | --- |
+| 0 | half2 | transitionRate.s 和 .r |
+| 4 | half2 | initialTransitionRate.s 和 .r |
+| 8 | half2 | transitionThreshold 和 maxSpeed |
+| 12 | uint16 × 2 | transitionWaitFrame 和 transitionBlendFrame |
+| 16 | float | 发射器等待结束后，按混合时长线性从 0 走到 1。程序内再平方 |
+| 20 | uint | 位 0 切换为逐粒子计时，位 1 合并重力 |
+
+第 23 号记录还为每个粒子保留 8 字节，存放随机标量以及两个计数器。发射时在 Noise 后、RGB 生命周期前消耗一次随机数。缺少这一步会出现成功生成 GPU 缓冲但没有实际更新的情况。
+
+`tests/efx/check_wind.py` 用固定单粒子实测速度、方向、初速度、限速、阈值、等待和混合。对 441 个 Weapon 文件用一致的相机、地面、样本 0 和前 12 帧做统计，701 个 GPU 发射器中，未构建从 574 降至 26，至少一帧有粒子的从 105 增为 617。恢复的 548 个发射器均使用均匀风。绘制可见性仍需逐例检查。

@@ -20,7 +20,7 @@ lazy from file_handlers.mmtr.profiles.base import mmtr_profile_for_game
 lazy from file_handlers.mmtr.resident import BUFFER, DEPTH_STENCIL, RENDER_TARGET, UNORDERED_ACCESS, Resident
 lazy from file_handlers.mmtr.sampler_states import sampler_catalog_for
 lazy from file_handlers.sdf.hlsl import compile_hlsl_source
-lazy from file_handlers.tex.dxgi import DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32G32B32_FLOAT
+lazy from file_handlers.tex.dxgi import DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R32G32B32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT
 lazy from file_handlers.tex.tex_file import TexFile
 lazy from utils.resource_file_utils import resource_version_from_path
 
@@ -153,9 +153,10 @@ class Device:
                      if kind in packed.fields), None)
         rule = rules["screen"]
         screen = rule | {"mask": packed.fields[rule["item"]][rule["by"]]} if rule["item"] in packed.fields else None
+        wind = None if packed.wind is None else uniform_wind(resident, packed.wind)
         return Run(resident.scene, programs, rules, packed.capacity, extend, particles, packed.unified,
                    skipped, field, collider, shots, ribbon, mesh, coprocessors, depth, self.contour(packed, view),
-                   screen)
+                   screen, wind)
 
     def node(self, chain) -> NodeRun:
         return NodeRun(self.made[0].scene, self.made[1], chain)
@@ -208,6 +209,18 @@ class Device:
                       stencil: (stencil_form, resident.zeros(stencil_form, (width, height), 0,
                                                              width * height * texel))}
         return views[key]
+
+
+def uniform_wind(resident, velocity) -> dict:
+    """Wilds' WithVortexel kernels use cbTurbulenceGlobalVelocity directly for a zero voxel size."""
+    constants = bytearray(176)
+    struct.pack_into("<3f", constants, 48, *velocity)
+    # The unused volume and procedural grid must still be valid 3D views. Two slices select Texture3D.
+    form = DXGI_FORMAT_R32G32B32A32_FLOAT
+    return {"cbVortexelTurbulence": resident.buffer(bytes(constants), 1),
+            "gVelocityMap": (form, resident.zeros(form, (2, 2, 2), 0, 128)),
+            "gOutOfRangeVelocityGrid": (DXGI_FORMAT_R32_UINT, resident.zeros(DXGI_FORMAT_R32_UINT, (2, 2, 2), 0, 32)),
+            "gOutOfRangeVelocityInfos": resident.buffer(bytes(80), 80)}
 
 
 def bound_tables(programs, strides: dict, contract, bound: dict) -> list:
@@ -273,10 +286,11 @@ class Run:
                  unified: bytes, skipped: set[str] = frozenset(), field: dict | None = None,
                  collider: str | None = None, shots: bool = True, ribbon: dict | None = None,
                  mesh: dict | None = None, coprocessors: tuple | list = (), depth: tuple | None = None,
-                 contour: dict | None = None, screen: dict | None = None):
+                 contour: dict | None = None, screen: dict | None = None, wind: dict | None = None):
         self.scene, self.programs, self.rules, self.capacity, self.skipped = scene, programs, rules, capacity, skipped
         self.aligned, self.field = (capacity + rules["group"] - 1) // rules["group"] * rules["group"], field
         self.coprocessors, self.depth = coprocessors, depth
+        self.wind = wind
         self.collider, self.taking, self.inputs, self.ribbon, self.mesh = collider, shots, [], ribbon, mesh
         self.per = 1 if ribbon is None else ribbon["count"]
         specs = [spec for spec in (ribbon, mesh) if spec is not None]
@@ -359,6 +373,8 @@ class Run:
             self.spent += [self.item_buffer] if self.item_buffer is not None else []
             self.items, self.item_buffer = items, scene.buffer(items, 0, 0)
         bound = self.buffers | {"ItemBuffer": self.item_buffer, "GpuEmitter": scene.buffer(constants, 0, 1)}
+        if self.wind is not None:
+            bound |= self.wind
         bound |= {name: bound[lent] for name, lent in rules.get("renamed", {}).items()}
         if self.contour is not None:
             self.deform(deform)
@@ -389,8 +405,11 @@ class Run:
         for name in (*rules["emit"][1:], *rules["update"]) if spawning else rules["update"]:
             if name in self.skipped:
                 continue
-            self.dispatch(field["update"] if field is not None and name == rules["update"][0] else
-                          self.renamed.get(name, name), bound)
+            program = (field["update"] if field is not None and name == rules["update"][0] else
+                       self.renamed.get(name, name))
+            if self.wind is not None and name in slots:
+                program += "WithVortexel"
+            self.dispatch(program, bound)
             for spec in self.coprocessors if name in slots else ():
                 program = (None, coprocess)[slots[name]] if spec is field else spec["programs"][slots[name]]
                 if program is not None:

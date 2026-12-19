@@ -31,6 +31,7 @@ class EditorState(QObject):
         self.staged, self.playback, self.camera, self.owner, self.cast = False, Playback(self), None, {}, None
         self.owner_mesh = None
         self.mirror, self.world, self.solid, self.view = False, 0.0, None, None
+        self.wind = (0.0, 0.0, 0.0)
         self._sections: dict = {}
         self._cache: dict = {}
         self._stale = self._reshaped = False

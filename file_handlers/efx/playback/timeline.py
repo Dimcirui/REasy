@@ -74,6 +74,7 @@ class Track:
     unfound: list[str] = field(default_factory=list)
     undrawn: list[str] = field(default_factory=list)
     draw_checked: bool = False
+    approximations: list[str] = field(default_factory=list)
     covered: list[tuple[str, str]] = field(default_factory=list)
     setup: dict = field(default_factory=dict)
 
@@ -287,7 +288,7 @@ class Timeline:
                  actions: dict[int, str] | None = None, *, uvs=None, found=None, files=None, tables=None,
                  stop=None, motion: dict | None = None, camera: np.ndarray | None = None, device=None, owner=None,
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
-                 packs=None, view=None, mesh=None, early: tuple | None = None, observe=None):
+                 packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0)):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``observe(frame, play)`` can read the live CPU state at the same instant as the shot.
@@ -296,7 +297,7 @@ class Timeline:
         self.rules, self.source, self.owner = rules, Stream((sample + 1) * 0x9E3779B1, rules["seed"]["bits"]), owner
         self.motion = None if motion is None else Staged(motion, effect, camera, device, resources, mirror,
                                                          None if joints is None else joints.partners, world, solid,
-                                                         uvs, view, mesh)
+                                                         uvs, view, mesh, wind)
         self.joints = joints
         self.uvs, self.found, self.files, self.tables, self.packs = uvs, found, files, tables, packs
         self.player = self.source.next() & 0xFFF
@@ -344,6 +345,7 @@ class Timeline:
             run.track.unfound = run.emitter.unfound
             run.track.undrawn = refused.get(id(run.emitter.motion), [])
             run.track.draw_checked = not run.track.unbuilt and id(run.emitter.motion) in refused
+            run.track.approximations = run.emitter.approximations
         self.viewed = any(run.emitter.motion is not None and run.emitter.motion.viewed for run in walk(play))
         self.cut, self.finishing = play.state != IDLE or play.request == START, self.ending
         for run in walk(play):

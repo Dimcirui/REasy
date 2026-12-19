@@ -9,7 +9,7 @@ from weakref import WeakMethod, ref
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShortcut
-from PySide6.QtWidgets import QDoubleSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QMenu, QToolButton, QVBoxLayout, QWidget, QWidgetAction
 
 lazy import fastparticles
 lazy import numpy as np
@@ -138,6 +138,8 @@ class StagePanel(QWidget):
         self.height.setToolTip(self.tr("The ground's height."))
         self.height.valueChanged.connect(self._ground)
         row.addWidget(self.height)
+        if state.rules.version == 5571972:
+            row.addWidget(self._wind_button(strip))
         row.addWidget(self.note, 1)
         self.transport = Transport(state.playback, self)
         self.rows = QVBoxLayout(self)
@@ -153,6 +155,44 @@ class StagePanel(QWidget):
         state.selection_changed.connect(self.draw)
         state.playback.frame_changed.connect(self.draw)
         state.playback.frame_changed.connect(self._pose)
+
+    def _wind_button(self, strip):
+        button = QToolButton(strip)
+        button.setAutoRaise(True)
+        button.setText(self.tr("Wind"))
+        button.setToolTip(self.tr("Uniform world velocity for PtVortexelWind. This preview setting is not saved."))
+        menu = QMenu(button)
+        button.setMenu(menu)
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        panel = QWidget(menu)
+        form = QFormLayout(panel)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(panel)
+        menu.addAction(action)
+        boxes = []
+
+        def update(*_):
+            self.state.wind = tuple(box.value() for box in boxes)
+            self.state.staging.emit()
+
+        def reset():
+            for box in boxes:
+                box.blockSignals(True)
+                box.setValue(0)
+                box.blockSignals(False)
+            update()
+
+        for axis, value in zip("XYZ", self.state.wind):
+            box = QDoubleSpinBox(panel)
+            box.setRange(-10000.0, 10000.0)
+            box.setSingleStep(0.5)
+            box.setValue(value)
+            box.setKeyboardTracking(False)
+            box.valueChanged.connect(update)
+            form.addRow(axis, box)
+            boxes.append(box)
+        menu.addAction(self.tr("Still air"), reset)
+        return button
 
     def _mirror(self, on: bool) -> None:
         self.state.mirror = on
@@ -273,6 +313,9 @@ class StagePanel(QWidget):
         if scene := collections.Counter(name for track in timeline.tracks for name in track.scene):
             text += " " + self.tr("No scene to hit: {0}.").format(", ".join(
                 f"{name} ({count})" for name, count in scene.most_common()))
+        if approximated := collections.Counter(name for track in timeline.tracks for name in track.approximations):
+            text += " " + self.tr("Approximations: {0}.").format(", ".join(
+                f"{name} ({count})" for name, count in approximated.most_common()))
         if unfound := collections.Counter(path for track in timeline.tracks for path in track.unfound):
             text += " " + self.tr("Files not found: {0}.").format(", ".join(
                 f"{path} ({count})" for path, count in unfound.most_common()))
