@@ -1,6 +1,7 @@
 """Wilds clustered lighting resources for a small offline EFX scene."""
 from __future__ import annotations
 
+import math
 import struct
 
 from file_handlers.mmtr.game_light import float_word
@@ -15,7 +16,7 @@ _SCREEN = (float_word(1.), float_word(1.))
 
 
 def pack(light) -> bytes:
-    """Populate LightParameterSRV. Point source, no shadow index or IES profile.
+    """Populate LightParameterSRV. Point or spot source, no shadow index or IES profile.
 
     Wilds evaluates 1/(C + L*d + Q*d*d) after subtracting the start distance
     and applies its own smooth cutoff near boundingRadius. C and the start are in
@@ -33,8 +34,14 @@ def pack(light) -> bytes:
         if light.curve == "Quadratic":
             constant += 1.
     rgb = [min(1.e30, v * light.candela) for v in light.color]
-    return _LIGHT.pack(*light.position, reach, 0., 0., -1., 1.,
-                       0., light.roughness, 1., 0., *rgb, linear, quadratic,
+    bias, slope = 1., 0.
+    if light.cone:
+        # The pixel shader evaluates smoothstep(saturate(dot * w + z) / falloff).
+        inner, outer = (math.cos(math.radians(deg / 2)) for deg in light.cone)
+        slope = 1. / max(inner - outer, 1.e-5)
+        bias = -outer * slope
+    return _LIGHT.pack(*light.position, reach, *(light.direction or (0., 0., -1.)), light.falloff,
+                       0., light.roughness, bias, slope, *rgb, linear, quadratic,
                        _ALL, _ALL, 1, _ONE | (int(light.translucency) << 16),
                        constant, start, 0., 1., _PAIR, _PAIR, 0, 0)
 

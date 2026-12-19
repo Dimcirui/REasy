@@ -92,6 +92,33 @@ class LightTests(unittest.TestCase):
         self.assertFalse(any(k for s in out["variants"][0]["samples"] for k in s["changes"]
                              if not k.startswith("lights")))
 
+    def test_projection_axes(self):
+        self.load("11_em0009_00_projectionlight")
+        for i, sign in ((1, 1.), (2, -1.)):
+            trace = self.session.trace("x", i, [5], scene={"lights": True})
+            light, = trace["samples"][0]["particles"][0]["lights"]
+            self.assertEqual(light["cone"], [10., 30.])
+            self.assertAlmostEqual(light["position"][0], 6. * sign)
+            np.testing.assert_allclose(light["direction"], [-.965926 * sign, 0., -.258819], atol=1.e-6)
+
+    def test_spot(self):
+        from tools.efx_mcp.compare import _rgb
+        self.load("11_st104_blizzard_002")
+        variants = [{"edits": [dict(op="set_behavior", values=v)]} for v in
+                    ({"Intensity": 0.}, {"Cone": 45., "Spread": 20.})]
+        variants.append({"edits": [dict(item="Transform3D", values={"localRotation": [math.pi / 2, 0., 0.]})]})
+        with tempfile.TemporaryDirectory() as folder:
+            r = self.session.compare("x", 1, [60], variants, out=folder, scene={"lights": True},
+                                     render=dict(pitch=-68, yaw=5))
+            def pixels(row):
+                return _rgb(row["samples"][0]["image"]["path"])
+            off, narrow, up = map(pixels, r["variants"])
+            wide = pixels(r["base"])
+            np.testing.assert_array_equal(off, up)
+            self.assertGreater(np.count_nonzero(wide != off), 3 * np.count_nonzero(narrow != off))
+            self.assertGreater(np.count_nonzero(narrow != off), 100)
+            self.assertEqual(r["repeat"]["samples"][0]["pixels"]["changed"], 0)
+
     def test_deferred(self):
         from tools.efx_mcp.compare import _rgb
         raw = self.load()

@@ -623,3 +623,11 @@ Wilds 的延迟与前向程序直接读取 112 字节的 `LightParameterSRV`。�
 |改变武器状态|`11_it07_101` 和 `11_it11_011` #1 的 `ChargeRate=0.8`，`11_it11_007` #1 的 `IsBoost=1`|
 
 例如 `11_it07_101` 的 `TypeNoDrawExpression.noDraw.alpha` 是 `ChargeRate * ChargeRate * ChargeRate`，0.8 的三次方量化为 130/255。可在 `efx_compare` 中临时使用 `{"edits":[{"op":"set_parameter","parameter":"ChargeRate","values":{"value":0.8}}]}`。布尔参数请用 `boolValue`。
+
+### 聚光灯
+
+`scene.lights` 同时处理 `EffectSpotLight` 和 `EffectProjectionSpotLight`。19 个普通和 6 个投影脚本均取得非零光强，含终止事件触发的内嵌脚本。`11_em0166_00_193` 的 `$root#1.0` 需触发父级 #2 的 `PtLife.status=4`，测试用了 `actions={"12":"finish"}`。本机六个投影脚本都使用 `NullWhite.tex`。其他投影纹理、选定对象和阴影未实现。
+
+方向取粒子旋转与变换矩阵合成后的局部负 Z 轴。天气特效的灯在空中，旋转 −π/2 后朝下，`11_em0009_00_projectionlight` 的两盏灯在 X=±6 处朝向中间。`Spread` 和 `Cone` 取小、大值作为内外全角，同角度时使用窄过渡。像素着色器使用角度的余弦、饱和、除以 `Falloff`、再次饱和及平滑插值。脚本与着色器的映射仍待原生对照。
+
+用 `11_st104_blizzard_002` #1，帧 10、30、60，地面 0，yaw 5、pitch −68，640×360。f60 相对关灯的像素变化为 56,596，把 `Spread/Cone` 从 135/135 改为 20/45 后降至 1,553。反转 `Transform3D.localRotation` 的 X 分量使其朝上，3 帧与关灯完全相同。

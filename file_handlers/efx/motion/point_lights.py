@@ -8,8 +8,10 @@ lazy import numpy as np
 
 from ..playback.behavior import property_values
 from ..playback.generator import Generator, UNIT
+from ..playback.lightning import owner
 
 SCRIPTS = {"via.effect.script.EffectLight1500lm": 1500., "via.effect.script.EffectLight5000lm": 5000.}
+SPOTS = ("via.effect.script.EffectSpotLight", "via.effect.script.EffectProjectionSpotLight")
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,11 +30,15 @@ class PointLight:
     curve: str
     roughness: float
     translucency: bool
+    direction: tuple[float, float, float] | None = None
+    cone: tuple[float, float] | None = None
+    falloff: float = 1.
 
     def summary(self):
         return dict(item=self.item, position=self.position, color=self.color, candela=self.candela,
                     alpha=self.alpha, amplitude=self.amplitude, radius=self.radius, range=self.reach,
-                    start=self.start, curve=self.curve, min_roughness=self.roughness, translucency=self.translucency)
+                    start=self.start, curve=self.curve, min_roughness=self.roughness, translucency=self.translucency,
+                    **(dict(direction=self.direction, cone=self.cone, falloff=self.falloff) if self.cone else {}))
 
 
 class Variation:
@@ -59,14 +65,29 @@ class PointSource:
         self.item, self.rows, self.history = index, {}, {}
         name = item["className"]
         p = property_values(item["properties"])
+
         def number(key, default=0.):
             return _valid(p.get(key), default)
 
         # The RSZ dump identifies Unit as via.render.LightPowerUnitType.
         # Only fill in missing serialized fields with estimates.
         unit = number("Unit", 1 if "Intensity" in p else 0)
-        self.scale = (scale if p.get("EnableIntensityScale", True) else 1.) / (4 * math.pi if unit == 0 else 1.)
-        self.intensity = number("Intensity", SCRIPTS[name])
+        self.cone, self.falloff = None, 1.
+        angle = 4 * math.pi
+        if name in SPOTS:
+            # Regular spots have Spread <= Cone. A few projections have the
+            # reverse ordering. Treat both as full angles, narrowest first.
+            self.cone = tuple(sorted(min(179.9, max(.1, number(k, v)))
+                                     for k, v in (("Cone", 45.), ("Spread", 30.))))
+            self.falloff = max(1.e-4, number("Falloff", 1.))
+            angle = 2 * math.pi * (1 - math.cos(math.radians(self.cone[1] / 2)))
+            note("cone, falloff and local -Z axis inferred")
+            if (p.get("Texture") or "").casefold() not in ("", "systems/rendering/nullwhite.tex"):
+                note("projection texture ignored")
+            if p.get("SelectedLighting"):
+                note("no selected object filter")
+        self.scale = (scale if p.get("EnableIntensityScale", True) else 1.) / (angle if unit == 0 else 1.)
+        self.intensity = number("Intensity", SCRIPTS.get(name, 1.))
         self.reach = max(0., number("ReferenceEffectiveRange", 10.))
         self.radius = max(0., number("Radius", .1))
         self.roughness = min(1., max(0., number("MinRoughness")))
@@ -109,13 +130,20 @@ class PointSource:
             if not all(map(math.isfinite, (*position, intensity, alpha))):
                 continue
             rgb = tuple(x / 255. for x in (r, g, b))
+            direction = None
+            if self.cone:
+                axis = -np.asarray(owner(record, position, False)[8:11])
+                length = np.linalg.norm(axis)
+                if length < 1.e-8 or not math.isfinite(length):
+                    continue
+                direction = tuple((axis / length).tolist())
             self.rows[slot] = PointLight(run.track.top_index, self.item, slot, position, rgb, intensity, alpha,
                                          amplitude, self.radius, self.reach, self.start, self.curve,
-                                         self.roughness, self.translucency)
+                                         self.roughness, self.translucency, direction, self.cone, self.falloff)
 
 
 def point_source(item, emitter, index, scale):
-    if (not item or item.get("className") not in SCRIPTS or not item.get("enableUpdateParticle")
+    if (not item or item.get("className") not in (*SCRIPTS, *SPOTS) or not item.get("enableUpdateParticle")
             or emitter.motion is None or emitter.gpu is not None):
         return None
 

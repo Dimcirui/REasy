@@ -233,7 +233,7 @@ class StagePanel(QWidget):
             lights = menu.addAction(self.tr("Preview script lights"))
             lights.setCheckable(True)
             lights.setChecked(self.state.light_scale is not None)
-            lights.setToolTip(self.tr("Estimate EffectLight1500lm and EffectLight5000lm. Adds a ground receiver."))
+            lights.setToolTip(self.tr("Estimate point and spot lights. Adds a ground receiver."))
             lights.toggled.connect(self._lights)
             menu.addAction(self.tr("Emitter mesh…"), self._surface)
             menu.addAction(self.tr("Enabled mesh parts…"), self._parts)

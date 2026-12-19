@@ -38,8 +38,8 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
     "mirror": {"type": "boolean"},
     "decals": {"type": "boolean", "description": "Preview Wilds EffectDecal_V2 using the prefab's custom material, "
                "estimated script parameters and a neutral ground receiver. Try pitch=-45 when rendering."},
-    "lights": {"type": "boolean", "description": "Estimate Wilds EffectLight1500lm and EffectLight5000lm on "
-               "particles. Try ground=-1, pitch=-45 for lights near the origin. No C# execution."},
+    "lights": {"type": "boolean", "description": "Estimate Wilds point and spot lights on particles. "
+               "Try ground=-1, pitch=-45 for lights near the origin. No C# execution."},
     "light_scale": {"type": "number", "minimum": 0, "description": "Preview multiplier when lights=true and "
                     "EnableIntensityScale is set. Defaults to 1."},
     "groups": {"type": ["string", "array", "object"], "description":
