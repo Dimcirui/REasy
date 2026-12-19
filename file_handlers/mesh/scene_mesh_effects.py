@@ -283,8 +283,11 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         document = master_document(lit, self._masters, surface.mmtr_path)
         program, contracts = master_program(document, lit.scene.shader_target, name, surface.mmtr_path)
         if PROGRAM_TRACE is not None:
+            defaults = {resource.name for contract in contracts.values() for resource in contract.resources
+                        if self.rule["mesh"]["bindings"].get(resource.name) in ("none", "zero")}
             PROGRAM_TRACE[surface.mmtr_path, name] = dict(mmtr=surface.mmtr_path, name=name,
-                target=lit.scene.shader_target, program=program.program_index, phase=which or "main")
+                target=lit.scene.shader_target, program=program.program_index, phase=which or "main",
+                scene_defaults=sorted(defaults))
         arguments = None if draw.run is None else self._arguments(kind, draw, program, contracts)
         if draw.lighting and draw.lighting not in self._plans:
             self._plan(draw.lighting, self.rule["gpu"]["lighting"])

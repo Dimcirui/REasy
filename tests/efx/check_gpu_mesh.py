@@ -1,0 +1,111 @@
+"""Exercise Wilds mesh instance dispatch, streamed LODs and trail deformation on local stock data."""
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import numpy as np
+
+from stock import Stock, VERSION
+from file_handlers.efx.borrowed import lifted
+from file_handlers.efx.codec import write_effect
+from file_handlers.efx.editor.library import Library
+from file_handlers.efx.motion.gpu import meshed
+from file_handlers.efx.motion.rules import gpu_rules
+from file_handlers.efx.playback.rules import playback_rules
+from tools.efx_mcp.metrics import timeline
+from tools.efx_mcp.scene import inputs
+
+
+class MeshTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.stock = Stock()
+        cls.session = cls.stock.session
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+
+    def tearDown(self):
+        self.session.close("x")
+        self.session.app().processEvents()
+
+    def test_rules(self):
+        for version, count in ((VERSION, 1), (5965310, 3)):
+            rule = gpu_rules(version)
+            mesh = rule["device"]["meshes"]["TypeGpuMesh"]
+            self.assertEqual(len(mesh["instance"]), count)
+            self.assertEqual("bounding" in mesh, count == 3)
+            self.assertEqual(bool(rule["mesh"].get("streamed")), count == 1)
+
+    def test_stream(self):
+        raw = self.stock.load(self.stock.named("11_em0082_00_005"))
+        opened = self.session.documents["x"]
+        lib = Library(self.session._host(opened))
+        fields = {it.type: it.fields | it.extras for it in lifted(opened.document.effect)[0].emitters[7].items}
+        rule = gpu_rules(VERSION)["mesh"]
+        trail = fields["TypeGpuMeshTrail"]
+        mesh = lib.resource(trail[rule["mesh"]])
+        payloads = mesh.mesh_buffer.buffer_payloads
+
+        def prepare():
+            return meshed("TypeGpuMeshTrail", trail, fields, rule, lib.resource, playback_rules(VERSION)["options"])
+
+        result = prepare()
+        self.assertEqual(result["@vertices"], bytes(payloads[1].vertex_bytes))
+        self.assertNotEqual(result["@vertices"], bytes(payloads[0].vertex_bytes))
+        # A missing companion must not be treated as a usable resident LOD.
+        one = payloads.pop(1)
+        try:
+            self.assertIn("missing mesh stream 1", prepare())
+        finally:
+            payloads[1] = one
+        self.assertEqual(write_effect(opened.document.effect), raw)
+
+    def test_long_simulation(self):
+        self.stock.load(self.stock.named("11_em0022_00_310"))
+        opened = self.session.documents["x"]
+        settings, _ = inputs(VERSION)
+        first = None
+        for packs in (False, True):
+            t = timeline(opened.document, self.session._host(opened), 80, 0, packs=packs, **settings)
+            t = t.isolated(frozenset({23}))
+            self.assertEqual(t.tracks[0].unbuilt, [])
+            self.assertFalse(t.tracks[0].undrawn)
+            rows = [pts for shot in t.shots for _, _, pts in shot]
+            self.assertEqual(max(map(len, rows)), 240)
+            self.assertTrue(all(np.all(np.isfinite(p)) for p in rows))
+            self.assertTrue(all(not r.emitter.device.waiting for r in t.effect_run.runs if r.emitter.device))
+            if packs:
+                self.assertEqual(len(t.mesh_draws[10]), 4)
+                self.assertGreater(len(t.shots), 64)
+                for a, b in zip(first, rows, strict=True):
+                    np.testing.assert_array_equal(a, b)
+            first = rows
+
+    def visible(self, stem, index, frames, scene=None):
+        self.stock.load(self.stock.named(stem))
+        out = self.session.render("x", frames, self.temp.name, size=(640, 360), only=[index], fit="all", scene=scene)
+        self.assertEqual(out["not_drawn"], [])
+        for image in out["images"]:
+            self.assertTrue(Path(image["path"]).is_file())
+            self.assertEqual(image["failures"], [])
+            self.assertGreater(image["draws"]["mesh_draws"], 0)
+            self.assertGreater(image["pixels"]["pixels_off_border"], 20)
+        return out
+
+    def test_static_instances(self):
+        self.visible("11_it00_902", 1, [3, 10, 19])
+        self.visible("11_em0022_00_310", 23, [3, 10, 19])
+
+    def test_moving_trails(self):
+        for stem, index in (("11_em0082_00_005", 7), ("11_em0151_00_211", 1)):
+            self.visible(stem, index, [3, 10, 19], {"owner": {0: [-2, 0, 0], 20: [2, 1, 0]}})
+
+    def test_trail_scene_defaults(self):
+        result = self.visible("11_em5223_000", 1, [20, 55, 105])
+        self.assertTrue(any("DynamicMat_BAB" in p["scene_defaults"] for p in result["prepared_programs"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -493,8 +493,10 @@ class Run:
         self.spent.append(held)
         bound = self.bound | {mesh["vs"]: held}
         if "instance" in mesh:
-            bound |= {mesh["bounding"][0]: self.bounding}
-            self.dispatch(mesh["instance"][mesh["fields"][mesh["program"]]], bound, (1, 1, 1), mesh["pack"])
+            if self.bounding is not None:
+                bound[mesh["bounding"][0]] = self.bounding
+            index = mesh["fields"][mesh["program"]] if "program" in mesh else 0
+            self.dispatch(mesh["instance"][index], bound, (1, 1, 1), mesh["pack"])
         self.dispatch(mesh["construct"][mesh["fields"][mesh["timed"]] if "timed" in mesh else 0], bound,
                       (self.aligned // self.rules["group"], 1, 1), mesh["pack"])
         if "vertex" in mesh:

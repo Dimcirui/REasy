@@ -14,10 +14,13 @@ _EPSILON = F(1.1920928955078125e-07)
 
 
 def trailed(fields: dict, mesh, rule: dict) -> dict:
-    data, payload, vertices = mesh.meshes[0], mesh.mesh_buffer.buffer_payloads[0], mesh.mesh_buffer.vertex_buffer_size
+    data = mesh.meshes[0]
     groups, capacity = data.lods[0].mesh_groups, fields[rule["count"]]
+    first = groups[0].submeshes[0]
+    payload = mesh.mesh_buffer.buffer_payloads[first.buffer_index]
+    vertices = len(payload.vertex_bytes) if first.buffer_index else mesh.mesh_buffer.vertex_buffer_size
     heads = {int(head.type): (int(head.offset), int(head.size)) for head in payload.buffer_headers}
-    total, most, first = int(payload.vertex_count), max(group.vertex_count for group in groups), groups[0].submeshes[0]
+    total, most = int(payload.vertex_count), max(group.vertex_count for group in groups)
     out = {kind: offset // total * most * capacity & MASK for kind, (offset, _size) in heads.items()}
     offset, stride = ({kind: heads.get(kind, (0, rule["dummy"].get(str(kind), 0)))[at] for kind in range(6)}
                       for at in (0, 1))

@@ -82,3 +82,13 @@ Stage 的 Solo 保留选中发射器和它的子效果，其他发射器继续�
 可指定 `scene.owner` 和 `actions`，格式同模拟。渲染用 `position`、`yaw`、`pitch` 指定相机，设置位置会关掉自动取景。默认 `fit=frame` 每帧取景，`all` 对请求的帧一起取景，并考虑 `FadeByDepth.nearEnd`。做对照时复制第一组 `images[i].camera` 的三个字段，避免重新取景影响结果。相机也会影响深度相关的模拟。
 
 `tracks` 报告构建状态，`images` 的每帧分别报告粒子数、各类绘制命令数、拒绝原因、缺失纹理、错误和像素统计。提前结束会明确返回错误。`pixels_off_border` 统计至少一个 RGB 分量与边缘中位数相差超过 2 的像素。整屏覆盖、接近背景色或带标记的图像要另外查看。`11_it01_902` 第 2 帧在 [0,0,1.5] 朝 −Z 观测时有 50 个粒子和一条 GPU 绘制命令，但仍在淡出区内，自动后退后能看到。测试命令为 `.\.venv\Scripts\python.exe -B -X utf8 tests/efx/check_render.py -v`。
+
+## TypeGpuMesh 和 TypeGpuMeshTrail
+
+Wilds 的 `meshvfx` 使用单一的 `UpdateInstanceId`，每次派发一组 32 线程。DD2 的三种容量和额外包围盒缓冲仅保留在 DD2 分支。按 LOD 0 的子网格编号读取实际流，缺失的外置流会明确报错。拖尾的顶点变形和索引也使用该流。普通模拟即使未开 `check_draws`，仍会完成网格构造，按 64 帧分批读回。
+
+- `11_it00_902` #1 毛发和 `11_em0022_00_310` #23 碎石，前者一个分组，后者四个分组、240 个粒子。后者连续 80 帧开启和关闭绘制检查时位置完全一致。
+- `11_em0082_00_005` #7 按距离拉伸，`11_em0151_00_211` #1 按时间拉伸。静止时没有可见像素。设 `"scene":{"owner":{"0":[-2,0,0],"20":[2,1,0]}}` 后，3、10、19 帧可见。
+- `11_em5223_000`、`11_em5223_001` #1 的材质读取 `DynamicMat_BAB` 和两项 `FoliageBAB`。离线 Stage 使用零资源，不施加场景动态材质或植被覆盖，实际 MDF 和粒子参数仍生效。`prepared_programs[].scene_defaults` 列出本次新绑定程序使用的空资源。两项样本均在 20、55、105 帧可见。
+
+`tests/efx/check_gpu_mesh.py` 包括流缺失和像素检查。仍不支持可变形网格、多流混合的拖尾和未实现的独立碰撞程序。调查脚本可用 `--contains /effecteditor/ --item TypeGpuMesh --item TypeGpuMeshTrail` 选择含有任一指定属性的文件，仍会模拟每个选中文件里的所有发射器。

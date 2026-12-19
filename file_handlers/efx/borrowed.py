@@ -23,6 +23,9 @@ _BINDINGS = {5571972: {"FlowMapTex": "none", "LightIndexBuffer": "unlit", "Parti
                        "DPGITransCB": "zero", "DPGITransGIDSRV": "none"}}
 # The same for the particle lighting programs: with DPGITransCB zero they light from the sky probes, as DD2's do.
 _LIGHTING = {5571972: {"zero": ["DPGITransCB"], "none": ["DPGITransGIDSRV", "BlueNoise32", "CubemapSRV"]}}
+# No world-driven colour, dissolve or foliage overrides on the preview stage.
+# These ByteAddressBuffers are separate from the mesh's actual MDF parameters.
+_MESH_SCENE = {5571972: ("DynamicMat_BAB", "FoliageBAB_StaticParam", "FoliageBAB_DynamicParam")}
 # Families whose lit programs take their per-pixel lighting from the atlas, so draw no per-pixel pass.
 _ATLASED = {5571972}
 # The borrower's GPU draw programs, from the lender's names: Wilds has no SSR variants and no deferred-lit ones, so
@@ -45,9 +48,6 @@ _TERRAIN = {5571972: {
               [36, 1.0], [40, 1.0], [64, 1.0], [68, 1.0], [72, 0.5], [80, 1.0], [84, 1.0], [88, 0.5]],
     "zero_pages": {"VirtualIndirectMap": "texture2d", "GroundLodMap": "texture2d-array"},
 }}
-# GPU items the borrower's programs do not run as the lender's rules dispatch them: Wilds' meshvfx has one
-# instance program where DD2 picks one of three by count.
-_UNRUN = {5571972: ["TypeGpuMesh", "TypeGpuMeshTrail"]}
 # The borrower's GPU item records where they differ from the lender's: Wilds' Noise has no per-frame decay
 # coefficients, so its four frequency pairs are packed one after another.
 _WRITERS = {5571972: {
@@ -86,6 +86,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
     if "draw" in rules:
         rules["draw"]["list"], rules["draw"]["suffix"] = listed, ours
         rules["draw"]["bindings"] |= _BINDINGS.get(version, {})
+        rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         rules["draw"]["perpixel"]["drawn"] = version not in _ATLASED
         for compute in (rules["draw"]["lighting"]["compute"], rules["draw"]["gpu"]["lighting"]):
             for part, names in _LIGHTING.get(version, {}).items():
@@ -101,9 +102,14 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["writers"] |= _WRITERS.get(version, {})
         rules["device"]["renamed"] = renamed
         rules["device"]["terrain"] |= _TERRAIN.get(version, {})
-        rules["device"]["unbuilt"] = [*rules["device"]["unbuilt"], *_UNRUN.get(version, ())]
         if version == 5571972:
             device = rules["device"]
+            # Wilds meshvfx dispatches one 32-thread group for every capacity.
+            # It takes no MeshBoundingData. LOD 0 can be in a streaming payload.
+            rules["mesh"]["streamed"] = True
+            mesh = device["meshes"]["TypeGpuMesh"]
+            mesh["instance"] = ["UpdateInstanceId"]
+            del mesh["program"], mesh["bounding"]
             device["wind"] = "PtVortexelWind"
             device["unbuilt"].remove(device["wind"])
             device["strides"]["gOutOfRangeVelocityInfos"] = 80

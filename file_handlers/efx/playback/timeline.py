@@ -15,7 +15,7 @@ from ..model import Container, Effect, Item
 from ..schema import name_hash
 
 lazy from ..motion.capture import NONE, locus, resolved, shot
-lazy from ..motion.draws import frame_draws
+lazy from ..motion.draws import construct_mesh, frame_draws
 lazy from ..motion.engine import unbuilt
 lazy from ..motion.fluid import FluidRecord
 lazy from ..motion.rules import Staged
@@ -334,6 +334,10 @@ class Timeline:
                     self.draws.append(drawn)
                     self.gpu_draws.append(gpus)
                     self.mesh_draws.append(meshes)
+                else:
+                    for run in walk(play):
+                        if run.emitter.stepped:
+                            construct_mesh(run.emitter)
                 self.loci |= {id(run.track): locus(run.emitter.motion) for run in walk(play)
                               if run.emitter.drawn and id(run.track) not in self.loci}
                 if early is not None and now == early[0] and packs is not None and (held := self.drawn_so_far()):

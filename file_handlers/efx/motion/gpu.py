@@ -185,10 +185,22 @@ def meshed(name: str, fields: dict, items: dict[str, dict], rule: dict, resource
     if mesh is None or mdf is None:
         return f"{fields[rule['mesh' if mesh is None else 'material']]} not found"
     head, deformable = mesh.header, fields[rule["deformable"]]
-    if head.magic != rule["magic"] or head.buffer_count != 1 or deformable:
+    if head.magic != rule["magic"] or deformable or (not rule.get("streamed") and head.buffer_count != 1):
         return f"mesh {head.magic:#x} with {head.buffer_count} streams, deformable {deformable}"
+    if not mesh.meshes or not mesh.meshes[0].lods or not mdf.materials:
+        return "missing mesh LOD or material"
     groups = mesh.meshes[0].lods[0].mesh_groups
     counts = [len(group.submeshes) for group in groups]
+    if not counts or not all(counts):
+        return "empty mesh group in LOD 0"
+    if rule.get("streamed"):
+        streams = {sub.buffer_index for group in groups for sub in group.submeshes}
+        if name == rule["trail"]["item"] and len(streams) > 1:
+            return "mesh trail spans multiple streams in LOD 0"
+        for index in streams:
+            payload = mesh.mesh_buffer.buffer_payloads.get(index) if mesh.mesh_buffer else None
+            if payload is None or not payload.vertex_count or not len(payload.vertex_bytes) or not len(payload.index_values):
+                return f"missing mesh stream {index} for LOD 0"
     material, count = mdf.materials[0], fields[rule["count"]] if fields[rule["recalc"]] & 1 else 0
     offsets = [next((row.param_rel_offset for row in material.parameters if row.ascii_hash == rule[key]), -1) & MASK
                for key in ("color", "intensity")]

@@ -10,14 +10,16 @@ import time
 from stock import Stock
 
 
-def survey(stock, files, frames, sample, scene, check_draws, out):
+def survey(stock, files, frames, sample, scene, check_draws, out, items=()):
     totals, reasons, start = collections.Counter(), collections.defaultdict(collections.Counter), time.monotonic()
     for number, path in enumerate(files):
         if number % 100 == 0:
             print(number, round(time.monotonic() - start, 1), dict(totals), flush=True)
-        stock.load(path)
-        effect = stock.session.documents["x"].document.effect
         try:
+            stock.load(path)
+            effect = stock.session.documents["x"].document.effect
+            if items and not any(it.type in items for entry in effect.emitters for it in entry.items):
+                continue
             data = stock.session.simulate("x", frames=frames, sample=sample, every=frames,
                                           check_draws=check_draws, scene=scene)
         except Exception as error:
@@ -52,6 +54,7 @@ def main():
     parser.add_argument("--frames", type=int, default=12)
     parser.add_argument("--sample", type=int, default=0)
     parser.add_argument("--contains", default="/weapon/")
+    parser.add_argument("--item", action="append", help="require one of these top-level item types in the file")
     parser.add_argument("--scene", type=json.loads)
     parser.add_argument("--check-draws", action="store_true")
     parser.add_argument("--out", type=Path, required=True, help="path ending in .jsonl (summary goes to .json)")
@@ -63,7 +66,8 @@ def main():
     if not files:
         parser.error("no matching PAK files")
     with args.out.open("w", encoding="utf-8") as stream:
-        summary = survey(stock, files, args.frames, args.sample, args.scene, args.check_draws, stream)
+        summary = survey(stock, files, args.frames, args.sample, args.scene, args.check_draws, stream, args.item)
+        summary.update(contains=args.contains, items=args.item)
     args.out.with_suffix(".json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(summary["totals"])
     return int(bool(summary["totals"]["errors"]))
