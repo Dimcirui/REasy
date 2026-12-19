@@ -18,6 +18,7 @@ from ..schema import name_hash
 lazy from ..motion.capture import NONE, locus, resolved, shot
 lazy from ..motion.decals import projector
 lazy from ..motion.point_lights import point_source
+lazy from ..motion.radial_blur import radial_source
 lazy from ..motion.clusters import cluster_sources
 lazy from .behavior import collect
 lazy from ..motion.draws import construct_mesh, frame_draws
@@ -372,7 +373,7 @@ class Timeline:
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
                  enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None,
                  subscene_draws=(), light_scale=None, parameter_curves=None, local_wind=True, wind_inputs=None,
-                 indirect=None, clusters=False, cluster_origin="authored"):
+                 indirect=None, clusters=False, cluster_origin="authored", radial_blur=False):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -417,6 +418,7 @@ class Timeline:
         self.group_masks = group_masks or {}
         self.decal_source, self.decal_draws = decal_source, []
         self.light_scale, self.point_lights = light_scale, []
+        self.radial_blur, self.radial_draws = radial_blur, []
         self.cluster_resource, self.clusters = resources if clusters else None, []
         self.cluster_clips = {}
         self.cluster_origin = cluster_origin
@@ -445,6 +447,8 @@ class Timeline:
                     self.decal_draws.append(collect(walk(play), "decals"))
                 if self.light_scale is not None:
                     self.point_lights.append(collect(walk(play), "point_sources"))
+                if self.radial_blur:
+                    self.radial_draws.append(collect(walk(play), "radial_sources"))
                 if self.cluster_resource is not None:
                     self.clusters.append(collect(walk(play), "cluster_sources"))
                 if observe is not None:
@@ -514,7 +518,7 @@ class Timeline:
         held = copy.copy(self)
         held.tracks = [track for track in self.tracks if track.index in indices]
         held.shots = [[row for row in frame if row[0].top_index in indices] for frame in self.shots]
-        for name in ("draws", "gpu_draws", "mesh_draws", "decal_draws", "point_lights", "clusters"):
+        for name in ("draws", "gpu_draws", "mesh_draws", "decal_draws", "point_lights", "clusters", "radial_draws"):
             setattr(held, name, [[draw for draw in frame if draw.top_index in indices] for frame in getattr(self, name)])
         return held
 
@@ -764,6 +768,7 @@ class Timeline:
         held = copy.copy(self)
         held.decal_draws = list(self.decal_draws)
         held.point_lights = list(self.point_lights)
+        held.radial_draws = list(self.radial_draws)
         held.clusters = list(self.clusters)
         held.draws, held.gpu_draws, held.mesh_draws, held.loci = (
             list(self.draws), list(self.gpu_draws), list(self.mesh_draws), dict(self.loci))
@@ -856,6 +861,11 @@ class Timeline:
                                                if item.type == "PtBehavior" and (d := point_source(
                                                    item.fields | item.extras, made.emitter, index,
                                                    self.light_scale)) is not None)
+        if self.radial_blur and self.motion is not None and "PtBehavior" in items:
+            made.emitter.radial_sources = tuple(d for index, item in enumerate(track.container.items)
+                                                if item.type == "PtBehavior" and (d := radial_source(
+                                                    item.fields | item.extras, made.emitter, index,
+                                                    self.motion.view)) is not None)
         if self.cluster_resource is not None and self.motion is not None and "PtBehavior" in items:
             made.emitter.cluster_sources = tuple(
                 source for index, item in enumerate(track.container.items) if item.type == "PtBehavior"

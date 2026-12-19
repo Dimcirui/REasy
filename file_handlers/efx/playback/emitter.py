@@ -342,6 +342,7 @@ class Emitter:
             self.approximations.append("WIND_SPEED: uniform preview wind magnitude, no local gusts")
         self.decals = ()
         self.point_sources = ()
+        self.radial_sources = ()
         self.cluster_sources = ()
         if self.spawn is not None and self.spawn.points is not None and not gpu:
             self.approximations.append("PointCloudEmitter: estimated CPU point selection and transform from GPU")

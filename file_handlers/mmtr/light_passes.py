@@ -532,6 +532,7 @@ class LightPasses:
         self.light: Light | None = None
         self.point_lights = None
         self.indirect = None
+        self.radial = None
         self._readbacks = {}
         self.programs = []
         documents = {}
@@ -574,7 +575,7 @@ class LightPasses:
         self._made: dict[str, int] = {}
         self._history: dict[str, int] = {}
         self._own: dict[str, int] = {}
-        self._pass_steps: dict[int, tuple[list[int], int | dict, list[int]]] = {}
+        self._pass_steps: dict[int | tuple, tuple[list[int], int | dict, list[int]]] = {}
         self._dispatches: dict[tuple[int, tuple[int, int, int]], int] = {}
         self._phase_steps: dict[int, tuple[list[int], list[int]]] = {}
         self._tested: int | None = None
@@ -822,6 +823,8 @@ class LightPasses:
                     read = reads.get((stage, resource.name))
                     entry = None if read is None else self.entry(read, resource, contract, at, self.scene.depth,
                                                                  before, item.file)
+                    if entry is None and self.radial is not None and self.radial.index == index:
+                        entry = self.radial.entry(resource.name)
                     tables.append((RANGE_SRV, *place, VIEW_DIMENSIONS[dimension], visibility,
                                    () if entry is None else (entry,)))
                 elif kind == "u":
@@ -852,8 +855,12 @@ class LightPasses:
     def pass_steps(self, index: int) -> list[int]:
         item, (program, contracts) = self.catalog.passes[index], self.programs[index]
         groups = self.groups(index, item) if item.kind == "dispatch" else None
+        key, extra = index, []
+        if self.radial is not None and self.radial.index == index and (variant := self.radial.select()) is not None:
+            name, (program, contracts), step = variant
+            key, extra = (index, name), [step]
         try:
-            if index not in self._pass_steps:
+            if key not in self._pass_steps:
                 before: list[int] = []
                 run = self.draw(index, item, program, contracts, before) if groups is None else {
                     "compute_shader": bytes(program.shader("compute").payload),
@@ -861,10 +868,10 @@ class LightPasses:
                 after = [self.device.copy(self._held(self._made, value), self.outputs[value])
                          for value in (f"{index}.{output.key}" for output in item.outputs)
                          if value in self._made_apart]
-                self._pass_steps[index] = (before, run, after)
-            before, run, after = self._pass_steps[index]
+                self._pass_steps[key] = (before, run, after)
+            before, run, after = self._pass_steps[key]
             if groups is None:
-                return [*before, run, *after]
+                return [*extra, *before, run, *after]
             if not all(groups):
                 return [*before, *after]
             if (index, groups) not in self._dispatches:
@@ -1000,6 +1007,7 @@ class LightPasses:
         self._readbacks.clear()
         self.point_lights = None
         self.indirect = None
+        self.radial = None
         self.scene = None
 
     def add_prepass(self, steps: Callable[[], list], keyed: bool = False) -> None:
@@ -1104,6 +1112,8 @@ class LightPasses:
         size = self.extent(item)[:2]
         clock = self.scene.clock if follows_clock(self.scene.clock, name) else None
         point = self._point_fields(name)
+        if name == "LDRPostProcessParam" and self.radial is not None and self.radial.index == key[0]:
+            point = self.radial.constants()
         follows = _follows(name, self.scene.camera, self.light, size), None if clock is None else clock.key(), point
         made = self._made_constants.get(key)
         if made is None or made[0] != follows:

@@ -59,6 +59,8 @@ class SceneEffectSource:
     indirect_trace: set | None = None
     clusters: Sequence[Sequence] = ()
     handler: object | None = None
+    radial_draws: Sequence[Sequence] = ()
+    radial_trace: dict | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -468,6 +470,9 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         if any(any(e.source.point_lights) for e in effects):
             from .scene_effect_lights import PointLights
             lit.point_lights = PointLights(lit.device, effects, values, refuse)
+        if any(any(e.source.radial_draws) for e in effects):
+            from .scene_effect_radial import RadialPass
+            lit.radial = RadialPass(lit, effects, values, programs, refuse)
         if any(any(e.source.decals) or e.source.decal_ground is not None for e in effects):
             from .scene_effect_decals import DecalDraws
             self._decals = DecalDraws(lit, effects, programs, values, refuse)
@@ -525,7 +530,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         """Draws ``effects`` from now on, if they add the same to the light passes; the steps of a kind stay when its
         buffers hold it and what it takes from its first draw is the same. False when the scene must be made again."""
         effects, old = tuple(effects), self.effects
-        if any(any(e.source.decals) or any(e.source.point_lights) for e in (*effects, *old)):
+        if any(any(e.source.decals) or any(e.source.point_lights) or any(e.source.radial_draws)
+               for e in (*effects, *old)):
             # Projection materials and point-light buffers own their source timelines.
             return False
         if len(effects) != len(old) or any(

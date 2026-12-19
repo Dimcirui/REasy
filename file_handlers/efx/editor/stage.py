@@ -152,6 +152,7 @@ class StagePanel(QWidget):
         self.depth_button = None
         self.checkerboard = False
         self.lighting_probe = None
+        self.radial_trace = None
         self.indirect_trace = None
         if state.rules.version == 5571972:
             self.depth_button = tool_button("grid", self.tr(
@@ -256,6 +257,11 @@ class StagePanel(QWidget):
             lights.setChecked(self.state.light_scale is not None)
             lights.setToolTip(self.tr("Estimate point and spot lights. Adds a ground receiver."))
             lights.toggled.connect(self._lights)
+            radial = menu.addAction(self.tr("Preview script radial blur"))
+            radial.setCheckable(True)
+            radial.setChecked(self.state.radial_blur)
+            radial.setToolTip(self.tr("Estimate EffectRadialBlur inputs for the Wilds post-process shaders."))
+            radial.toggled.connect(self._radial_blur)
             menu.addAction(self.tr("Indirect lighting…"), self._indirect)
             atlas = menu.addAction(self.tr("Per-pixel particle lighting"))
             atlas.setCheckable(True)
@@ -286,6 +292,10 @@ class StagePanel(QWidget):
 
     def _lights(self, enabled):
         self.state.light_scale = 1. if enabled else None
+        self.state.staging.emit()
+
+    def _radial_blur(self, enabled):
+        self.state.radial_blur = enabled
         self.state.staging.emit()
 
     def _clusters(self, enabled):
@@ -615,7 +625,8 @@ class StagePanel(QWidget):
         context = resource_context_for_handler(host)
         if timeline is None or timeline.packs is None or context is None or not any(
                 timeline.draws) and not any(timeline.gpu_draws) and not any(timeline.mesh_draws) and not any(
-                    timeline.decal_draws) and not any(timeline.point_lights) and not any(timeline.clusters):
+                    timeline.decal_draws) and not any(timeline.point_lights) and not any(timeline.clusters) and not any(
+                        timeline.radial_draws):
             return ()
         depth = self.state.world if self.depth_button is not None and self.depth_button.isChecked() else None
         frames = timeline.draws
@@ -627,7 +638,8 @@ class StagePanel(QWidget):
                                  timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource, depth,
                                  self.checkerboard, timeline.decal_draws, receiver, timeline.point_lights,
                                  self.lighting_probe, self.state.indirect, self.indirect_trace,
-                                 clusters=timeline.clusters, handler=host),
+                                 clusters=timeline.clusters, handler=host,
+                                 radial_draws=timeline.radial_draws, radial_trace=self.radial_trace),
 
     def _played(self) -> None:
         timeline, shots = self.shown(), self.shots()
@@ -649,7 +661,7 @@ class StagePanel(QWidget):
         timeline = self.shown()
         hint = timeline is not None and self.view is not None and self.view.lighting_mode != "game" and (any(
             timeline.draws) or any(timeline.gpu_draws) or any(timeline.mesh_draws) or any(timeline.decal_draws)
-            or any(timeline.point_lights) or any(timeline.clusters))
+            or any(timeline.point_lights) or any(timeline.clusters) or any(timeline.radial_draws))
         text = self.told + (" " + html.escape(self.tr("The effects draw with Game lighting.")) if hint else "")
         if text != self.note.text():
             self.note.setText(text)

@@ -113,7 +113,7 @@ def _changes(before, after, epsilon):
     for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss", "fluid",
                 "surface", "cpu_events", "point_list", "gpu_items", "gpu_emitter", "gpu_unavailable", "bolt_impacts",
                 "subscene_draws", "parameters", "terminal_joint", "expressions", "instances", "wind_field",
-                "particle_lighting"):
+                "particle_lighting", "radial_pass"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -226,6 +226,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 at = current["frame"]
                 if "particle_lighting" in images.get(at, {}):
                     current = current | {"particle_lighting": images[at]["particle_lighting"]}
+                if "radial_blur" in images.get(at, {}):
+                    current = current | {"radial_pass": images[at]["radial_blur"]}
                 entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener",
                                                  "hqss", "fluid", "surface", "cpu_events", "point_list",
                                                  "gpu_emitter", "gpu_unavailable", "bolt_impacts", "subscene_draws",
@@ -239,7 +241,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                         entry["constants"] = current["constants"]
                 if at in images:
                     entry["image"] = {k: v for k, v in images[at].items()
-                                      if k in ("path", "error", "pixels", "failures", "missing_textures", "draws")}
+                                      if k in ("path", "error", "pixels", "failures", "missing_textures", "draws",
+                                               "radial_blur")}
                 if folder == "base":
                     baseline[at] = current
                 else:

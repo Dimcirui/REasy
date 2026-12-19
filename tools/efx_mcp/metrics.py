@@ -44,7 +44,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
              mesh_timer="emitter", owner_mesh=None, joints=None, prepared=None, stable_slots=False, collision_stencil=0,
              solid=None, fluid_sources=(), enabled_parts=None, point_clouds=None, enemy=None, groups=None, decals=False,
              subscene_sources=(), light_scale=None, parameters=None, local_wind=True, wind_sources=(), indirect=None,
-             particle_atlas=True, clusters=False, cluster_origin="authored"):
+             particle_atlas=True, clusters=False, cluster_origin="authored", radial_blur=False):
     """REasy's own Timeline for this document, as the editor's Stage builds it."""
     from file_handlers.efx.editor.library import Library
     from file_handlers.efx.editor.timeline import _timeline
@@ -67,7 +67,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
                      enabled_parts=enabled_parts, point_clouds=point_clouds, enemy=enemy, groups=groups,
                      parameters=parameters, indirect=indirect, particle_atlas=particle_atlas,
                      decal_source=library.decal if decals else None, light_scale=light_scale, clusters=clusters,
-                     cluster_origin=cluster_origin,
+                     cluster_origin=cluster_origin, radial_blur=radial_blur,
                      packs=library.packs(motion["draw"]) if packs and motion and "draw" in motion else None)
 
 
@@ -99,7 +99,7 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
     from .scene import inputs
     setup, environment = inputs(document.effect.version, scene)
     wanted = None if not only else {str(one) for one in only}
-    records, lights, clusters = {}, {}, {}
+    records, lights, clusters, radial = {}, {}, {}, {}
 
     def selected(track):
         return wanted is None or track.container.name in wanted or str(track.index) in wanted
@@ -131,6 +131,18 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
                         stats["groups"].add(draw.group)
                         if counts[run.track] > stats["peak_count"]:
                             stats.update(peak_frame=now, peak_count=counts[run.track])
+        if setup["radial_blur"]:
+            for run in walk(play) if include_children else play.runs:
+                for source in run.emitter.radial_sources:
+                    for blur in source.rows.values():
+                        row = blur.summary(source.camera)
+                        if "inactive" in row:
+                            continue
+                        info = radial.setdefault(run.track, dict(first_frame=now, peak_alpha=0.))
+                        info["last_frame"] = now
+                        if row["alpha"] > info["peak_alpha"]:
+                            info.update(peak_frame=now, peak_alpha=row["alpha"], power=row["power"],
+                                        center=row["screen"], sharp=row["sharp"])
         if setup["light_scale"] is not None:
             for run in walk(play) if include_children else play.runs:
                 for source in run.emitter.point_sources:
@@ -168,6 +180,8 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
             "endless": bool(track.endless), "holding": bool(track.holding), "samples": samples}
         if track in lights:
             row["lights"] = lights[track]
+        if track in radial:
+            row["radial_blur"] = radial[track]
         if track in clusters:
             row["clusters"] = clusters[track] | {"groups": sorted(clusters[track]["groups"])}
         if include_children:

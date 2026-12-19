@@ -37,6 +37,7 @@ class EditorState(QObject):
         self.parameters = {}
         self.decals = False
         self.light_scale = None
+        self.radial_blur = False
         self.clusters = False
         self.cluster_origin = "authored"
         self.indirect = None

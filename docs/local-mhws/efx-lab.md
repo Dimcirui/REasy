@@ -859,3 +859,19 @@ Stage 的 Scene 菜单打开 **Preview script meshes**，或在 `efx_simulate`�
 `efx_batch` 和 `efx_compare` 也能用 `op="copy_behavior"`，省略 `name`，默认用当前轨道。比较时只编辑临时副本。若原轨整段无绘制，基线图片无法计算像素差，可在 `efx_render` 选中有绘制的兄弟轨一起检查，或直接查看补完资源后的 PNG。`efx_set_behavior` 仍负责按点分路径编辑已有属性值。
 
 `tests/efx/check_copy_behavior.py` 对 `_004` #3、`_017` #2 各补两项后，原动作仍是 `em0166_60_006_Loop.mot`，起始帧 90，速度 (1,19)，匹配 17/20 通道。两份各增 278 字节，读回重写一致，撤销恢复原字节，来源不变。480×270、yaw 5、pitch -20，第 0、8、22 帧分别有 3666、3576、2789 和 10252、8639、3165 个像素通过阈值。借用是显式实验，未断定游戏会用相同资产。
+
+## Wilds 脚本径向模糊
+
+Stage 打开 **Preview script radial blur** 和 **Checkerboard background**。MCP 用 `scene.radial_blur=true` 和 `checkerboard=true`。默认关闭。`via.effect.script.EffectRadialBlur` 有 437 条（402 份文件，54 条内嵌），其中 436 条 TypeNoDraw。选择单条也能在参考背景上查看。`efx_trace` 的 `particles[].radial_blur` 是每槽请求，`screen` 以画面中心为原点，右、下为正，单位为整幅宽、高。`efx_render` 每张图的 `radial_blur` 是实际选用的请求，含程序名和 GPU 回读的 `compute_alpha`。`efx_compare` 可查看 `radial_pass.compute_alpha` 等差异。
+
+**原始程序**。Stage 使用 `advancedsystem.sdf` 里原有的 `LwLDRPostProcessWithToneMapC4L3Section`。有活动请求时换成后缀 `RadialBlur` 或 `RadialBlurSharpMode` 的变体，保留原曝光与 LUT。与 DD2 相同的 `LDRPostProcessParam` 布局，从 336 起写颜色、中心、遮罩、强度与锐化范围，384 写标志。普通变体平均原像素和 9 次径向采样，锐化变体还按 `SharpRange` 与方向改变采样。按帧投影中心，不叠加抗锯齿的子像素偏移。
+
+`RadialBlurCompute` 用 48 字节 `CBRadialBlurCompute`。标志位 1 读取深度，中心加至多 64 个周边样本。位 2 使用角度范围，位 4 反转，位 8 可作双面判断。像素程序在 `cbRadialBlurFlags & 2` 时用 `ComputeResultSRV` 的首个 float 乘 alpha。MCP 的回读是最后一次绘制的原值，不能用它代替最终图像的 alpha。
+
+**估计部分**。优先级高者优先，同优先级取较大 alpha，再按轨道和槽顺序。采用粒子位置、颜色与生命周期，`ColorAlpha` 按 `(s+r×alpha)/255`，RGB 乘 `ColorRate`。`EnableFadeDistance` 线性衰减强度，`EnableFadeDistanceColorAlpha` 决定 alpha 是否也衰减。距离完全衰减或在镜头后方时跳过。`OccludeScale` 大于零开启遮挡，`OccludeSampleNum=0` 只测试中心。`FadeConeRange` 按角度起点和跨度取余弦，假设粒子的局部 -Z 为轴。`MaskSmoothstep` 按起点和宽度转换。缺省值、字段到标志的映射和请求合并未从 C# 核对，未实现角色可见性联动。
+
+**复测**。`tests/efx/check_radial_blur.py`。用 480×270、稳定槽、种子 0、棋盘，4 个对照文件共 11 个采样帧原样重复差均为 0。
+
+- `11_pl_slinger_024` #3，位置 [0,0,10]，yaw、pitch 均为 0。第 0、1、5 帧把 `BlurPower` 从 8 改到 0，变化 0、62197、61822 像素。单开 `SharpMode` 变化 0、49054、55060 像素。普通模式只把 `SharpRange` 从 100 改为 240，三个帧的图像不变。
+- `11_em5001_10_000` #6，位置 [0,3,7]，pitch -20，`ground_depth=true`。第 1、6 帧地面从 -1 改为 1，遮挡系数由 1 降至 0。设 16 个周边样本后两种地面各约 12/17、5/17。
+- `11_em0046_00_561` #2，第 5 帧单改 `EnableFadeInvert` 由 1 到 0，系数由约 1 变为约 0。`11_evc0023_50_030` #3，第 5、12 帧从原始锐化切到普通，分别变化 55160、55044 像素。
