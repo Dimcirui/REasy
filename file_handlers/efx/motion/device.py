@@ -26,6 +26,7 @@ lazy from utils.resource_file_utils import resource_version_from_path
 
 from ..playback.generator import truncated
 lazy from . import stable_slots, vortexel
+lazy from .listening import Listening
 
 MASK, CHUNK = 0xFFFFFFFF, 64
 WORLD_DEPTH = {"vs_5_0": "cbuffer View : register(b0) { row_major float4x4 view_projection; };\n"
@@ -104,8 +105,9 @@ class Device:
             spec, path = rules["fields"][packed.field[0]], packed.field[1]
             needed += [spec["pack"], spec["default"], *[path] * ("texture" in spec)]
         needed += [spec["pack"] for name, spec in rules.get("coprocessors", {}).items() if name in packed.fields]
-        if (trigger := rules.get("trigger")) and trigger["item"] in packed.fields:
-            needed.append(trigger["pack"])
+        for kind in ("trigger", "listener"):
+            if (spec := rules.get(kind)) and spec["item"] in packed.fields:
+                needed.append(spec["pack"])
         return [*packed.unfound, *(path for path in dict.fromkeys(needed) if self.file(path) is None)]
 
     def run(self, packed, shots: bool = True) -> Run:
@@ -358,6 +360,7 @@ class Run:
             name: size for spec in specs for name, size in spec["sizes"].items()}
         self.steps, self.shots, self.spent, self.done = [], [], [], []
         self.capture = None
+        self.listener = None
         self.trigger_bytes, self.triggered = 0, {}
         if trigger_limit is not None:
             # One append per slot at most. The counter is incremented even
@@ -391,7 +394,13 @@ class Run:
         return bound_tables(self.programs, self.rules["strides"], contract, bound)
 
     def replay(self, device, packed) -> Run:
-        return device.run(packed, False)
+        run = device.run(packed, False)
+        if self.listener is not None:
+            run.listener = Listening(run, self.listener.count, history=self.listener.history)
+        return run
+
+    def listen(self, parent) -> None:
+        self.listener = Listening(self, parent.capacity, source=parent)
 
     def dispatch(self, name: str, bound: dict, groups=None, pack: str | None = None) -> None:
         payload, contract = self.programs.get(self.rules["target"], pack or self.rules["pack"], name)
@@ -400,6 +409,8 @@ class Run:
         self.steps.append(self.scene.dispatch(job))
 
     def reset(self) -> None:
+        if self.listener is not None:
+            self.listener.at = 0
         for name, size in self.sizes.items():
             self.scene.write(self.buffers[name], self.initial.get(name, b"").ljust(size, b"\0"))
         self.spent += [self.item_buffer] if self.item_buffer is not None else []
@@ -446,6 +457,12 @@ class Run:
             self.dispatch(self.screen["randomize"], bound, (1, 1, 1), self.screen["pack"])
         if spawning:
             self.dispatch(rules["emit"][0], bound, (1, 1, 1))
+        if self.listener is not None:
+            self.listener.prepare(self, bound)
+            groups = self.aligned // rules["group"], 1, 1
+            if spawning:
+                self.dispatch("EmitListener", bound, groups, self.listener.pack)
+            self.dispatch("UpdateListener", bound, groups, self.listener.pack)
         slots = {rules["emit"][1]: 0, rules["update"][0]: 1}
         for name in (*rules["emit"][1:], *rules["update"]) if spawning else rules["update"]:
             if name in self.skipped:
@@ -456,7 +473,7 @@ class Run:
                 program += "MeshContour"
             if self.wind is not None and name in slots:
                 program += "WithVortexel"
-            if (name == rules["emit"][1] and rules.get("stable_slots") and self.screen is None
+            if (name == rules["emit"][1] and rules.get("stable_slots") and self.screen is None and self.listener is None
                     and stable_slots.eligible(constants, self.capacity)):
                 select, release = stable_slots.selection_steps(self, bound["GpuEmitter"])
                 self.steps.append(select)
@@ -576,7 +593,11 @@ class Run:
 
     def flush(self) -> None:
         rows, capacity, (mask, alive) = self.rules["rows"], self.capacity, self.rules["alive"]
-        for data in self.scene.run(self.steps, self.shots):
+        pending = self.listener.ready() if self.listener is not None else []
+        for i, data in enumerate(self.scene.run(self.steps, self.shots + pending)):
+            if i >= len(self.shots):
+                self.listener.history.append(bytes(data))
+                continue
             state = np.frombuffer(data, np.uint32, capacity, 0)
             position = np.frombuffer(data, np.float32, 3 * capacity, capacity * rows["state"][1]).reshape(-1, 3)
             offset = np.frombuffer(data, np.float32, 3 * capacity,

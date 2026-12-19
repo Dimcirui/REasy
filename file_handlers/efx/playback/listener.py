@@ -8,8 +8,10 @@ from .generator import MASK, UNIT, member
 from .gpu import draw, to_uint
 
 
-def word(fields: dict, pair: list[str]) -> int:
+def word(fields: dict, pair: list[str], bounds=False) -> int:
     low, high = (member(fields, name) & 0xFFFF for name in pair)
+    if bounds:
+        high = max(high - low, 0)
     return high << 16 | low
 
 
@@ -24,7 +26,11 @@ class Listener:
         spawn, names, own = items["Spawn"], rules["spawn"], rules["listener"]
         self.rules, self.capacity = own, capacity
         self.index, self.action = (member(items[own["item"]], own[key]) for key in ("target", "action"))
-        self.burst, self.interval, self.delay = (word(spawn, names[key]) for key in ("burst", "interval", "delay"))
+        # Spawn.draw uses endpoints. The Wilds SpawnListener shader consumes
+        # a lower bound and a span. Loop and frame counts already use spans.
+        bounds = rules.get("gpu_listener", False)
+        self.burst, self.interval, self.delay = (word(spawn, names[key], bounds)
+                                                 for key in ("burst", "interval", "delay"))
         loops, frames = word(spawn, names["loops"]), word(spawn, names["frames"])
         self.loops, self.frames = (0, frames or MASK) if member(spawn, names["by_frames"]) else (loops or MASK, 0)
 

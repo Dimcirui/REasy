@@ -365,6 +365,7 @@ class Items:
             f"{name}: {held}" for name, held in meshes.items() if isinstance(held, str)] + unbuilt(items, rules)
         rule = rules["device"]["depth"]
         self.unwritten += [f"{rule['item']}: no view"] * (rule["item"] in self.fields and view is None)
+        self.listener = None
         trigger = rules["device"].get("trigger")
         if trigger and (name := trigger["item"]) in self.fields:
             values = self.fields[name]
@@ -473,6 +474,13 @@ class Items:
                 "@start": truncated(start), "@first": first if cutout else 0}
         fields = {name: held | {"@final": final, "@mirror": int(motion.mirror and name not in self.rewritten)}
                   for name, held in derived(exported(current, motion), self.rules, motion.constant.inputs).items()}
+        if self.listener is not None:
+            name = self.rules["device"]["listener"]["item"]
+            relative = np.asarray(final, F).reshape(4, 4)
+            if owner is not None:
+                relative = transform_product(relative, affine_inverse(owner))
+            fields[name].update({"@spawn": self.listener, "@distance": self.distance,
+                                 "@relative": tuple(relative[:, :3].T.flat)})
         if (name := self.rules["device"].get("repeat")) in fields:
             held = fields[name]
             held["@extent"] = tuple(F(length) * F(held["size." + axis])
@@ -544,6 +552,9 @@ class Items:
                    "@try_all": int(spawn is not None and spawn.try_all),
                    "@restart": int(spawn is not None and spawn.restarted), "@head": self.head, "@starting": int(first),
                    "@full": 0 if spawn is None else full} | self.flagged
+        if self.listener is not None:
+            # EmitListener has already marked blocked free slots with bit 9.
+            context["@count"] = self.capacity
         self.context, self.packed_constants = (self.current, context), None
         held, rule = self.contoured, self.rules["device"]["contour"]
         self.deformed = None if held is None else held.deform(*self.posed, 0 if spawn is None else spawn.count,

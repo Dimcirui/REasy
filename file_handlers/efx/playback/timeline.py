@@ -330,6 +330,11 @@ class Timeline:
         """
         if mesh_timer == "particle":
             rules = rules | {"formula": rules["formula"] | {"mesh_timer": mesh_timer}}
+        if device is not None and motion is not None and motion.get("borrower") == 5571972:
+            # Real source particle data lets SpawnListener handle collision,
+            # timing and moving-source limits that the counter model cannot.
+            rules = rules | {"limits": [row for row in rules["limits"] if row.get("bound") != "Listener"],
+                             "gpu_listener": True}
         self.rules, self.source, self.owner = rules, Stream((sample + 1) * 0x9E3779B1, rules["seed"]["bits"]), owner
         self.motion = None if motion is None else Staged(motion, effect, camera, device, resources, mirror,
                                                          None if joints is None else joints.partners, world, solid,
@@ -542,13 +547,30 @@ class Timeline:
             target = found.get(fields[name["item"]][name["target"]])
             items = {item.type: item.fields for item in target.container.items} if target is not None else {}
             kind = gpu_kind(fields, self.rules)
+            if self.rules.get("gpu_listener"):
+                source = fields[name["item"]][name["target"]]
+                reason = ""
+                if kind is None or not items or gpu_kind(items, self.rules) is None:
+                    reason = "requires a GPU source and a GPU listener"
+                elif name["item"] in items or not slots(items, self.rules):
+                    reason = "nested or zero-capacity target"
+                elif any(note == "off" for note, _ in target.notes):
+                    reason = "disabled source"
+                elif fields[name["item"]]["reactionType"] != 1 or fields[name["item"]]["actionType"] not in (1, 2, 3):
+                    reason = "unsupported action or reaction"
+                elif "Spawn" not in fields:
+                    reason = "no Spawn"
+                if reason:
+                    track.limits[SPAWNS].append(("later", name["item"]))
+                    track.unbuilt.append(f"Listener: emitter {source}: {reason}")
+                    continue
             if kind is not None and name["item"] in late(fields, self.rules, kind):
                 if target is None:
                     track.limits[SPAWNS].append(("later", name["item"]))
             elif (kind is None or gpu_kind(items, self.rules) is None
                     or not slots(items, self.rules) or name["item"] in items):
                 track.limits[SPAWNS].append(("later", name["item"]))
-            elif not target.shows(LIVES):
+            elif not target.shows(LIVES) and not (self.rules.get("gpu_listener") and self._device_covers(target)):
                 track.limits[SPAWNS].append(("parent", target.container.name))
 
     def react(self, tracks: list[Track], name: dict, found: dict[int, Track]) -> None:
@@ -622,6 +644,8 @@ class Timeline:
             if (listener := run.emitter.listener) is not None:
                 target = runs[found[listener.index]]
                 listener.bind(target.emitter.gpu)
+                if self.rules.get("gpu_listener") and run.emitter.device is not None:
+                    run.emitter.listen_to(target.emitter)
                 if found[listener.index] > at:
                     run.led = True
                     target.followers.append(run)

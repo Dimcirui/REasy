@@ -97,7 +97,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
 
     def prepare(play):
         nonlocal gpu, capacity, emitter, brancher
-        run = next(r for r in play.runs if r.track.index == index)
+        run = next((r for r in play.runs if r.track.index == index), None)
+        if run is None:
+            return
         emitter, brancher = run.emitter, run.brancher
         gpu = emitter.gpu is not None
         device = emitter.device
@@ -110,7 +112,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     def record(now, play):
         if now not in wanted:
             return
-        active = bool(emitter.drawn)
+        active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
         if not active:
             return
@@ -143,7 +145,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     made = timeline(document, host, frames[-1] + 1, sample, actions, packs=check_draws, observe=record,
                     prepared=prepare, **setup)
     track = next(t for t in made.tracks if t.index == index)
-    if emitter.device is not None:
+    if emitter is not None and emitter.device is not None:
         emitter.device.capture = None
     for now, row in result.items():
         tick = ticks.get(now)
@@ -152,6 +154,13 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             if tick in emitter.device.triggered:
                 count, points = emitter.device.triggered[tick]
                 row["trigger"] = dict(count=count, stored=len(points), positions=points[:limit].tolist())
+            if (link := emitter.device.listener) is not None:
+                counts = np.frombuffer(link.history[tick], np.uint32, link.count)
+                sources = np.flatnonzero(counts)
+                row["listener"] = dict(emitter=emitter.listener.index, action=emitter.listener.action,
+                                       per_source=emitter.listener.per, requested=int(counts.sum()),
+                                       active_sources=len(sources), sources=[
+                                           dict(slot=int(i), requested=int(counts[i])) for i in sources[:limit]])
         if statistics:
             points = next((p for t, _, p in made.shots[now] if t is track), [])
             row.setdefault("stats", {}).update(_points(points))
@@ -161,5 +170,6 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                                                    ("mesh", made.mesh_draws))
                             for draw in groups[now] if draw.top_index == index]
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,
-                backend="gpu" if gpu else "cpu", status=status(track), frames_played=len(made.shots),
+                backend="inactive" if emitter is None else "gpu" if gpu else "cpu",
+                status=status(track), frames_played=len(made.shots),
                 samples=[plain(result[f], None) if f in result else dict(frame=f, ended=True) for f in frames])

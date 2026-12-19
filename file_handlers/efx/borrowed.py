@@ -52,6 +52,8 @@ _TERRAIN = {5571972: {
 # The borrower's GPU item records where they differ from the lender's: Wilds' Noise has no per-frame decay
 # coefficients, so its four frequency pairs are packed one after another.
 _WRITERS = {5571972: {
+    "Listener": {"size": 84, "fields": [[0, "words", "@spawn"], [28, "f32", "@distance"],
+                                        [32, "field", "actionType", 0, 15], [36, "floats", "@relative"]]},
     # Item 52. EmitCS_Phase1 copies the low bit to state bit 8.
     # CollectTrigger compares a squared change of velocity to the last word.
     "Trigger": {"size": 12, "fields": [[0, "bit", "triggerOnStart", 0], [4, "u32", "maxTriggerNum"],
@@ -133,6 +135,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
             _wilds_forward(rules["draw"])
             _wilds_ribbons(rules["draw"])
             _wilds_post(rules)
+            rules["apart"].append("Listener")
             rules["unplaced"] = [name for name in rules["unplaced"] if name != "PtLightningBranchAction"]
             # The SolidExp master family (PrimitiveSolidMaterialExpensive)
             # carries its own GBuffer and forward programs. It has no DD2
@@ -183,6 +186,9 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["device"]["terrain"] |= _TERRAIN.get(version, {})
         if version == 5571972:
             device = rules["device"]
+            device["listener"] = {"item": "Listener",
+                                  "pack": "natives/stm/systems/shader/vfx/coprocess/listenercoprocessor.vsdf.250206180"}
+            device["unbuilt"].remove("Listener")
             device["trigger"] = {"item": "Trigger", "limit": "maxTriggerNum",
                                  "pack": "natives/stm/systems/shader/vfx/coprocess/triggercoprocess.vsdf.250206180"}
             device["unified"]["tables"]["DestinationCSV"] = ["positionList", "rotationList", "scaleList", "colorList"]

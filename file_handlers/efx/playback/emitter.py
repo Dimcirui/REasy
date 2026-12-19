@@ -327,7 +327,8 @@ class Emitter:
             if self.device is not None and "DepthOperator" in items:
                 value = packing["device"]["depth"]["surface"]
                 self.approximations.append(f"DepthOperator: preview depth with uniform collision stencil {value}")
-            if packing["device"].get("stable_slots") and self.device is not None and self.device.screen is None:
+            if (packing["device"].get("stable_slots") and self.device is not None and self.device.screen is None
+                    and self.listener is None):
                 self.approximations.append("Stable slots: prefer low indices on partial free-slot GPU bursts")
             if items.get("MeshEmitter", {}).get("syncEmissionWithPartsEnabled"):
                 self.approximations.append("MeshEmitter: all owner parts assumed enabled")
@@ -591,6 +592,24 @@ class Emitter:
                                None if self.materials is None else self.materials.block(), self.item_buffer.trail,
                                self.item_buffer.deformed)
         return self.aged(step, first)
+
+    def listen_to(self, target) -> None:
+        listener = self.listener
+        if target.device is None or not listener.per or self.device.capacity % target.device.capacity:
+            self.unbuilt.append("Listener: requires a GPU source and a whole number of slots per source particle")
+            self.device.finish()
+            self.device = None
+            return
+        # The source's event starts the per-source delay. Holding the entire
+        # consumer off the timeline would drop births during that same delay.
+        self.spawn.delays = [0, 0]
+        self.item_buffer.listener = (listener.burst, listener.interval, listener.loops, listener.frames, listener.delay,
+                                     listener.per, target.device.capacity)
+        spawn = self.item_buffer.fields["Spawn"]
+        distance = spawn["distancePerSpawn"]
+        self.item_buffer.distance = distance if spawn["interpolate"] and distance > 0 else np.finfo(np.float32).max
+        self.device.listen(target.device)
+        self.approximations.append("Listener: estimated spawn ranges, owner-relative transform and CPU finish time")
 
     def buffered(self, first: bool, frames: int, delta, finishing: bool) -> None:
         if self.item_buffer.unfound:
