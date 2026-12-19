@@ -852,12 +852,12 @@ class LightPasses:
                         {"kind": kind})
         return tables
 
-    def pass_steps(self, index: int) -> list[int]:
+    def pass_steps(self, index: int, radial=None) -> list[int]:
         item, (program, contracts) = self.catalog.passes[index], self.programs[index]
         groups = self.groups(index, item) if item.kind == "dispatch" else None
         key, extra = index, []
-        if self.radial is not None and self.radial.index == index and (variant := self.radial.select()) is not None:
-            name, (program, contracts), step = variant
+        if radial is not None and self.radial.index == index:
+            name, (program, contracts), step = radial
             key, extra = (index, name), [step]
         try:
             if key not in self._pass_steps:
@@ -1141,9 +1141,9 @@ class LightPasses:
             (item(),) if callable(item) else (keyed_steps([(keyed, steps()) for steps, keyed in item[segment]])
                                               for segment in sorted(item)))]
 
-    def _frame(self) -> None:
+    def _frame(self, radial=None) -> None:
         for index in range(len(self.catalog.passes)):
-            self.device.pending += self.pass_steps(index) + self._added_steps((index, -1, False))
+            self.device.pending += self.pass_steps(index, radial) + self._added_steps((index, -1, False))
             for number, phase in enumerate(self.catalog.phases):
                 if phase.after == index:
                     unblended, blended = self.phase_steps(number)
@@ -1201,12 +1201,15 @@ class LightPasses:
         # The frame's passes read history no frame left, zeros: no frame of the game's.
         self.from_zeros = self.carries and self._unwritten
         scene, pending = self.scene, self.device.pending
+        # begin() refreshes previously bound LDR and visibility buffers. Pick
+        # the current particle and camera before that refresh, even on seeks.
+        radial = None if self.radial is None else self.radial.select()
         scene.begin()
         for steps in self._before_scene:
             pending.extend(steps())
         pending.extend(scene.gbuffer(vfx=keyed_steps([(keyed, steps()) for steps, keyed in self._prepassing])))
         pending.extend(keyed_steps([(keyed, steps()) for steps, keyed in self._starting]))
-        self._frame()
+        self._frame(radial)
         step, texture = self._shown_image()
         pending.extend([step, *after(texture)])
         pending.extend([self.device.copy(self.contents(Source("history", value), self.end), self.outputs[value])

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import tempfile
 import unittest
 
@@ -99,6 +100,22 @@ class RadialTests(unittest.TestCase):
             self.assertEqual(off["image"]["pixels"]["pixels_off_border"], 0)
             self.assertGreater(off["pixels"]["outside_repeat"], 10000)
             self.assertAlmostEqual(some["image"]["radial_blur"]["compute_alpha"], 12 / 17, places=5)
+
+    def test_seek(self):
+        self.load("11_em5001_10_000")
+        with tempfile.TemporaryDirectory() as out:
+            def take(frames):
+                result = self.session.render("x", frames, out, size=(480, 270), yaw=0, pitch=-20, only=[6],
+                                             scene=dict(SCENE, ground=-1), position=[0, 3, 7],
+                                             checkerboard=True, ground_depth=True)
+                self.assertEqual([q["frame"] for q in result["images"]], frames)
+                return {q["frame"]: Path(q["path"]).read_bytes() for q in result["images"]}
+
+            forward = take([1, 4, 6, 9])
+            reverse = take([9, 6, 4, 1])
+            self.assertNotEqual(forward[1], forward[6])
+            for i, png in forward.items():
+                self.assertTrue(png == reverse[i], f"stale radial constants after seeking to frame {i}")
 
     def test_cone(self):
         self.load("11_em0046_00_561")

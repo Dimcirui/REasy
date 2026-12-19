@@ -1003,3 +1003,7 @@ Wilds 的 `PtVortexelPhysics.interactParticle` 会在同一条 GPU 轨道上启�
 | `11_hit_blow_000` #7，z=7 | `FadeByEmitterAngle.alphaRate=1` 或 `cone=0.01, spread=0.1` | 第 8 帧正 w 从 90/144 分别变为 144/144 和 0/144，与基线相差 12559 和 18540 个像素。 |
 
 见 `tests/efx/check_vertices.py`。这些数据来自本地 Stage 使用的原着色器和 REasy 提供的输入，游戏场景的照明、遮挡和粒子输入仍需另行验证。
+
+### 径向模糊的跳帧复核
+
+`11_em5001_10_000` #6，`scene={"radial_blur":true,"stable_slots":true,"ground":-1}`，480×270，yaw=0、pitch=−20、位置 [0,3,7]，开启 `checkerboard` 和 `ground_depth`。原来先刷新常量再选径向参数，缓存的 LDR 和可见性缓冲区可能晚一帧。6 轮中第 1 帧出现了两种基线，相差 20468 个像素，即使 `compute_alpha` 都是 1。把选择提到刷新之前，重跑 6 轮，第 1、6 帧各 12 次基线及重复图逐字节一致。正序和倒序分别跳到 1、4、6、9 帧也得到相同的对应 PNG。见 `tests/efx/check_radial_blur.py`。
