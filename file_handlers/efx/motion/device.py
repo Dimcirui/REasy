@@ -62,6 +62,7 @@ def resolved(resolve, path: str) -> bytes | None:
 class Device:
     def __init__(self, game: str, resolve, resident=None):
         self.game, self.resolve, self.resident, self.textures, self.files = game, resolve, resident, {}, {}
+        self.palettes = {}
 
     @functools.cached_property
     def made(self) -> tuple:
@@ -182,12 +183,17 @@ class Device:
             return None
         fields = packed.fields[rule["item"]]
         pick = {"MeshContourEmissionMaskUVs": fields[rule["sets"][1]] & 1,
+                "MeshContourSampleColorUVs": fields[rule["sets"][0]] & 1,
                 "TriangleAreas": fields[rule["geometry"]["item"]] & 1}
+        maps = {rule["map"]: view(fields[rule["mask"][1]])} if held.masked else {}
+        if fields[rule["colour"]]:
+            maps[rule["color_map"]] = view(fields[rule["colour"]])
         return {"emit": held.emit, "mesh": held.mesh, "rule": rule,
+                "follow": bool(rule.get("follow") and fields[rule["follow"]]),
                 "areas": held.areas(fields) if pick["TriangleAreas"] else 0,
                 "views": {name: store if isinstance(store, str) else store[pick[name]]
                           for name, store in rule["views"].items()},
-                "map": view(fields[rule["mask"][1]]) if held.masked else None}
+                "maps": maps}
 
     def seen(self, rule: dict, program: str, packed) -> dict:
         resident, programs, views = self.made
@@ -351,8 +357,7 @@ class Run:
                        "vertices": scene.buffer(held["vertices"], 0, 0),
                        "indices": scene.buffer(held["indices"].ljust(-(-len(held["indices"]) // 4) * 4, b"\0"),
                                                0, 0)}
-            self.drawn = {view: stores[name] for view, name in contour["views"].items()} | (
-                {} if contour["map"] is None else {contour["rule"]["map"]: contour["map"]})
+            self.drawn = {view: stores[name] for view, name in contour["views"].items()} | contour["maps"]
             self.stored = stores
         self.items, self.item_buffer, self.shown, self.bound = None, None, None, {}
         self.lit = {"indirect": (self.buffers["UpdateIndirectArgs"], 0)}
@@ -422,6 +427,8 @@ class Run:
                 continue
             program = (field["update"] if field is not None and name == rules["update"][0] else
                        self.renamed.get(name, name))
+            if name == rules["update"][0] and self.contour and self.contour["follow"]:
+                program += "MeshContour"
             if self.wind is not None and name in slots:
                 program += "WithVortexel"
             self.dispatch(program, bound)

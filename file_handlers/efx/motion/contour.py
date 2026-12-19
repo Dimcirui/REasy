@@ -77,68 +77,138 @@ def turned(matrix) -> list:
     return np.asarray(matrix, F).reshape(4, 4).T[:3].reshape(12).tolist()
 
 
+def cluster_data(payload, sub, size: int) -> tuple | str:
+    """Rebase one cluster to vertex and triangle zero. Some effects emit from
+    more than a hundred clusters of a single streamed monster mesh."""
+    at = sub.faces_index_offset * size
+    indices = bytes(payload.face_bytes[at:at + size * sub.indices_count])
+    if len(indices) != size * sub.indices_count or not indices:
+        return "cluster indices outside the mesh buffer"
+    first = sub.verts_index_offset
+    count = int(np.frombuffer(indices, "<u4" if size == 4 else "<u2").max()) + 1
+    if first + count > payload.vertex_count:
+        return "cluster vertices outside the mesh buffer"
+    vertices, streams = bytearray(), {}
+    for header in payload.buffer_headers:
+        start = header.offset + first * header.size
+        end = start + count * header.size
+        if start < 0 or end > len(payload.vertex_bytes):
+            return f"cluster stream {header.type} outside the mesh buffer"
+        streams[int(header.type)] = len(vertices)
+        vertices += payload.vertex_bytes[start:end]
+        vertices += bytes(-len(vertices) % 4)
+    return bytes(vertices), indices, streams, count
+
+
+class SkinMatrices:
+    """One palette per mesh and playback device. All parts see the same pose in a tick."""
+
+    def __init__(self, mesh):
+        self.names = tuple(joint_name(mesh, joint) for joint in mesh.bone_remap_indices)
+        self.bind = np.asarray([mesh.inverse_bind_matrices[joint]
+                                for joint in mesh.bone_remap_indices], F).reshape(-1, 4, 4)
+        self.pose, self.data = None, bytes(48)
+
+    def matrices(self, joints: dict) -> bytes:
+        # CastJoints returns a new mapping on each pose. The offline bind pose
+        # can keep returning the same mapping for the entire playback.
+        if joints is not self.pose and self.names:
+            bind = self.bind
+            pose = np.asarray([joints[name] for name in self.names], F).reshape(-1, 4, 4)
+            rows = bind[:, :, 0, None] * pose[:, None, 0, :]
+            for index in (1, 2, 3):
+                rows += bind[:, :, index, None] * pose[:, None, index, :]
+            self.data = np.ascontiguousarray(rows.swapaxes(1, 2)[:, :3]).tobytes()
+            self.pose = joints
+        return self.data
+
+
 class Contour:
 
-    def __init__(self, fields: dict, mesh, names, rule: dict, random: dict, texture=None):
+    def __init__(self, fields: dict, mesh, names, rule: dict, random: dict, texture=None, palettes=None):
         self.rule, self.random, self.held = rule, random, selected(fields, mesh, rule)
         if isinstance(self.held, str):
             return
         lod, part, cluster = self.held
-        data, payload = mesh.meshes[0], mesh.mesh_buffer.buffer_payloads[0]
+        data = mesh.meshes[0]
         groups = data.lods[lod].mesh_groups
         base = min(sub.verts_index_offset for group in groups for sub in group.submeshes)
         group, sub = groups[part], groups[part].submeshes[cluster]
-        size, first = 4 if data.has_32bit_index_buffer else 2, min(one.verts_index_offset for one in group.submeshes)
-        self.skinned, colored = flagged(mesh, rule["skinned"]), flagged(mesh, rule["colors"])
+        compact = rule.get("cluster_buffers", False)
+        index = sub.buffer_index if compact else 0
+        payload = mesh.mesh_buffer.buffer_payloads.get(index)
+        if payload is None or not payload.vertex_bytes or not payload.face_bytes:
+            self.held = f"LOD {lod} needs vertex and index buffer {index}"
+            return
+        size = 4 if data.has_32bit_index_buffer else 2
+        if compact:
+            data_for_cluster = cluster_data(payload, sub, size)
+            if isinstance(data_for_cluster, str):
+                self.held = data_for_cluster
+                return
+            vertices, indices, streams, count = data_for_cluster
+            skin_count = count
+            first = base = vertex = face = 0
+            triangles = sub.indices_count // 3
+        else:
+            vertices, indices = bytes(payload.vertex_bytes), bytes(payload.face_bytes)
+            streams = {int(entry.type): int(entry.offset) for entry in payload.buffer_headers}
+            first = min(one.verts_index_offset for one in group.submeshes)
+            vertex, face = (sub.verts_index_offset - base) & MASK, sub.faces_index_offset
+            skin_count, count = group.vertex_count, sum(one.vertex_count for one in groups)
+            triangles = mesh.mesh_buffer.index_buffer_size // size // 3
+        self.skinned = flagged(mesh, rule["skinned"])
+        colored = 5 in streams if compact else flagged(mesh, rule["colors"])
         sets = [fields[name] & 1 for name in rule["sets"]]
         primary, secondary = 0 in sets, 1 in sets
         skin = rule["skinning"]
         kind = skin["weights"].get(str(data.skin_weight_count_code), 0) if self.skinned else 0
-        streams = {int(entry.type): int(entry.offset) for entry in payload.buffer_headers}
         off = [streams.get(at, 0) for at in range(8)]
         uv, code = data.uv_count, data.skin_weight_count_code
         tex = off[2] + first * 4
-        cs = [group.vertex_count, uv, off[0] + first * 12, off[1] + first * 8, tex,
+        cs = [skin_count, uv, off[0] + first * 12, off[1] + first * 8, tex,
               tex if uv < 2 else off[3] + first * 4, tex if uv <= 2 else off[6] + first * 4, off[4] + first * 16,
               off[7] + first * 16 if code == 3 else off[4] + first * 16, off[5] + first * 4, off[0] + first * 12,
               first * 12 + off[4], first * 8 + off[1], off[5] + first * 4, tex, off[3] + first * 4,
               first * 4 + off[6], 0, 0, 0]
-        count = sum(one.vertex_count for one in groups)
+        # Wilds cbCSSkinning has two source UV offsets. The first weight
+        # stream starts at word 6. Its destination still has three UV offsets.
+        if not skin.get("source_uv3", True):
+            del cs[6]
+            cs.append(0)
         self.masked = bool(fields[rule["mask"][0]] and texture is not None)
-        self.words = {"@contour": [sub.verts_index_offset - base & MASK, sub.faces_index_offset, sub.indices_count,
-                                   size],
-                      "@triangles": mesh.mesh_buffer.index_buffer_size // size // 3, "@offset": 0,
+        self.words = {"@contour": [vertex, face, sub.indices_count, size],
+                      "@triangles": triangles, "@offset": 0,
                       "@vertex_colors": int(colored),
                       "@channels": channels(texture, rule["channels"]) if self.masked else 15}
         self.program = skin["names"][20 * colored + 4 * kind + primary + 2 * secondary]
-        self.emit = rule["emit"][fields[rule["normal"]] & 1] + rule["suffixes"][0] * self.masked + rule["suffixes"][
-            1] * bool(fields[rule["vertex"]] & 1 and colored)
-        self.mesh = {"vertices": bytes(payload.vertex_bytes), "indices": bytes(payload.face_bytes),
+        self.emit = (rule["emit"][fields[rule["normal"]] & 1] + "ColorMap" * bool(fields[rule["colour"]])
+                     + rule["suffixes"][0] * self.masked
+                     + rule["suffixes"][1] * bool(fields[rule["vertex"]] & 1 and colored))
+        self.mesh = {"vertices": vertices, "indices": indices,
                      "stores": {"positions": count * 12, "primary": count * 4 * primary,
                                 "secondary": count * 4 * secondary, "colors": count * 4 * colored},
                      "skins": [(self.program, struct.pack("<20I", *(word & MASK for word in cs)),
                                 struct.pack("<4i", (first - base) * 12, *[(first - base) * 4] * 3),
-                                -(-group.vertex_count // skin["threads"]))],
-                     "triangle": struct.pack("<4I", sub.faces_index_offset, sub.indices_count, size,
-                                             sub.verts_index_offset - base & MASK)}
+                                -(-skin_count // skin["threads"]))],
+                     "triangle": struct.pack("<4I", face, sub.indices_count, size, vertex)}
         self.groups = max(1, -(-(sub.indices_count // 3) // rule["geometry"]["group"]))
-        self.bones = [] if not self.skinned else [(joint, np.asarray(mesh.inverse_bind_matrices[joint], F).reshape(
-            4, 4), joint_name(mesh, joint)) for joint in mesh.bone_remap_indices]
-        missing = [name for _, _, name in self.bones if name not in names]
-        self.held = f"the Stage's character has no joint {missing[0]}" if missing else self.held
+        self.palette = None
+        if self.skinned:
+            palettes = {} if palettes is None else palettes
+            if mesh not in palettes:
+                palettes[mesh] = SkinMatrices(mesh)
+            self.palette = palettes[mesh]
+            missing = next((name for name in self.palette.names if name not in names), None)
+            if missing is not None:
+                self.held = f"the Stage's character has no joint {missing}"
         self.previous = self.offset = None
 
     def deform(self, owner, joints: dict | None, spawned: int, fields: dict) -> dict:
         world = np.eye(4, dtype=F) if owner is None else np.asarray(owner, F).reshape(4, 4)
-        rows = []
-        for _, bind, name in self.bones:
-            pose = np.asarray(joints[name], F).reshape(4, 4)
-            made = (((bind[:, 0, None] * pose[0]) + bind[:, 1, None] * pose[1]) + bind[:, 2, None] * pose[2]) + (
-                bind[:, 3, None] * pose[3])
-            rows.append(made.T[:3])
         previous, self.previous = self.previous if self.previous is not None else world, world
         offset, self.offset = 0 if self.skinned else MASK, self.offset if self.offset is not None else 0
-        out = {"matrices": np.ascontiguousarray(np.asarray(rows, F)).tobytes() if rows else bytes(48),
+        out = {"matrices": self.palette.matrices(joints) if self.palette is not None else bytes(48),
                "world": struct.pack("<24f2I6I", *turned(world), *turned(previous), offset, self.offset, *[0] * 6),
                "triangles": None}
         self.offset = offset

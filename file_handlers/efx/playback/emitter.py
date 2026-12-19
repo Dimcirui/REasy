@@ -306,6 +306,8 @@ class Emitter:
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
         if packing and packing.get("borrower") == 5571972:
+            if items.get("MeshEmitter", {}).get("syncEmissionWithPartsEnabled"):
+                self.approximations.append("MeshEmitter: all owner parts assumed enabled")
             for name in ("PtVortexelPhysics", "PtVortexelPhysicsSimple", "PtVortexelSnap"):
                 if name in items:
                     surface = "flat ground" if motion.world is not None and items[name]["collideBrickTree"] else "no ground"

@@ -613,6 +613,7 @@ class TimelinePanel(QWidget):
                                   text=self.tr("Player"))
         self.jobs, self.stopping = BackgroundJobs(self), Event()
         self.building, self.last_error, self.action_override = False, None, None
+        self.cast_override = None
         self._early.connect(self._previewed)
         self.busy = styled_label(self.tr("Building the timeline…"), tone="subtle")
         policy = self.busy.sizePolicy()
@@ -685,17 +686,24 @@ class TimelinePanel(QWidget):
         staged, stopping, now = self.state.staged, self.stopping, int(self.state.playback.frame)
         # The Stage shows the playhead's frame once it is made, and the frames after it when they all are.
         early = (now, lambda held: self._early.emit((stopping, held))) if staged and 0 <= now < shown - 1 else None
+        mesh, joints = None, None
+        if staged:
+            if self.cast_override is not None:
+                mesh, joints = self.cast_override
+            else:
+                mesh = self.state.owner_mesh()() if self.state.owner_mesh else None
+                joints = self.state.cast()(shown) if self.state.cast is not None else None
         self.jobs.start(partial(
             _timeline, self.state.document.effect, self.rules, self.sample.value(), shown, actions, uvs=library.uvs,
             found=library.found, files=library.effect, tables=library.table, stop=self.stopping.is_set, motion=motion,
             camera=self.state.camera, device=library.device() if staged else None,
             owner=OwnerPath(self.state.owner) if staged and self.state.owner else None,
-            joints=self.state.cast()(shown) if staged and self.state.cast is not None else None,
+            joints=joints,
             resources=library.resource if staged else None, mirror=staged and self.state.mirror,
             world=self.state.world, solid=self.state.solid, wind=self.state.wind, mesh_timer=self.state.mesh_timer,
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,
-            mesh=self.state.owner_mesh()() if staged and self.state.owner_mesh else None, early=early),
+            mesh=mesh, early=early),
             partial(self._built, actions, shown), self._failed)
 
     def _previewed(self, given: tuple) -> None:

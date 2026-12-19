@@ -65,13 +65,54 @@ def owner_keys(keys) -> dict:
     return result
 
 
+class JointPaths:
+    """Owner-space model matrices. Explicit poses replace just the named joints."""
+
+    def __init__(self, owner, mesh, paths):
+        from file_handlers.mesh.mesh_file import joint_name
+        self.owner, self.paths = owner, paths
+        self.partners = {}
+        self.bind = {}
+        if mesh is not None and mesh.world_matrices:
+            names = tuple(joint_name(mesh, j) for j in range(len(mesh.world_matrices)))
+            self.bind = dict(zip(names, np.asarray(mesh.world_matrices, np.float32).reshape(-1, 4, 4)))
+            self.partners = {name: names[node.symmetry_index] for name, node in zip(names, mesh.bones)
+                             if 0 <= node.symmetry_index < len(names)}
+        self.names = tuple(dict.fromkeys((*self.bind, *self.paths)))
+        self.static = None
+
+    def __call__(self, now):
+        from file_handlers.engine_math import transform_product
+        if self.static is not None:
+            return self.static
+        poses = self.bind | {name: np.asarray(path(now), np.float32).reshape(4, 4)
+                             for name, path in self.paths.items()}
+        rows = np.asarray([poses[name] for name in self.names], np.float32)
+        if self.owner is not None:
+            rows = transform_product(rows, np.asarray(self.owner(now), np.float32).reshape(4, 4))
+        out = dict(zip(self.names, map(tuple, rows.reshape(-1, 16).tolist())))
+        if self.owner is None and not self.paths:
+            self.static = out
+        return out
+
+
+def owner_inputs(library, owner, owner_mesh=None, joints=None):
+    from file_handlers.mesh.mesh_file import MeshFile
+    mesh = library.resource(owner_mesh) if owner_mesh else None
+    if owner_mesh and (not isinstance(mesh, MeshFile) or not mesh.meshes or not mesh.meshes[0].lods):
+        raise ValueError(f"cannot load owner_mesh with triangle LODs: {owner_mesh}")
+    cast = JointPaths(owner, mesh, joints or {})
+    return ((mesh, set(cast.names)) if mesh is not None else None, cast if cast.names else None)
+
+
 def inputs(version, scene=None):
     from file_handlers.efx.editor.owner import OwnerPath
     from file_handlers.engine_math import camera_world
 
     scene = {} if scene is None else scene
-    if not isinstance(scene, dict) or scene.keys() - {"camera", "ground", "mirror", "owner", "wind", "mesh_timer"}:
-        raise ValueError("scene accepts camera, ground, mirror, owner, wind and mesh_timer")
+    if not isinstance(scene, dict) or scene.keys() - {
+            "camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints"}:
+        raise ValueError("scene accepts camera, ground, mirror, owner, wind, mesh_timer, owner_mesh and joints")
     wilds = version == 5571972
     timer = scene.get("mesh_timer", "emitter")
     if timer not in ("emitter", "particle") or "mesh_timer" in scene and not wilds:
@@ -84,12 +125,21 @@ def inputs(version, scene=None):
     if not isinstance(mirror, bool):
         raise ValueError("mirror must be true or false")
     keys = owner_keys(scene.get("owner", {}))
+    path, poses = scene.get("owner_mesh"), scene.get("joints", {})
+    if path is not None and (not isinstance(path, str) or not path.strip() or not wilds):
+        raise ValueError("owner_mesh requires a Wilds mesh resource path")
+    if not isinstance(poses, dict) or any(not isinstance(name, str) or not name or not track
+                                         for name, track in poses.items()):
+        raise ValueError("joints maps joint names to nonempty frame keys")
+    paths = {name: OwnerPath(owner_keys(track)) for name, track in poses.items()}
+    rig = {"owner_mesh": path, "joints": paths} if path or paths else {}
     wind = scene.get("wind", [0, 0, 0] if wilds else None)
     if wind is not None:
         if not wilds or not isinstance(wind, (list, tuple)) or len(wind) != 3:
             raise ValueError("wind requires a Wilds effect and [x, y, z]")
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
-                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer),
+                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
+                 **({"owner_mesh": path, "joints": poses} if rig else {}),
                  **({"mesh_timer": timer} if wilds else {})))

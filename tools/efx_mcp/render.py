@@ -168,7 +168,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
     import ui.scene.device_frames as frames_module
     from file_handlers.efx.motion import engine
     from .metrics import player_actions
-    from .scene import inputs, owner_keys
+    from .scene import inputs, owner_inputs, owner_keys
     if not frames or min(frames) < 0 or max(frames) >= 60 * _RATE:
         raise ValueError("request one or more frames in the Stage's range 0..3599")
     if not 0 <= sample <= 999:
@@ -227,10 +227,12 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         depth_enabled = depth is not None and depth.isChecked()
         state = stage.state
         previous_timer = state.mesh_timer
+        previous_cast = panel.cast_override
         old = state.wind, state.mirror, state.world, state.owner, stage.only, stage.hide_helpers, panel.action_override
         hidden = stage.view.hidden_keys
         try:
             panel.action_override = overrides
+            panel.cast_override = owner_inputs(state.library, setup["owner"], setup.get("owner_mesh"), setup.get("joints"))
             if depth is not None:
                 depth.setChecked(ground_depth)
             state.mesh_timer = setup["mesh_timer"]
@@ -245,6 +247,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             if depth is not None:
                 depth.setChecked(depth_enabled)
             state.mesh_timer = previous_timer
+            panel.cast_override = previous_cast
             stage.marking.setChecked(marking)
             stage.view.set_hidden_keys(hidden)
             state.wind, state.mirror, state.world, state.owner, previous_only, stage.hide_helpers, panel.action_override = old

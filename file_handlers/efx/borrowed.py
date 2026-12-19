@@ -156,6 +156,15 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
             # Wilds meshvfx dispatches one 32-thread group for every capacity.
             # It takes no MeshBoundingData. LOD 0 can be in a streaming payload.
             rules["mesh"]["streamed"] = True
+            contour = device["contour"]
+            contour.update(streamed=True, cluster_buffers=True, color_map="MeshContourSampleColorMap",
+                           follow="useMeshLocal")
+            contour["skinning"]["source_uv3"] = False
+            contour["views"]["MeshContourSampleColorUVs"] = ["primary", "secondary"]
+            writer = rules["writers"][contour["item"]]
+            writer["fields"] = [row for row in writer["fields"] if row[0] not in (32, 36)] + [
+                [16, "f32", "colorUVOffset.x"], [20, "f32", "colorUVOffset.y"],
+                [32, "nonzero", "colorUTilingCount"], [36, "nonzero", "colorVTilingCount"]]
             mesh = device["meshes"]["TypeGpuMesh"]
             mesh["instance"] = ["UpdateInstanceId"]
             del mesh["program"], mesh["bounding"]

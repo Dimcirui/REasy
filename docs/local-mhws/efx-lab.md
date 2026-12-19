@@ -169,3 +169,11 @@ Wilds CPU 粒子沿用 DD2 的 `flowStrength` 和 `flowPhase` 顶点列。现在
 Wilds 有些 UVS 在资源头声明有裁切轮廓，但发射器实际选择四边形。如 `FlowMap` 置 fc 的第 16 位，`ProceduralDistortion` 置第 4 位，这两种情况下 UVSequence 绑定会关闭 f8 的第 25 位。原来的列打包仍可能只分配 4 字节。`Billboard3DAcFmDefault` 的顶点程序在 UV 头之后还读取两对坐标和两对 UV 矩形数据。现在非混帧列与绘制顶点数、轮廓表共同读取最终 f8 位，四边形 20 字节，裁切 4 字节，混帧维持 28 字节。DD2 规则未改。
 
 固定 `fit="all"`、640×360、yaw 20、pitch −30、帧 3/9/16，`11_hit_elem_stun` 第 1 号、`11_it05_ss` 第 3 号和 `11_it13_903` 第 4 号均从全背景恢复可见。`test_flow_disables_cutout` 检查资源特性、实际列类型、顶点数和画面。MCP 诊断同时收集场景准备阶段和帧提交阶段的 `not_drawn`。`failures` 是另一组按对象报告的错误。
+
+## MeshEmitter、骨骼和颜色采样
+
+`efx_simulate` 与 `efx_render` 都接受 `scene.owner_mesh`。例如 `11_em0071_00_000` 的第 1 号发射器可用 `{"owner_mesh":"art/model/character/ch90/071/0000/ch90_071_0000.mesh","owner":{"0":[0,0,0],"30":[0,3,0]}}`。模型只提供发射几何与绑定姿势，不参加场景绘制。`scene.joints` 可额外指定关节轨迹，例如 `{"hand":{"0":[0,1,0],"30":[0,2,0]}}`。每帧给的是模型空间的绝对矩阵或纯平移，会覆盖同名关节，之后再整体应用 `owner`。没有对未指定的后代做 FK。无模型时也可单独输入命名关节。动画驱动权与实际部件开关需要外部场景，`syncEmissionWithPartsEnabled` 默认假设可见并列入近似项。
+
+Wilds 从指定 LOD 的 submesh 所在流读取索引、位置、UV、权重和颜色，只将该 cluster 的顶点范围上传。`cbCSSkinning` 比 DD2 少一个源 UV 偏移。多部件共享每帧的蒙皮矩阵。上例绑定姿势的 48,764 个 GPU 顶点相对源位置最大绝对误差约 0.000002 米。颜色采样现绑定 `staticColorMapPath` 与 `colorUVSet`，写入独立的平移和分块数。`11_em0157_00_004` 第 20 号使用 `art/model/character/ch90/157/0000/ch90_157_0000.mesh`。只在第 1 帧将所有骨骼上移 3 米，只有同时打开 `ParentOptions.particleUseLocal` 和 `MeshEmitter.useMeshLocal` 时已发射粒子随之上移。`constFrame.s` 值 0 和 60 的这组结果相同。见 `tests/efx/check_owner.py`。
+
+本机 595 条 MeshEmitter 中 579 条未直接指定网格。按怪物编号和活动模型材质查找候选，31 个文件中 563 条可建立模拟，其中 527 条在 12 帧内有粒子且通过绘制检查。按文件和发射器索引去重，每条只要求至少一组候选成功。例如 `11_evc2003_50_019` 使用 `art/vfx/mesh/event/food/mesh_emitter/11_evc2003_fish_03.mesh` 可以满足全部 35 条，`fish_00` 缺少其中 14 条要用的第 2 个 cluster。候选模型不能证明实机绑定。大容量 GPU 发射器同种子重复运行也可能出现位置分布变化，研究微小差异前先跑同配置对照。

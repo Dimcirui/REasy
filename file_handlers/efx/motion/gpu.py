@@ -318,7 +318,9 @@ def contour_refusal(rule: dict, held: dict, animated: list[str], own: str, mirro
         return "an assigned mesh skinned or turned: no shipped holder"
     if mesh is None:
         return "no owner mesh: the game skips the emitter's whole update"
-    return "a static colour map: no shipped holder" if held[rule["colour"]] else None
+    if held[rule["colour"]] and "color_map" not in rule:
+        return "a static colour map: no shipped holder"
+    return None
 
 
 class Items:
@@ -419,8 +421,11 @@ class Items:
             held[name] for name in rule["assigned"])
         self.assigned, mesh = bool(own), (resources(own), ()) if own else mesh
         why = contour_refusal(rule, held, animated, own, mirrored, mesh)
+        if why is None and (color := held[rule["colour"]]) and (device is None or device.texture(color) is None):
+            why = f"static colour map not found: {color}"
+            self.unfound.append(color)
         made = None if why is not None else Contour(held, *mesh, rule, rules["random"], device.texture(
-            path) if device is not None and path else None)
+            path) if device is not None and path else None, device.palettes if device is not None else None)
         why = made.held if made is not None and isinstance(made.held, str) else why
         self.unwritten += [f"{rule['item']}: {why}"] * (why is not None)
         self.contoured = None if why is not None else made

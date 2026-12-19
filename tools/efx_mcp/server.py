@@ -36,6 +36,10 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
              "description": "Wilds global wind [x,y,z] (default still air). null withholds the wind input."},
     "owner": {"type": "object", "description": "Frame -> translation [x,y,z] or a 4x4 row-vector transform. "
                                                 "The Stage interpolates between keys."},
+    "owner_mesh": {"type": "string", "description": "Wilds mesh resource path for MeshEmitter and bind-pose "
+                                                     "joints. Supplies geometry for simulation only."},
+    "joints": {"type": "object", "description": "Joint name -> frame -> translation or matrix, like owner. "
+                                               "Absolute owner-space poses replace named joints only."},
 }}
 
 
