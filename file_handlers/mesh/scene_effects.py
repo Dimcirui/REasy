@@ -157,6 +157,9 @@ def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict)
             draw.run is not None and draw.run.screen is not None
             for draw in (*meshed, *(draw for draws in source.gpu for draw in draws)))
         packs += [source.rule["flat"]["down"]["pack"]] * needs_downsample(source)
+        mesh_rule = source.rule["mesh"]
+        if "rough" in mesh_rule and any(draw.stage in mesh_rule["own_depth"] for draw in meshed):
+            packs.append(mesh_rule["rough"])
         packs += [source.rule["haze"]["pack"]] * any(draw.haze and not draw.layer for draws in source.frames
                                                      for draw in draws)
         gpus = {path for draws in source.gpu for draw in draws for path in (draw.pack, *dict(draw.textures).values())

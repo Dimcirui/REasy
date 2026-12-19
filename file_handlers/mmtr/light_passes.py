@@ -777,13 +777,18 @@ class LightPasses:
             held = found[0]
             if read.levels:
                 key = (at, read.stage, read.name)
-                if key not in self._mips:
-                    self._mips[key] = self.device.scene.texture(form, *size, len(sources), TEXTURE_2D, 0, None)
-                held = self._mips[key]
-                before.extend([self.device.copy(held, level, mip, 0) for mip, level in enumerate(found)])
+                held = self.mip_chain(key, form, size, found, before)
             entry = (0, form, held)
         _same_depth(resource, size)
         return entry
+
+    def mip_chain(self, key, form, size, levels, before):
+        """Combine separately writable levels into one sampled texture, remade on resize."""
+        if key not in self._mips:
+            self._mips[key] = self.device.scene.texture(form, *size, len(levels), TEXTURE_2D, 0, None)
+        held = self._mips[key]
+        before.extend(self.device.copy(held, level, mip, 0) for mip, level in enumerate(levels))
+        return held
 
     def tables(self, index: int, item: LightPass, contracts: Mapping, before: list[int]) -> list:
         """Appends to ``before`` the steps that must run first."""

@@ -396,7 +396,8 @@ def _wilds_forward(draw: dict) -> None:
     mesh, gpu = draw["mesh"], draw["gpu_mesh"]
     mesh["bindings"].update(DPGIForwardCB="zero", DPGIGIDSRV3="none", DPGIGISSRV3="none",
                             DPGITransCB="zero", DPGITransGIDSRV="none",
-                            SolidGBufferNormalRoughnessSRV="normals", BlurredSolid="copy", RE_SceneColorTex="copy")
+                            SolidGBufferNormalRoughnessSRV="normals", BlurredSolid="rough", RE_SceneColorTex="copy")
+    mesh["rough"] = "natives/stm/systems/shader/roughtransparent.sdf.250206176"
     mesh["segments"]["transparent"]["8"] = gpu["segments"]["transparent"]["8"] = "forward"
     mesh["own_depth"] = [8]
     # These materials read the surface normal from target 1 of their own

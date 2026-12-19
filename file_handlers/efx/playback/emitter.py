@@ -401,7 +401,7 @@ class Emitter:
                 self.approximations.append("Solid material: forward lighting without scene DPGI")
             mesh = motion.rules["draw"]["mesh"]
             if mesh["item"] in items and self.motion.constant.inputs.get(mesh["shading"]) == 17:
-                self.approximations.append("Forward mesh: no DPGI or particle lighting, scene copy without blur")
+                self.approximations.append("Forward mesh: no DPGI or particle lighting")
             if mesh["item"] in items and self.motion.constant.inputs.get(mesh["shading"]) == 16:
                 self.approximations.append("Transparent mesh: no scene DPGI")
         if self.motion is not None and motion.rules.get("borrower") == 5571972 and "PtVortexelWind" in items:

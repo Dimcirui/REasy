@@ -137,6 +137,10 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         self._first = min(map(int, segments))
         lit.colour_copy(number, order["copy"])
         lit.depth_copy(number, order["depth"])
+        self._rough = None
+        if "rough" in rule["mesh"] and any(draw.stage in rule["mesh"]["own_depth"] for effect in self.effects
+                                           for frame in effect.source.meshes for draw in frame):
+            lit.add(self.at, self._blur, segment=order["copy"])
         for stage, phase in segments.items():
             lit.add(self.at, partial(self._frame, phase, int(stage)), segment=int(stage), keyed=True)
         lit.add(self.at, self._written, segment=order["written"])
@@ -187,6 +191,23 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
     def _sized(self) -> None:
         if self._size != tuple(self.lit.scene.size):
             self._size, self._steps, self._passes = tuple(self.lit.scene.size), {}, {}
+            self._rough = None
+
+    def _rough_scene(self):
+        if self._rough is None:
+            from .scene_effect_blur import RoughScene
+            self._rough = RoughScene(self, self.rule["mesh"]["rough"])
+        return self._rough
+
+    def _blur(self):
+        self._sized()
+        if not any(draw.stage in self.rule["mesh"]["own_depth"] for draw in self._current().values()):
+            return []
+        try:
+            return self._rough_scene().steps
+        except MaterialPreviewError as exc:
+            self.refuse(str(exc))
+            return []
 
     def _frame(self, phase: str, stage: int | None) -> list[tuple[int, list[int]]]:
         self._sized()
@@ -291,14 +312,6 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         mesh, surface = held
         document = master_document(lit, self._masters, surface.mmtr_path)
         program, contracts = master_program(document, lit.scene.shader_target, name, surface.mmtr_path)
-        if PROGRAM_TRACE is not None:
-            defaults = {resource.name for contract in contracts.values() for resource in contract.resources
-                        if self.rule["mesh"]["bindings"].get(resource.name) in ("none", "zero")}
-            copies = {resource.name for contract in contracts.values() for resource in contract.resources
-                      if self.rule["mesh"]["bindings"].get(resource.name) == "copy"}
-            PROGRAM_TRACE[surface.mmtr_path, name] = dict(mmtr=surface.mmtr_path, name=name,
-                target=lit.scene.shader_target, program=program.program_index, phase=which or "main",
-                scene_defaults=sorted(defaults), scene_color_copy=sorted(copies))
         arguments = None if draw.run is None else self._arguments(kind, draw, program, contracts)
         if draw.lighting and draw.lighting not in self._plans:
             self._plan(draw.lighting, self.rule["gpu"]["lighting"])
@@ -308,6 +321,17 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         before: list[int] = []
         textures = {texture.texture_type: texture.texture_path for texture in surface.textures}
         tables = self._tables(kind, draw, name, which, textures, contracts, before)
+        if PROGRAM_TRACE is not None:
+            defaults = {resource.name for contract in contracts.values() for resource in contract.resources
+                        if self.rule["mesh"]["bindings"].get(resource.name) in ("none", "zero")}
+            copies = {resource.name for contract in contracts.values() for resource in contract.resources
+                      if self.rule["mesh"]["bindings"].get(resource.name) == "copy"}
+            rough = own and any(self.rule["mesh"]["bindings"].get(resource.name) == "rough"
+                                for contract in contracts.values() for resource in contract.resources)
+            PROGRAM_TRACE[surface.mmtr_path, name] = dict(mmtr=surface.mmtr_path, name=name,
+                target=lit.scene.shader_target, program=program.program_index, phase=which or "main",
+                scene_defaults=sorted(defaults), scene_color_copy=sorted(copies),
+                **({"blurred_solid_levels": self._rough.levels} if rough and self._rough is not None else {}))
         if not which:
             self._reaches[kind] = [(resource.name, reach) for role, contract in contracts.items()
                                    for resource in contract.resources
@@ -489,7 +513,9 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         if bound == "lighting":
             self._lit()
             return 0, 0, lit.stride(resource, contract), self.results
-        if bound == "copy":
+        if bound == "rough" and draw.stage in self.rule["mesh"].get("own_depth", ()):
+            return 0, *self._rough_scene().texture
+        if bound in ("copy", "rough"):
             return 0, *lit.colour_copy(self.number, self.rule["order"]["copy"])
         if bound == "normals":
             if draw.stage in self.rule["mesh"].get("own_depth", ()):

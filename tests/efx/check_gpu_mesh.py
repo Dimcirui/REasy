@@ -107,7 +107,8 @@ class MeshTests(unittest.TestCase):
             prepass = next(p for p in result["prepared_programs"] if p["phase"] == "surface")
             self.assertEqual(prepass["name"], program["name"].replace("ForwardStatic", "PrePassStatic"))
             self.assertEqual("Instancing" in program["name"], instanced)
-            self.assertIn("BlurredSolid", program["scene_color_copy"])
+            self.assertEqual(program["blurred_solid_levels"], 5)
+            self.assertNotIn("BlurredSolid", program["scene_color_copy"])
             self.assertIn("DPGIForwardCB", program["scene_defaults"])
             noise = next(t for t in result["prepared_textures"] if t["slot"] == "BlueNoise32")
             self.assertEqual((noise["width"], noise["height"]), (32, 32))
@@ -136,6 +137,18 @@ class MeshTests(unittest.TestCase):
         self.assertTrue(any("ForwardStatic" in p["name"] for p in out["prepared_programs"]))
         self.assertTrue(any(p["phase"] == "surface" for p in out["prepared_programs"]))
         self.assertTrue(any("no DPGI" in info for info in out["tracks"][0]["status"]["approximations"]))
+
+    def test_forward_bokeh(self):
+        self.stock.load(self.stock.named("11_em0113_51_100"))
+        # The stock material hides almost the entire refracted background
+        # when the scene is empty. Reveal it to measure the mip bias alone.
+        self.session.set_material("x", 2, "TypeMesh", "Transparency", value=[0., 0.])
+        report = self.session.compare("x", 2, [14], [{"edits": [
+            dict(op="set_material", item="TypeMesh", parameter="Bokeh", value=[0., 0.])]}],
+            out=self.temp.name, render=dict(width=637, height=355, yaw=5, pitch=-26, checkerboard=True))
+        self.assertFalse(report["base"]["not_drawn"])
+        change = report["variants"][0]["samples"][0]["pixels"]
+        self.assertGreater(change["outside_repeat"], 1000)
 
     def test_moving_trails(self):
         for stem, index in (("11_em0082_00_005", 7), ("11_em0151_00_211", 1)):

@@ -111,7 +111,9 @@ Wilds 的 `meshvfx` 使用单一的 `UpdateInstanceId`，每次派发一组 32 �
 
 ## Forward 材质
 
-`via.render.MaterialShadingType.Forward` 为 17。CPU 和 GPU 网格在第 8 段、拷贝颜色后绘制。先用原版 `PrePassStaticVfx` 或对应实例变体在独立深度副本和临时颜色目标上绘制，再用 `ForwardStaticVfx` 测试深度相等。`SolidGBufferNormalRoughnessSRV` 读取预绘制的目标 1（R10G10B10A2），可采样的场景深度保持不变。`BlueNoise32` 来自 `systems/rendering/bluenoise.tex` 的 32×32 数组。场景 DPGI 关闭，`BlurredSolid` 和 `RE_SceneColorTex` 使用当前场景色副本，缺少原版多级模糊和场景光照。检查 `prepared_programs[].phase`、`scene_color_copy` 和 `scene_defaults`。
+`via.render.MaterialShadingType.Forward` 为 17。CPU 和 GPU 网格在第 8 段、拷贝颜色后绘制。先用原版 `PrePassStaticVfx` 或对应实例变体在独立深度副本和临时颜色目标上绘制，再用 `ForwardStaticVfx` 测试深度相等。`SolidGBufferNormalRoughnessSRV` 读取预绘制的目标 1（R10G10B10A2），可采样的场景深度保持不变。`BlueNoise32` 来自 `systems/rendering/bluenoise.tex` 的 32×32 数组。`RE_SceneColorTex` 使用场景色副本。`BlurredSolid` 按 DD2 的绘制顺序执行 Wilds `roughtransparent.sdf` 的 `DownsampleSPD`，对第 1–4 级分别执行横向与纵向模糊，再合并到一张 5 级纹理。检查 `prepared_programs[].phase`、`blurred_solid_levels`、`scene_color_copy` 和 `scene_defaults`。场景 DPGI 仍关闭。
+
+本机 PAK 中 408 条顶层 17 类网格轨（235 CPU、173 GPU）在延时播放或补入宿主后均生成绘制数据，5 份模板都能匹配所需的预处理和前向程序。此项核对只检查程序选择。实际渲染可以用 `11_em0113_51_100` 的 #2 做实验。固定第 14 帧、640×360、棋盘格、yaw 5、pitch −48，`scene.ground=-0.25` 并启用 `ground_depth`。将 `TypeMesh` 的 `Bokeh` 改为 [0,0] 或 [2,2]，相对原值分别改变 1,181 和 1,161 个像素，重复原值差异 0。改回单层场景副本时两组差异都为 0。这个材质的 `RoughnessParam` 调整表面粗糙度，背景模糊受 `Bokeh`、物体间距与 `Transparency` 共同影响。
 
 `11_em0155_00_101` #31 与 `11_evc2040_65_002` #0 分别覆盖 CPU 和 GPU。`11_em0159_00_306` #20 在第 37 帧保持相机不变，背景从默认深色改成 [140,153,164]，原先偏离背景超过 4 的 121 个表面像素均有变化。此时高光更接近亮背景，不宜要求对比度随背景亮度升高。`pixels_changed` 表示与边缘中位数有任意差异的像素数，`max_border_delta` 是最大分量差。被隔离的发射器若整段都没有绘制命令，`efx_render` 立即返回原因，避免等到超时或读取旧帧。
 
