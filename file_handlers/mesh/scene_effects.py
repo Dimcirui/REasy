@@ -57,6 +57,8 @@ class SceneEffectSource:
     lighting_probe: object | None = None
     indirect: object | None = None
     indirect_trace: set | None = None
+    clusters: Sequence[Sequence] = ()
+    handler: object | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)

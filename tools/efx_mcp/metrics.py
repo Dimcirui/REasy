@@ -44,7 +44,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
              mesh_timer="emitter", owner_mesh=None, joints=None, prepared=None, stable_slots=False, collision_stencil=0,
              solid=None, fluid_sources=(), enabled_parts=None, point_clouds=None, enemy=None, groups=None, decals=False,
              subscene_sources=(), light_scale=None, parameters=None, local_wind=True, wind_sources=(), indirect=None,
-             particle_atlas=True):
+             particle_atlas=True, clusters=False):
     """REasy's own Timeline for this document, as the editor's Stage builds it."""
     from file_handlers.efx.editor.library import Library
     from file_handlers.efx.editor.timeline import _timeline
@@ -66,7 +66,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
                      subscene_sources=subscene_sources, local_wind=local_wind, wind_sources=wind_sources,
                      enabled_parts=enabled_parts, point_clouds=point_clouds, enemy=enemy, groups=groups,
                      parameters=parameters, indirect=indirect, particle_atlas=particle_atlas,
-                     decal_source=library.decal if decals else None, light_scale=light_scale,
+                     decal_source=library.decal if decals else None, light_scale=light_scale, clusters=clusters,
                      packs=library.packs(motion["draw"]) if packs and motion and "draw" in motion else None)
 
 
@@ -98,7 +98,7 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
     from .scene import inputs
     setup, environment = inputs(document.effect.version, scene)
     wanted = None if not only else {str(one) for one in only}
-    records, lights = {}, {}
+    records, lights, clusters = {}, {}, {}
 
     def selected(track):
         return wanted is None or track.container.name in wanted or str(track.index) in wanted
@@ -119,6 +119,17 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
     def observe(now, play):
         if now % every == 0:
             record(now, play)
+        if setup["clusters"]:
+            counts = {}
+            for run in walk(play) if include_children else play.runs:
+                for source in run.emitter.cluster_sources:
+                    for draw in source.rows.values():
+                        counts[run.track] = counts.get(run.track, 0) + 1
+                        stats = clusters.setdefault(run.track, dict(first_frame=now, peak_count=0, groups=set()))
+                        stats["last_frame"] = now
+                        stats["groups"].add(draw.group)
+                        if counts[run.track] > stats["peak_count"]:
+                            stats.update(peak_frame=now, peak_count=counts[run.track])
         if setup["light_scale"] is not None:
             for run in walk(play) if include_children else play.runs:
                 for source in run.emitter.point_sources:
@@ -156,6 +167,8 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
             "endless": bool(track.endless), "holding": bool(track.holding), "samples": samples}
         if track in lights:
             row["lights"] = lights[track]
+        if track in clusters:
+            row["clusters"] = clusters[track] | {"groups": sorted(clusters[track]["groups"])}
         if include_children:
             row.update(path=path, source=track.source_path, scope=track.group_source,
                        children=[summary(child, key) for child, key in children(track, path)])

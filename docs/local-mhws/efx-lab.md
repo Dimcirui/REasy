@@ -808,3 +808,15 @@ Stage 的 Scene → Per-pixel particle lighting 以及 `scene.particle_atlas` �
 `TypePolygonTrail` 用 `fastparticles.PARTICLE_ATLAS` 第 3 版。`PolygonStripDlRiPerpixelLighting` 按顶点编号余 4 读四角。每个小面各有一条记录，中心是四角均值，宽高取对边中较长者，剔除半径取最远角距离。按原来的列顺序做深度排序，只拆分条带内部顶点。`FillEdgePerPixelAtlas` 读取偏移 12 的第 8 至 11 位，分别查上、下、左、右。偏移 28 高低半字给出纵横步长。`lighting_samples` 增加 `left`、`right`、`column_stride`、`row_stride`。
 
 两条原始实例都在 `11_evc0004_50_062`，#29 从第 41 帧开始画，#31 从第 56 帧开始画。`tests/efx/check_ribbon_atlas.py` 用 `L_ForearmTwist_HJ_02` 的示例轨迹同时绘制这两条，第 84 帧分别有 12 格和 18 格。第 58、72、84 帧重复绘制零差异。加入 `indirect.volume=[10,0,0]` 后分别变化 1421、1918、1524 个像素，关图集分别变化 325、665、621 个像素。另取 #29 在内存中改成双粒子、三列、十二行，逐格检查邻居、中心、带排序的三角形及粒子间隔离。实机的尺寸和剔除策略未校准。
+
+## Wilds 脚本碎块和透明网格
+
+Stage 的 Scene 菜单打开 **Preview script meshes**，或在 `efx_simulate`、`efx_trace`、`efx_render` 和 `efx_compare` 中用 `scene.clusters=true`。默认关闭。先用 `efx_behavior` 读取 PtBehavior，改 `Parts.s`、`Parts.r`、`PartsInOrder` 时选 `set_behavior`。嵌套的轨道可用 `efx_simulate(include_children=true)` 查 `clusters.groups`、首末帧和峰值。CPU 槽的 `clusters` 有物件路径、材质名、组号、3×4 世界矩阵和 alpha。绘制统计里的 `clusters` 计入送往场景的脚本实例，一组可以有多个子网格。`scripts_not_run` 保留 PtBehavior，表示未执行 C#。
+
+`app.EffectMeshClusterMaterial` 共 653 条，含 134 条嵌套的记录。633 条为 TypeNoDraw，另外 20 条的 TypeMesh 指向空模型。648 条给出模型和材质，5 条空属性保留提示。按 LOD 0 以 0 为起点取组，`Parts.s` 给首组，`Parts.r` 是额外的组数，超出时截断并提示。538 条同时带 AssignCSV 的记录中有 492 条启用表范围，其中 462 条两个值都与表范围相等。按序选择用粒子出生序号循环，乱序另设独立随机流，不改变 EFX 的随机状态。姿态采用粒子的位置、旋转和尺寸。无独立动作时 18 条有骨骼的记录用绑定姿态。这些是观察资产后做的估计。
+
+每个活动组作为 Stage 场景物体走原模型、MDF2 和 MMTR 绘制，使用自己的接收贴花标志。共用几何和静态材质，槽的变换与可见性逐帧更新。6 条指定 `AlphaParamaterName=ColorParam`，其原值的第四个分量乘粒子 alpha，其他材质保留自己的透明度。透明 Wave 的 `PrimitiveMeshEmitterCB` 设中性曝光和无远距淡出。`11_gm508_000_00` 按 meshlet 的子网格段绘制。GBlend 地面不存在时，`CBGroundCvtLocator` 用落在 UV 区间外的空定位器。普通材质和 EFX 材质都核对 `CBGroundVirtualTexture` 偏移 2080、2608 在实际分支上是否屏蔽了堆读取。只给确认的空资源绑定相应类型，未推断地表高度、覆盖或足迹。
+
+- 前 24 帧共检查 147 份原文件，142 份出现实例，累计 168004 个实例帧，单帧峰值 604。矩阵有限，147 份逐字节回写一致。延长 4 份到第 40、46、56、331 帧后都开始出现实例。最后一份 `11_gm555_001_01` 把地面降到 Y = -15 后，#10、#11 的碰撞子轨分别在第 87、125 帧出现。
+- 按各文件的活动轨选两帧，384×216，147 份共 294 帧。包含修复后按相同设置重测的样本。45 种场景材质主文件，共 14285 个实例帧，全部有前景，无拒绘、缺纹理或绘制错误。126 份仅有脚本网格，另 21 份包含其他绘制，不能据此逐层断言视觉正确。
+- `tests/efx/check_clusters.py` 复现 `11_gm016_000_01` #2 的 13 块碎石，`Parts.s` 从 1 改为 17，第 0、7 帧各变 15391 个像素。`11_gm100_001_00` #2 只把 `TypeNoDraw.color.a` 从 105 改到 225，第 1、3、5 帧分别变 13137、13166、13166 个像素。两组均为 480×270，重复原样绘制差异为 0。`tests/efx/check_ground_blend.py` 对原始 GBlend 着色器的 6 个受保护的读取做正反例。

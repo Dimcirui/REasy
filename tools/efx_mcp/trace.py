@@ -47,6 +47,8 @@ def cpu_record(emitter, slot, fields):
         result["decals"] = [d.rows[slot].summary() for d in emitter.decals if slot in d.rows]
     if emitter.point_sources:
         result["lights"] = [d.rows[slot].summary() for d in emitter.point_sources if slot in d.rows]
+    if emitter.cluster_sources:
+        result["clusters"] = [d.rows[slot].summary() for d in emitter.cluster_sources if slot in d.rows]
     sequence = emitter.sequence
     if point_index is not None:
         result["point_index"] = point_index

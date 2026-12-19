@@ -222,6 +222,7 @@ class SceneLitContent:
     effects: tuple = ()
     effects_refused: str = ""
     effect_values: MaterialValues = field(default_factory=MaterialValues)
+    script_meshes: object | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -718,8 +719,12 @@ class SceneLitDrawer(LitDrawer):
         owners = self._held.owners
         made = self._owner_meshes
         if made is None or made[0] is not content or made[1] != len(owners) or made[2] is not owners:
-            made = self._owner_meshes = content, len(owners), owners, [content.objects[number].mesh
-                                                                        for number in dict.fromkeys(owners)]
+            shown = [content.objects[number].mesh for number in dict.fromkeys(owners)]
+            if content.script_meshes is not None:
+                # Effect particles do not own editable viewport meshes or pick IDs.
+                count = len(content.meshes) - len(content.script_meshes.keys)
+                shown = [mesh for mesh in shown if mesh < count]
+            made = self._owner_meshes = content, len(owners), owners, shown
         return made[3]
 
     def _rebuilt(self, content: SceneLitContent, view: SceneView) -> frozenset:
@@ -853,6 +858,10 @@ class SceneLitDrawer(LitDrawer):
              overlays: LitOverlays, rate: float, materials: Mapping[str, Mapping[str, float]] = frozendict(),
              decals: Mapping[str, Mapping[str, tuple[float, ...]]] = frozendict(), buffers: Mapping = frozendict(),
              gravity: Callable | None = None, effects: Mapping[str, int] = frozendict()) -> SceneLitFrame:
+        # Particle instances have no editable placements or hidden keys in the viewport.
+        source_view, source_placements = view, placements
+        if content.script_meshes is not None:
+            view, placements = content.script_meshes.place(view, placements, effects)
         if content is not self._scene:
             if content is self._retargeted:
                 content = self._scene
@@ -874,7 +883,7 @@ class SceneLitDrawer(LitDrawer):
                 self._morphs += [None] * (len(content.objects) - kept)
                 self._weighed = None
         if not content.objects and not content.effects:
-            return SceneLitFrame(view, False, {}, ())
+            return SceneLitFrame(source_view, False, {}, ())
         profile = mmtr_profile_for_game(content.game)
         catalog = light_pass_catalog_for(profile)
         # The Stage's effect frames are 1/60 s apart, and the materials' engine time follows them.
@@ -951,13 +960,13 @@ class SceneLitDrawer(LitDrawer):
                 except (PartError, MaterialPreviewError):
                     # Refused once deformed for other mesh groups: made again, as a scene of these shown is.
                     self._leave()
-                    return self.draw(content, view, placements, overlays, rate, materials, decals, buffers, gravity,
-                                     effects)
+                    return self.draw(content, source_view, source_placements, overlays, rate, materials, decals,
+                                     buffers, gravity, effects)
         failures = self._shown_failures(content, view, failures)
         if drawn is None:
-            return SceneLitFrame(view, False, failures, ())
+            return SceneLitFrame(source_view, False, failures, ())
         self._looked = self._looking(view, camera)
-        return SceneLitFrame(view, True, failures, drawn[0].missing_textures, pickable=self._scenes.pickable(),
+        return SceneLitFrame(source_view, True, failures, drawn[0].missing_textures, pickable=self._scenes.pickable(),
                              settling=self._settling or drawn[0].streaming
                              or not _same_look(self._filled, self._looked),
                              stepped=None if drawn[3] is None else drawn[3].chain.stepped,
@@ -1612,7 +1621,11 @@ class SceneLitPreview(SceneLitPreviewLods, GameLighting, SceneTexturesPreview):
 
     def _gather(self) -> SceneLitContent:
         with held_folder_lookups():
-            return self._lit_content()
+            content = self._lit_content()
+            if any(any(effect.source.clusters) for effect in content.effects):
+                from .scene_effect_clusters import gather
+                return gather(self, content)
+            return content
 
     def _lit_content(self) -> SceneLitContent:
         number, meshes = self._told()

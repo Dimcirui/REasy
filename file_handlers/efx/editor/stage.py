@@ -239,6 +239,11 @@ class StagePanel(QWidget):
             decals.setChecked(self.state.decals)
             decals.setToolTip(self.tr("Approximate EffectDecal_V2 with prefab materials. Adds a receiver on the ground."))
             decals.toggled.connect(self._decals)
+            clusters = menu.addAction(self.tr("Preview script meshes"))
+            clusters.setCheckable(True)
+            clusters.setChecked(self.state.clusters)
+            clusters.setToolTip(self.tr("Estimate mesh groups and transforms from Wilds particle scripts."))
+            clusters.toggled.connect(self._clusters)
             lights = menu.addAction(self.tr("Preview script lights"))
             lights.setCheckable(True)
             lights.setChecked(self.state.light_scale is not None)
@@ -274,6 +279,10 @@ class StagePanel(QWidget):
 
     def _lights(self, enabled):
         self.state.light_scale = 1. if enabled else None
+        self.state.staging.emit()
+
+    def _clusters(self, enabled):
+        self.state.clusters = enabled
         self.state.staging.emit()
 
     def _particle_atlas(self, enabled):
@@ -595,7 +604,7 @@ class StagePanel(QWidget):
         context = resource_context_for_handler(host)
         if timeline is None or timeline.packs is None or context is None or not any(
                 timeline.draws) and not any(timeline.gpu_draws) and not any(timeline.mesh_draws) and not any(
-                    timeline.decal_draws) and not any(timeline.point_lights):
+                    timeline.decal_draws) and not any(timeline.point_lights) and not any(timeline.clusters):
             return ()
         depth = self.state.world if self.depth_button is not None and self.depth_button.isChecked() else None
         frames = timeline.draws
@@ -606,7 +615,8 @@ class StagePanel(QWidget):
         return SceneEffectSource(_EFFECT, context.game, frames, timeline.packs.rule, host.resolve_resource,
                                  timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource, depth,
                                  self.checkerboard, timeline.decal_draws, receiver, timeline.point_lights,
-                                 self.lighting_probe, self.state.indirect, self.indirect_trace),
+                                 self.lighting_probe, self.state.indirect, self.indirect_trace,
+                                 clusters=timeline.clusters, handler=host),
 
     def _played(self) -> None:
         timeline, shots = self.shown(), self.shots()
@@ -628,7 +638,7 @@ class StagePanel(QWidget):
         timeline = self.shown()
         hint = timeline is not None and self.view is not None and self.view.lighting_mode != "game" and (any(
             timeline.draws) or any(timeline.gpu_draws) or any(timeline.mesh_draws) or any(timeline.decal_draws)
-            or any(timeline.point_lights))
+            or any(timeline.point_lights) or any(timeline.clusters))
         text = self.told + (" " + html.escape(self.tr("The effects draw with Game lighting.")) if hint else "")
         if text != self.note.text():
             self.note.setText(text)
@@ -673,6 +683,9 @@ class StagePanel(QWidget):
         points += [held for shot in shots for _track, _final, held in shot if len(held)]
         points.extend(strip_bounds(timeline.draws))
         points.extend(mesh_bounds(timeline.mesh_draws, self.state.library.resource))
+        if timeline.clusters:
+            from ..motion.clusters import bounds
+            points.extend(bounds(timeline.clusters, self.state.library.resource))
         if timeline.decal_draws:
             from ..motion.decals import bounds
             points.extend(bounds(timeline.decal_draws))

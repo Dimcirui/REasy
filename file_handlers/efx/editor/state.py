@@ -37,6 +37,7 @@ class EditorState(QObject):
         self.parameters = {}
         self.decals = False
         self.light_scale = None
+        self.clusters = False
         self.indirect = None
         self.particle_atlas = True
         self.mirror, self.world, self.solid, self.view = False, 0.0, None, None

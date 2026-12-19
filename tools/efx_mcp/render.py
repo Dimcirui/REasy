@@ -282,6 +282,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_groups = state.effect_groups
         previous_parameters = state.parameters
         previous_decals = state.decals
+        previous_clusters = state.clusters
         previous_scale = state.light_scale
         previous_indirect = state.indirect
         previous_atlas = state.particle_atlas
@@ -309,6 +310,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.effect_groups = setup["groups"]
             state.parameters = setup["parameters"]
             state.decals = setup["decals"]
+            state.clusters = setup["clusters"]
             state.light_scale = setup["light_scale"]
             state.indirect = setup["indirect"]
             state.particle_atlas = setup["particle_atlas"]
@@ -338,6 +340,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.effect_groups = previous_groups
             state.parameters = previous_parameters
             state.decals = previous_decals
+            state.clusters = previous_clusters
             state.light_scale = previous_scale
             state.indirect = previous_indirect
             state.particle_atlas = previous_atlas
@@ -394,6 +397,10 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
         boxes = list(strip_bounds(timeline.draws[i] for i in chosen if i < len(timeline.draws)))
         boxes.extend(mesh_bounds((timeline.mesh_draws[i] for i in chosen if i < len(timeline.mesh_draws)),
                                  state.library.resource))
+        if timeline.clusters:
+            from file_handlers.efx.motion.clusters import bounds
+            boxes.extend(bounds((timeline.clusters[i] for i in chosen if i < len(timeline.clusters)),
+                                state.library.resource))
         if timeline.decal_draws:
             from file_handlers.efx.motion.decals import bounds
             boxes.extend(bounds(timeline.decal_draws[i] for i in chosen if i < len(timeline.decal_draws)))
@@ -465,7 +472,7 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
                       **({"particle_lighting": stage.lighting_probe.at(frame)} if stage.lighting_probe else {}),
                       "draws": {key: len(getattr(timeline, key)[frame])
                                 for key in ("draws", "gpu_draws", "mesh_draws", "decal_draws", "subscene_draws",
-                                            "point_lights")
+                                            "point_lights", "clusters")
                                 if frame < len(getattr(timeline, key))},
                       "not_drawn": reasons, "missing_textures": list(frame_state.missing_textures),
                       "failures": list(dict.fromkeys(str(error) for error in frame_state.failures.values()))})
