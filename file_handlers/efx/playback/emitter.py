@@ -368,6 +368,8 @@ class Emitter:
                 self.approximations.append("Trigger: no CPU event collection or external callbacks")
         if self.branched and "positioned" in rules["branch"] and self.motion is not None:
             self.approximations.append("PtLightningBranchAction: estimated arc position, alpha trigger and rotation")
+        if getattr(self.motion, "influence", None) is not None:
+            self.approximations.append("PtCollisionInfluence: uniform surface, estimated query intervals and response")
         if getattr(self.motion, "skip_bolt_ground", False):
             if self.motion.bolt_targets is not None:
                 self.approximations.append("TypeLightningExpensive: static Attack_Enemy triangles")

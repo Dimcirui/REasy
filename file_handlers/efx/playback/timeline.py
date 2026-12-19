@@ -374,7 +374,8 @@ class Timeline:
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
                  enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None,
                  subscene_draws=(), light_scale=None, parameter_curves=None, local_wind=True, wind_inputs=None,
-                 indirect=None, clusters=False, cluster_origin="authored", radial_blur=False, camera_shake=False):
+                 indirect=None, clusters=False, cluster_origin="authored", radial_blur=False, camera_shake=False,
+                 collision_material=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -393,6 +394,8 @@ class Timeline:
             rules = rules | {"point_clouds": point_clouds}
         if enemy is not None:
             rules = rules | {"enemy": enemy}
+        if collision_material is not None:
+            rules = rules | {"collision_material": collision_material}
         if indirect is not None:
             rules = rules | {"indirect": indirect}
         if device is not None and motion is not None and motion.get("borrower") == 5571972:

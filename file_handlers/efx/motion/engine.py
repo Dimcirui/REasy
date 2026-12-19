@@ -120,6 +120,14 @@ class Motion:
         self.scene = [name for name in items if name in rules["scene"]] + [
             name for name, when in rules["hits"] if name in items and staged.world is staged.solid is None
             and all(items[name][member] in held for member, held in when.items())]
+        self.influence = None
+        if (rules.get("borrower") == 5571972 and "PtCollisionInfluence" in self.scene and "PtCollision" in items
+                and playback.get("collision_material") and (staged.world is not None or staged.solid is not None)
+                and getattr(fastparticles, "COLLISION_INFLUENCE", False)):
+            from .influence import binding
+            self.influence = binding(items["PtCollisionInfluence"], playback["collision_material"])
+            if self.influence is not None:
+                self.scene.remove("PtCollisionInfluence")
         self.viewed = any(member is None or items[name][member] for name, member in rules["viewers"]
                           if name in items)
         state = {**playback["options"], **setup, "endless": int(spawn is not None and spawn.endless),
@@ -328,6 +336,9 @@ class Motion:
         elif rule["model"] == "collide":
             extras = {key: (value,) for key, value in rule["constants"].items()} | {
                 "kind": (next((kind for item, kind in rule["kinds"].items() if item in self.present), 0),)}
+            if self.influence is not None:
+                from .influence import extras as influence_extras
+                extras.update(influence_extras(self.constant.items["PtCollisionInfluence"], self.influence))
         elif rule["model"] == "project":
             extras = {key: (value,) for key, value in rule["constants"].items()} | {
                 "writes": (named[rule["legacy"]] or bool(self.present.intersection(rule["written"])),),

@@ -49,6 +49,7 @@ class EditorState(QObject):
         self.wind_sources = ()
         self.stable_slots = False
         self.collision_stencil = 0
+        self.collision_material = None
         self.fluid_sources = ()
         self.subscene_sources = ()
         self.mesh_timer = "emitter"

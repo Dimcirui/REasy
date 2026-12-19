@@ -290,6 +290,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_shake = state.camera_shake, stage.shake_trace
         previous_timer, previous_stable = state.mesh_timer, state.stable_slots
         previous_stencil = state.collision_stencil
+        previous_material = state.collision_material
         previous_sources = state.fluid_sources
         previous_wind = state.local_wind, state.wind_sources
         previous_subscene = state.subscene_sources
@@ -322,6 +323,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.shake_trace = {} if state.camera_shake else None
             state.mesh_timer, state.stable_slots = setup["mesh_timer"], setup["stable_slots"]
             state.collision_stencil = setup["collision_stencil"]
+            state.collision_material = setup["collision_material"]
             state.fluid_sources = setup.get("fluid_sources", ())
             state.local_wind, state.wind_sources = setup["local_wind"], setup.get("wind_sources", ())
             state.subscene_sources = setup.get("subscene_sources", ())
@@ -359,6 +361,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.indirect_trace = previous_trace
             state.mesh_timer, state.stable_slots = previous_timer, previous_stable
             state.collision_stencil = previous_stencil
+            state.collision_material = previous_material
             state.fluid_sources = previous_sources
             state.local_wind, state.wind_sources = previous_wind
             state.subscene_sources = previous_subscene

@@ -6633,6 +6633,68 @@ Vec composed(const Engine& engine, const Vec& angles, size_t slot) {
     return angles_of(spun(q, ZERO, ZERO, ZERO), p->order, engine.constants.quarter);
 }
 
+// Optional Wilds preview of PtCollisionInfluence. Sweep the distance since the
+// preceding query. Keep query state separate from PtCollision's bounce budget:
+// a non-bouncing shell can still enter a material. A result affects subsequent
+// motion once, not on every frame that the particle is below a surface.
+struct SurfaceInfluence {
+    struct Sample {
+        Vec previous{}, point{}, last{};
+        float radius = ZERO, next = ZERO, interval = ZERO, frame = ZERO;
+        uint32_t hits = 0;
+        bool pending = false;
+    };
+    Vec factors;
+    bool sphere, sync;
+    Pair radius;
+    Range start, interval;
+    Rotate* rotate = nullptr;
+    std::vector<Sample> samples;
+
+    SurfaceInfluence(const Values& extras, size_t count)
+        : factors(extras.vector("influence")), sphere(extras.on("influence_sphere")),
+          sync(extras.on("influence_sync")), radius(extras.span("influence_radius")),
+          start(extras.range("influence_start")), interval(extras.range("influence_interval")), samples(count) {}
+    void link(Engine& engine) {
+        for (const auto& step : engine.steps)
+            if (auto* anim = dynamic_cast<Rotate*>(step.get())) rotate = anim;
+    }
+    void apply(Record& record, size_t slot, Sample& sample) const {
+        if (rotate) {
+            auto& block = rotate->blocks[slot];
+            for (float& value : block.speed) value *= factors[0];
+            for (float& value : block.base) value *= factors[0];
+        }
+        for (float& value : record.velocity) value *= factors[1];
+        record.gravity *= factors[2];
+        ++sample.hits;
+        sample.last = sample.point;
+        sample.frame = record.frame;
+        sample.pending = false;
+    }
+    void tick(Engine& engine, Record& record, size_t slot, Random random, float synced) {
+        Sample& s = samples[slot];
+        const Vec now = record.world();
+        if (record.start) {
+            s = {};
+            s.previous = now;
+            s.next = (float)frames(random, start);
+            s.interval = (float)frames(random, interval);
+            if (sphere) s.radius = sync ? synced : within(random, radius);
+            if (!(s.radius > ZERO)) s.radius = ZERO;
+            return;
+        }
+        if (s.pending) apply(record, slot, s);
+        if (record.frame < s.next) return;
+        for (float x : now)
+            if (!std::isfinite(x)) return;
+        Vec normal{};
+        s.pending = engine.world.cast(s.previous, now, s.radius, s.point, normal);
+        s.previous = now;
+        s.next = record.frame + s.interval;
+    }
+};
+
 struct Collide : Step {
     struct Block {
         int32_t id = -1, bounces = 0, delay = 0;
@@ -6646,6 +6708,7 @@ struct Collide : Step {
     float vertical, horizontal, offset, opposite, half_turn, packing;
     Range delay;
     const Polygon* polygon = nullptr;
+    std::unique_ptr<SurfaceInfluence> influence;
     std::vector<Block> blocks;
 
     Collide(const Values& values, const Values& extras, size_t count)
@@ -6655,10 +6718,29 @@ struct Collide : Step {
           bounces{(float)(int32_t)values.integer("bounces", 0), (float)(int32_t)values.integer("bounces", 1)},
           rates(values.span("rates")), vertical(values.real("vertical")), horizontal(values.real("horizontal")),
           offset(values.real("offset")), opposite(extras.real("opposite")), half_turn(extras.real("half_turn")),
-          packing(extras.real("packed")), delay(values.range("delay")), blocks(count) {}
-    void link(Engine& engine) override { polygon = dynamic_cast<const Polygon*>(engine.type); }
+          packing(extras.real("packed")), delay(values.range("delay")), blocks(count) {
+        if (PyDict_GetItemString(extras.dict, "influence"))
+            influence = std::make_unique<SurfaceInfluence>(extras, count);
+    }
+    void link(Engine& engine) override {
+        polygon = dynamic_cast<const Polygon*>(engine.type);
+        if (influence) influence->link(engine);
+    }
     void particle(Engine& engine, Record& record, size_t slot, Context& context) override {
         if (!record.alive) return;
+        collide(engine, record, slot, context);
+        if (influence) {
+            Random random = engine.random(*this, record.spawnNo);
+            float synced = ZERO;
+            if (influence->sphere && influence->sync) {
+                // Mirror the collision radius draw even for a ray or delayed PtCollision.
+                frames(random, delay);
+                synced = (radius[1] - radius[0]) * real(random) + radius[0];
+            }
+            influence->tick(engine, record, slot, random, synced);
+        }
+    }
+    void collide(Engine& engine, Record& record, size_t slot, Context& context) {
         const Vec now = record.world();
         for (const float lane : now)
             if (!std::isfinite(lane)) return;
@@ -6769,8 +6851,14 @@ struct Collide : Step {
     }
     std::vector<uint32_t> held(size_t slot) const override {
         const Block& b = blocks[slot];
-        return {raw(b.radius), raw(b.previous[0]), raw(b.previous[1]), raw(b.previous[2]), (uint32_t)b.bounces,
-                raw(b.rate)};
+        std::vector<uint32_t> out{raw(b.radius), raw(b.previous[0]), raw(b.previous[1]), raw(b.previous[2]),
+                                  (uint32_t)b.bounces, raw(b.rate)};
+        if (influence) {
+            const auto& s = influence->samples[slot];
+            out.insert(out.end(), {s.hits, (uint32_t)s.pending, raw(s.radius), raw(s.frame),
+                                   raw(s.last[0]), raw(s.last[1]), raw(s.last[2])});
+        }
+        return out;
     }
 };
 
@@ -15110,6 +15198,7 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
         PyModule_AddIntConstant(module, "LOCAL_WIND", 1) < 0 ||
         PyModule_AddIntConstant(module, "PARTICLE_ATLAS", 3) < 0 ||
+        PyModule_AddIntConstant(module, "COLLISION_INFLUENCE", 1) < 0 ||
         PyModule_AddIntConstant(module, "POINT_CLOUD", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_IMPACT", 1) < 0 ||

@@ -10,8 +10,8 @@ from weakref import WeakMethod, ref
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShortcut
-from PySide6.QtWidgets import (QDoubleSpinBox, QFormLayout, QInputDialog, QMenu, QSpinBox, QToolButton, QVBoxLayout,
-                               QWidget, QWidgetAction)
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFormLayout, QInputDialog, QMenu, QSpinBox, QToolButton,
+                               QVBoxLayout, QWidget, QWidgetAction)
 
 lazy import fastparticles
 lazy import numpy as np
@@ -223,6 +223,16 @@ class StagePanel(QWidget):
         stencil.setToolTip(self.tr("DepthOperator surface ID. 0-15 test ignoreStencilValue, 16 tests ignoreSkinnedMesh."))
         stencil.valueChanged.connect(self._collision_stencil)
         form.addRow(self.tr("Collision stencil"), stencil)
+        if self.state.document.effect.version == 5571972:
+            from ..motion.influence import GROUPS
+            material = QComboBox(panel)
+            material.addItem(self.tr("Unspecified"), None)
+            for name in GROUPS:
+                material.addItem(name, name)
+            material.setCurrentIndex(max(0, material.findData(self.state.collision_material)))
+            material.setToolTip(self.tr("Preview PtCollisionInfluence with one material on the ground and triangles."))
+            material.currentIndexChanged.connect(lambda i: self._collision_material(material.itemData(i)))
+            form.addRow(self.tr("Collision material"), material)
         menu.addAction(self.tr("Reset global wind"), reset)
         from ..motion.particle_fluid import SIMULATOR, shared_target
         effect = self.state.document.effect
@@ -532,6 +542,10 @@ class StagePanel(QWidget):
 
     def _collision_stencil(self, value: int) -> None:
         self.state.collision_stencil = value
+        self.state.staging.emit()
+
+    def _collision_material(self, name):
+        self.state.collision_material = name
         self.state.staging.emit()
 
     def _checkerboard(self, on: bool) -> None:

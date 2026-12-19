@@ -93,6 +93,10 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
     "wind_sources": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
                      "description": "Extra independent Wilds EFX with VortexelWindEmitter. Resource paths, "
                      "pak:// names or doc:// names. Only the wind volumes are shared."},
+    "collision_material": {"type": ["string", "null"],
+                           "description": "Wilds PtCollisionInfluence estimate for ground and triangles. Use a group "
+                                          "from trace.collision_influence, e.g. Water, Sand, Soil, or #xxxxxxxx. "
+                                          "Null leaves the material unspecified."},
     "collision_stencil": {"type": "integer", "minimum": 0, "maximum": 16,
                           "description": "Wilds DepthOperator surface ID for plane and triangles, default 0. "
                                          "0-15 select ignoreStencilValue bits. 16 selects ignoreSkinnedMesh."},

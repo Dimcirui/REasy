@@ -51,6 +51,9 @@ def cpu_record(emitter, slot, fields):
         result["radial_blur"] = [d.rows[slot].summary(d.camera) for d in emitter.radial_sources if slot in d.rows]
     if emitter.shake_sources:
         result["camera_shake"] = [d.rows[slot].summary(d.camera) for d in emitter.shake_sources if slot in d.rows]
+    if emitter.motion.influence is not None:
+        from file_handlers.efx.motion.influence import contact
+        result["collision_influence"] = contact(emitter.motion, slot)
     if emitter.cluster_sources:
         result["clusters"] = [d.rows[slot].summary() for d in emitter.cluster_sources if slot in d.rows]
     sequence = emitter.sequence
@@ -269,6 +272,11 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             row["bolt_impacts"] = dict(count=len(hits), fired=hits[:limit])
         if emitter is not None and emitter.motion is not None and emitter.motion.terminal_input is not None:
             row["terminal_joint"] = dict(name=emitter.motion.terminal_name, bound=emitter.motion.terminal_bound)
+        if (emitter is not None and emitter.motion is not None and document.effect.version == 5571972
+                and "PtCollisionInfluence" in emitter.motion.constant.items):
+            from file_handlers.efx.motion.influence import choices
+            row["collision_influence"] = dict(groups=choices(emitter.motion.constant.items["PtCollisionInfluence"]),
+                                              selected=emitter.motion.influence, estimated=True)
         if point_item is not None:
             from file_handlers.efx.playback.cloud import list_id
             clouds = setup["point_clouds"]

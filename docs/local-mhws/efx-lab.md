@@ -887,3 +887,20 @@ Stage 打开 **Preview script radial blur** 和 **Checkerboard background**。MC
 - `11_pl_slinger_012` #1，机位 [0,0,7]，第 0、1、6、9 帧。关闭震动、把 Y 范围归零、把衰减范围缩至 [1,6] 分别与基线得到相同的差异，3922、4803、4879、0 像素。只把周期从 1 改为 4 时为 0、3806、3238、0。
 - `11_pl_slinger_024` #2，机位同上，仅显示 #2 和 #3，打开棋盘与径向模糊。第 1、5 帧关闭震动改变 9360、22440 像素，中心 Y 回到 0。
 - 另测 `11_em0156_00_156` #1，机位 [0,0,20]，显示 #1、2、3、4、5、7、8、9。第 0、6、13 帧只把 X 旋转范围清零，变化 590、5291、1245 像素。
+
+## 弹壳按接触材质改变运动
+
+Wilds `PtCollisionInfluence` 在 6 个文件中有 8 条顶层轨道，均为带 `PtCollision`、`PtColliderAction`、`Velocity3D` 和 `RotateAnim` 的 TypeMesh 弹壳。每条都有同一组 20 条 `influenceInfos`。`Art/VFX/collision.fxct.4` 和 4 个分区版本中的组名按 UTF-16LE 计算 RE 名称哈希，恰好匹配全部 20 个 `groupNameHash`。切换地表时按哈希读当前属性表，修改系数后无需重建组名清单。
+
+| 组名 | rotationCoef | velocityCoef | gravityCoef |
+| --- | ---: | ---: | ---: |
+| Soil、Wood、Rock、Leaf、Dust、Ice、Soil_Wet、Wood_Wet、Rock_Wet、Rock_Dragon | 1 | 1 | 1 |
+| Ivy | 0.9 | 0.5 | 1 |
+| Sand、Mud、Snow、Sand_Wet、Oil、Web | 0 | 0 | 1 |
+| Water、MuddyWater、Lava | 0.8 | 0.5 | 0.4 |
+
+Stage 选择 Collision material，或用 `scene.collision_material` 传入组名或 `#` 加 8 位十六进制哈希。默认不指定。`efx_trace` 返回 `samples[].collision_influence` 的可选组和选中系数，活动粒子的同名字段显示半径、待处理命中、累计命中、上次生效的粒子帧和世界坐标。未提供地面或三角形、找不到分组、启用额外过滤或旧扩展缺少 `COLLISION_INFLUENCE` 时，保留 `scene_missing`。
+
+`fastparticles` 为这次实验给地面和三角形统一指定一种材质。从出生位置开始，按初始间隔、后续间隔扫过上次查询点到当前点，间隔为 0 时每次更新查询。球形检测可同步 `PtCollision` 半径。命中下一步对旋转速度和衰减基准、移动速度、重力加速度乘一次系数，保留已累积的下落速度。查询有独立状态，不消耗反弹次数。上述时序和作用位置都是离线估计，尚未验证游戏中的查询调度、`Effect_Water` 遮罩和分层地形。
+
+`tests/efx/check_influence.py` 覆盖表、缺组、无地面、三角形、球半径、重复对照与像素。实测 owner 高 1 m、样本 0，8 条都触发了接触，`11_it12_199` #1 到第 80 帧才生效。`11_it08_199` #3 第 30 帧穿过平面，第 31 帧应用 Water，X 速度约从 0.0616 降到 0.0308。固定相机 [1.925, −0.133, 1.22]，800×450、曝光 2、仅显示 #3，Water 原样重跑 4 帧差异为 0。换 Sand，第 30、31、32、34 帧分别有 0、0、1855、2780 个像素改变。

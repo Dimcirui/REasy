@@ -771,6 +771,7 @@ class TimelinePanel(QWidget):
             enabled_parts=self.state.enabled_parts if staged else None,
             point_clouds=self.state.point_clouds if staged else None,
             enemy=self.state.enemy if staged else None,
+            collision_material=self.state.collision_material if staged else None,
             groups=self.state.effect_groups if staged else None,
             parameters=self.state.parameters if staged else None,
             decal_source=library.decal if staged and self.state.decals else None,
