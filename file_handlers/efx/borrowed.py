@@ -14,6 +14,7 @@ import functools
 import json
 
 from .model import Container, Effect, Item
+lazy from .motion import vortexel
 
 LENDERS = {5571972: 5965310}
 # Resources only the borrower's programs read, bound as the lender binds the game textures it has no use for.
@@ -144,6 +145,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
             device["coprocessors"]["Layout"] = {
                 "pack": "natives/stm/systems/shader/vfx/layoutvfx.vsdf.250206180",
                 "programs": [None, None], "overrides": {"TypeGpuRibbonFollow": ["ApplyRibbonLayout", None]}}
+            vortexel.register(rules)
     return rules
 
 

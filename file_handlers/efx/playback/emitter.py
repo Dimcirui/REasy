@@ -305,6 +305,13 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = []
+        if packing and packing.get("borrower") == 5571972:
+            for name in ("PtVortexelPhysics", "PtVortexelPhysicsSimple", "PtVortexelSnap"):
+                if name in items:
+                    surface = "flat ground" if motion.world is not None and items[name]["collideBrickTree"] else "no ground"
+                    self.approximations.append(f"{name}: {surface}, no dynamic colliders")
+                    if items[name].get("interactParticle"):
+                        self.approximations.append(f"{name}: particle pairs not simulated")
         if packing and packing["device"]["unified"].get("layout") in self.item_buffer.fields and any(
                 row is None for row in self.lives):
             self.approximations.append("Layout: unknown saved life states skipped")

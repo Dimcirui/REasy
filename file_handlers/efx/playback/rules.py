@@ -24,7 +24,13 @@ def playback_rules(version: int) -> dict:
     if version == 5571972:
         # EmitCS_Phase1WithVortexel stores one random scalar and two zero counters
         # after Noise, before the RGB life envelopes, even for a zero rate range.
-        own["chain"] = own["chain"] | {"PtVortexelWind": {"part": "saved", "terms": [[1]]}}
+        own["chain"] = own["chain"] | {
+            "PtVortexelWind": {"part": "saved", "terms": [[1]]},
+            "PtVortexelPhysics": {"part": "local", "terms": [[9], [3, "reverseRandom"]]},
+            "PtVortexelPhysicsSimple": {"part": "local", "terms": [[2]]},
+            "PtVortexelSnap": {"part": "local", "terms": []}}
+        own["limits"] = [rule | {"device": True} if rule["item"] == "PtVortexelSnap" else rule
+                         for rule in own["limits"]]
     # Borrow the binary layout without losing the actual game for expression semantics.
     return own | {"version": lender(version), "formula": own["formula"] | {"effect_version": version}}
 

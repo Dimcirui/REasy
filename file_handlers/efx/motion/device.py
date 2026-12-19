@@ -25,6 +25,7 @@ lazy from file_handlers.tex.tex_file import TexFile
 lazy from utils.resource_file_utils import resource_version_from_path
 
 from ..playback.generator import truncated
+lazy from . import vortexel
 
 MASK, CHUNK = 0xFFFFFFFF, 64
 WORLD_DEPTH = {"vs_5_0": "cbuffer View : register(b0) { row_major float4x4 view_projection; };\n"
@@ -142,6 +143,11 @@ class Device:
                                      "views": {} if height is None else views[terrain]})
             elif name in rules.get("coprocessors", {}):
                 spec = rules["coprocessors"][name]
+                if spec.get("vortexel"):
+                    pair = vortexel.programs(name, packed.fields)
+                    coprocessors.append({"programs": pair, "pack": spec["pack"],
+                                         "views": vortexel.bindings(resident, height)})
+                    continue
                 pair = next((pair for key, pair in spec.get("overrides", {}).items() if key in packed.fields),
                             spec["programs"])
                 coprocessors.append({"programs": pair, "pack": spec["pack"], "views": {}})

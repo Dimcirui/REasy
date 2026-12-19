@@ -19,6 +19,7 @@ from ..records import EXTERN
 from .plan import Instance, members, written, zeros
 from .contour import Contour, flagged
 from .trail import trail_data, trailed
+lazy from .vortexel import snap_values
 
 F = np.float32
 MASK = 0xFFFFFFFF
@@ -53,6 +54,9 @@ def record(fields: dict, writer: dict) -> bytes:
 def unbuilt(items: dict[str, dict], rules: dict) -> list[str]:
     found = [f"{name}: {member} {items[name][member]}" for name, member, held in rules["unbuilt"]
              if name in items and items[name][member] in held]
+    found += [f"{name}: {member} {items[name][member]}"
+              for name, member, stop in rules["device"].get("vortexel_ranges", ())
+              if name in items and not 0 <= items[name][member] < stop]
     rule = rules["velocity"]
     fields = items.get(rule["item"])
     if fields is not None and fields[rule["type"]] == 1 and rule["shape"] not in items and rule["meshed"] in items and (
@@ -461,6 +465,8 @@ class Items:
             held = fields[name]
             held["@extent"] = tuple(F(length) * F(held["size." + axis])
                                     for length, axis in zip(held["@lengths"], "xyz"))
+        if (name := self.rules["device"].get("snap")) in fields:
+            fields[name].update(snap_values(fields[name], final))
         if self.wind is not None:
             name = self.rules["device"]["wind"]
             held = fields[name]
