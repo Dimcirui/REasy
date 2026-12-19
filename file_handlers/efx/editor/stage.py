@@ -244,6 +244,13 @@ class StagePanel(QWidget):
             clusters.setChecked(self.state.clusters)
             clusters.setToolTip(self.tr("Estimate mesh groups and transforms from Wilds particle scripts."))
             clusters.toggled.connect(self._clusters)
+            relative = menu.addAction(self.tr("Remove initial script root translation"))
+            relative.setCheckable(True)
+            relative.setChecked(self.state.cluster_origin == "relative")
+            relative.setEnabled(self.state.clusters)
+            relative.setToolTip(self.tr("Subtract the .mot frame 0 root displacement. Keep later motion."))
+            clusters.toggled.connect(relative.setEnabled)
+            relative.toggled.connect(self._cluster_origin)
             lights = menu.addAction(self.tr("Preview script lights"))
             lights.setCheckable(True)
             lights.setChecked(self.state.light_scale is not None)
@@ -283,6 +290,10 @@ class StagePanel(QWidget):
 
     def _clusters(self, enabled):
         self.state.clusters = enabled
+        self.state.staging.emit()
+
+    def _cluster_origin(self, enabled):
+        self.state.cluster_origin = "relative" if enabled else "authored"
         self.state.staging.emit()
 
     def _particle_atlas(self, enabled):

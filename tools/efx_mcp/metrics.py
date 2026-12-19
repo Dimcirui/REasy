@@ -44,7 +44,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
              mesh_timer="emitter", owner_mesh=None, joints=None, prepared=None, stable_slots=False, collision_stencil=0,
              solid=None, fluid_sources=(), enabled_parts=None, point_clouds=None, enemy=None, groups=None, decals=False,
              subscene_sources=(), light_scale=None, parameters=None, local_wind=True, wind_sources=(), indirect=None,
-             particle_atlas=True, clusters=False):
+             particle_atlas=True, clusters=False, cluster_origin="authored"):
     """REasy's own Timeline for this document, as the editor's Stage builds it."""
     from file_handlers.efx.editor.library import Library
     from file_handlers.efx.editor.timeline import _timeline
@@ -67,6 +67,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
                      enabled_parts=enabled_parts, point_clouds=point_clouds, enemy=enemy, groups=groups,
                      parameters=parameters, indirect=indirect, particle_atlas=particle_atlas,
                      decal_source=library.decal if decals else None, light_scale=light_scale, clusters=clusters,
+                     cluster_origin=cluster_origin,
                      packs=library.packs(motion["draw"]) if packs and motion and "draw" in motion else None)
 
 

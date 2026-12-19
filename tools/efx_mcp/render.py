@@ -296,7 +296,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_groups = state.effect_groups
         previous_parameters = state.parameters
         previous_decals = state.decals
-        previous_clusters = state.clusters
+        previous_clusters = state.clusters, state.cluster_origin
         previous_scale = state.light_scale
         previous_indirect = state.indirect
         previous_atlas = state.particle_atlas
@@ -324,7 +324,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.effect_groups = setup["groups"]
             state.parameters = setup["parameters"]
             state.decals = setup["decals"]
-            state.clusters = setup["clusters"]
+            state.clusters, state.cluster_origin = setup["clusters"], setup["cluster_origin"]
             state.light_scale = setup["light_scale"]
             state.indirect = setup["indirect"]
             state.particle_atlas = setup["particle_atlas"]
@@ -359,7 +359,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.effect_groups = previous_groups
             state.parameters = previous_parameters
             state.decals = previous_decals
-            state.clusters = previous_clusters
+            state.clusters, state.cluster_origin = previous_clusters
             state.light_scale = previous_scale
             state.indirect = previous_indirect
             state.particle_atlas = previous_atlas

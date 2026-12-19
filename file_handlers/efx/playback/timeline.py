@@ -372,7 +372,7 @@ class Timeline:
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
                  enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None,
                  subscene_draws=(), light_scale=None, parameter_curves=None, local_wind=True, wind_inputs=None,
-                 indirect=None, clusters=False):
+                 indirect=None, clusters=False, cluster_origin="authored"):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -419,6 +419,7 @@ class Timeline:
         self.light_scale, self.point_lights = light_scale, []
         self.cluster_resource, self.clusters = resources if clusters else None, []
         self.cluster_clips = {}
+        self.cluster_origin = cluster_origin
         self.subscene_draws = subscene_draws
         self.tracks = self.describe(effect)
         for root in self.tracks:
@@ -859,7 +860,7 @@ class Timeline:
             made.emitter.cluster_sources = tuple(
                 source for index, item in enumerate(track.container.items) if item.type == "PtBehavior"
                 for source in cluster_sources(item.fields | item.extras, made.emitter, index,
-                                              self.cluster_resource, self.cluster_clips))
+                                              self.cluster_resource, self.cluster_clips, self.cluster_origin))
             if made.emitter.cluster_sources and items.get("TypeMesh", {}).get("color.a") == 0:
                 made.emitter.approximations.append(
                     "EffectMeshCluster: TypeMesh.color.a starts at zero. Zero-alpha particles hide script meshes.")

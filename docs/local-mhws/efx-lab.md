@@ -840,3 +840,9 @@ Stage 的 Scene 菜单打开 **Preview script meshes**，或在 `efx_simulate`�
 ### 脚本网格的粗糙透明材质
 
 `VFX_RoughTransparent_D` 用真实 `PrePassStatic` 或 `PrePassSkinning` 输出法线，再用对应 Forward 程序读取五级模糊背景。在预绘制前保存不透明深度，否则材质读取自己的深度，厚度会接近零。`tests/efx/check_cluster_surface.py` 在 480×270 棋盘、yaw 20、pitch -55 下检查半透明区域着色。`11_evc2003_50_000` #5 第 30 帧 28187 个像素偏离背景，`11_evc2003_50_006` #0 第 0、5 帧分别为 10627、10583。以上均为离线 Stage，未与游戏画面校准。
+
+### 查看偏离原点的局部动作
+
+先打开 **Preview script meshes**，再勾选 **Remove initial script root translation**。MCP 同一设置为 `scene={"clusters":true,"cluster_origin":"relative"}`。默认 `authored` 保留原始坐标。相对模式只扣除有位移通道的具名根骨在动作第 0 帧相对绑定姿态的常量位移。不会移除后续运动、清空髋骨位移或移动粒子。追踪输出 `motion.root_offset`。无法判定根骨时保留原状并提示。
+
+鱼群 `11_em0046_00_603` #15、16 的两份过场动作在原点外约 256 米。按前述 384×216 设置，`ground=0` 供 PtProjection 使用。相对模式第 4、17 帧仍各有 120 个实例，取景范围约 91 米，分别有 68、78 个像素通过阈值。`11_em0046_00_404` #1 第 0、9、25 帧的包围盒减去同一偏移后与相对模式一致，最大差 0.000027 米。该选项仅供观察。

@@ -26,17 +26,19 @@ class Pose:
     channels: int
     bones: np.ndarray
     bounds: np.ndarray | None
+    root_offset: tuple[float, float, float] | None
 
     def summary(self):
         return dict(path=self.path, frame=self.frame, start=self.start, speed=self.speed, loop=self.loop, end=self.end,
                     matched=self.matched, channels=self.channels, bones=len(self.bones),
                     first_skin_matrix=self.bones[0].ravel().tolist(),
-                    bounds=None if self.bounds is None else self.bounds.tolist())
+                    bounds=None if self.bounds is None else self.bounds.tolist(),
+                    **({"root_offset": self.root_offset} if self.root_offset is not None else {}))
 
 
 class Clip:
     """The same mesh/motion pair can be used by multiple emitters, parts and live slots."""
-    def __init__(self, model, motion):
+    def __init__(self, model, motion, relative=False):
         joints = mesh_joints(model)
         if joints is None or joints.inverse_binds is None or not joints.remap:
             raise ValueError("missing mesh skin or inverse binds")
@@ -50,7 +52,22 @@ class Clip:
         self.inverse = np.asarray(joints.inverse_binds, np.float32)[self.remap].transpose(0, 2, 1)
         box = object_box(model)
         self.boxes = None if box is None else box.bones
+        self.root_offset = self._origin() if relative else None
         self.cache = {}
+
+    def _origin(self):
+        # Only the named skeleton root. A first animated joint may instead be
+        # a hip, a floating fragment or one of several independent pieces.
+        root = self.rig.root
+        if root < 0 or self.rig.parents[root] >= 0:
+            return None
+        slots = self.slots[self.rows == root]
+        if len(slots) != 1:
+            return None
+        values, keyed = self.sampler.sample(0.)
+        if not keyed[0][slots[0]]:
+            return None
+        return tuple((values[0][slots[0]] - self.rig.base[0][root]).tolist())
 
     def skin(self, frame):
         if frame in self.cache:
@@ -61,6 +78,8 @@ class Clip:
         for dst, source, active in zip(pose, values, keyed):
             mapped = active[slots]
             dst[self.rows[mapped]] = source[slots[mapped]]
+        if self.root_offset is not None:
+            pose[0][rig.root] -= self.root_offset
         models = rig.models(rig.locals(pose, self.rows))
         bones = np.ascontiguousarray(transform_product(models[self.remap], self.inverse)[:, :3])
         if not np.isfinite(bones).all():
@@ -111,4 +130,4 @@ class Motion:
             frame %= self.end + 1.
         frame = min(self.end, max(0., frame))
         return Pose(self.path, frame, start, speed, self.loop, self.end, len(clip.rows), len(clip.sampler.hashes),
-                    *clip.skin(frame))
+                    *clip.skin(frame), clip.root_offset)

@@ -116,7 +116,7 @@ class ClusterSource:
                                       self.alpha_field, pose, self.sequence, run.track)
 
 
-def cluster_sources(item, emitter, index, resource, clips):
+def cluster_sources(item, emitter, index, resource, clips, origin):
     kind = item.get("className")
     if (kind not in (MATERIAL, MOTION, SEQUENCE) or not item.get("enableUpdateParticle")
             or emitter.motion is None or emitter.gpu is not None):
@@ -155,19 +155,22 @@ def cluster_sources(item, emitter, index, resource, clips):
         if not path:
             note("missing Motion property")
             return ()
-        key = mesh, path
+        key = mesh, path, origin
         try:
             if key not in clips:
                 data = resource(path)
                 if not hasattr(data, "channels"):
                     note("missing or unreadable motion")
                     return ()
-                clips[key] = Clip(model, data)
+                clips[key] = Clip(model, data, origin == "relative")
             motion = Motion(clips[key], p)
         except (ValueError, IndexError, OverflowError) as error:
             note(str(error))
             return ()
         note("estimated timing from particle frame, no cutscene synchronization, script events or sand blending")
+        if origin == "relative":
+            note("removed initial root translation" if motion.clip.root_offset is not None
+                 else "no named root with translation, kept authored coordinates")
         return tuple(ClusterSource(index, mesh, material, groups, p | {"Parts": (group, 0)}, note, seed,
                                    motion=motion) for group in range(len(groups)))
     if kind == SEQUENCE:

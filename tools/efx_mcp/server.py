@@ -40,6 +40,9 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                "estimated script parameters and a neutral ground receiver. Try pitch=-45 when rendering."},
     "clusters": {"type": "boolean", "description": "Preview Wilds EffectMeshClusterMaterial parts, MaterialAnim "
                  "frame groups and Motoin skinning from .mot assets. Timing is estimated. No C# execution."},
+    "cluster_origin": {"type": "string", "enum": ["authored", "relative"],
+                       "description": "With clusters=true, relative subtracts a named root's frame 0 offset "
+                       "in .mot clips. The default authored keeps the original translations."},
     "lights": {"type": "boolean", "description": "Estimate Wilds point and spot lights on particles. "
                "Try ground=-1, pitch=-45 for lights near the origin. No C# execution."},
     "light_scale": {"type": "number", "minimum": 0, "description": "Preview multiplier when lights=true and "

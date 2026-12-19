@@ -120,6 +120,41 @@ class MotionTests(unittest.TestCase):
                 self.assertGreater(image["pixels"]["pixels_off_border"], 0)
                 self.assertFalse(image["failures"] or image["not_drawn"] or image["missing_textures"])
 
+    def test_relative_origin(self):
+        from tools.efx_mcp.scene import inputs
+        from stock import VERSION
+        for scene in (dict(cluster_origin="relative"), dict(clusters=True, cluster_origin="auto")):
+            with self.assertRaises(ValueError):
+                inputs(VERSION, scene)
+        self.load("11_em0046_00_404")
+        frames = [0, 9, 25]
+        authored = self.trace(1, frames)
+        relative = self.session.trace("x", 1, frames, scene=dict(SCENE, cluster_origin="relative"))
+        offset = None
+        for a, b in zip(authored["samples"], relative["samples"]):
+            left, right = [s["particles"][0]["clusters"][0] for s in (a, b)]
+            self.assertEqual(left["world"], right["world"])
+            old, new = left["motion"], right["motion"]
+            self.assertNotIn("root_offset", old)
+            if offset is None:
+                offset = new["root_offset"]
+                self.assertGreater(np.linalg.norm(offset), 150.)
+            self.assertEqual(offset, new["root_offset"])
+            np.testing.assert_allclose(np.array(old["bounds"]) - offset, new["bounds"], atol=6e-5)
+            a, b = [np.array(row["first_skin_matrix"]).reshape(3, 4) for row in (old, new)]
+            np.testing.assert_array_equal(a[:, :3], b[:, :3])
+            np.testing.assert_allclose(a[:, 3] - offset, b[:, 3], atol=6e-5)
+
+        self.load("11_em0046_00_603")
+        with tempfile.TemporaryDirectory() as out:
+            r = self.session.render("x", [4, 17], out, size=(384, 216), yaw=20, pitch=-23, only=[15, 16],
+                                    scene=dict(SCENE, ground=0, cluster_origin="relative",
+                                               owner={"0": [0, 0, 0], "10": [.25, .5, .25]}))
+            self.assertLess(r["camera"]["extent"], 100)
+            for f in r["images"]:
+                self.assertEqual(f["draws"]["clusters"], 120)
+                self.assertGreater(f["pixels"]["pixels_off_border"], 20)
+
 
 if __name__ == "__main__":
     unittest.main()
