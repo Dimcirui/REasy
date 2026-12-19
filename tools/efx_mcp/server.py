@@ -54,6 +54,9 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
     "enabled_parts": {"type": ["array", "object"],
                       "description": "For syncEmissionWithPartsEnabled on owner_mesh. IDs of emitting parts, "
                                      "or frame -> ID list (null restores all). Empty list suppresses new births."},
+    "subscene_sources": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
+                         "description": "Wilds DrawSubscene EFX resource paths, pak:// names or doc://openName. "
+                                        "Draw to the shared VFX render texture used by decals and materials."},
     "fluid_sources": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
                       "description": "Wilds EFX resource paths, pak:// names or doc://openName producers sharing "
                                      "the same global FluidParticleEmitterTarget.userDataPath as this simulator."},

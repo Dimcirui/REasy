@@ -246,6 +246,7 @@ def _timeline(effect, *given, **named) -> Timeline:
     # Resolve choices against the original Wilds documents before lifting.
     # Linked fluid producers play their own effects outside this hierarchy.
     groups = named.pop("groups", None)
+    subscene = named.pop("subscene_sources", ())
     if paths := named.pop("fluid_sources", ()):
         streams = {}
         for label, source in source_effects(effect, paths, named["files"]):
@@ -268,6 +269,13 @@ def _timeline(effect, *given, **named) -> Timeline:
                 raise EfxFormatError(f"no playable GPU fluid producer in {label} " + ", ".join(issues))
             streams[label] = frames
         named["fluid_inputs"] = streams
+    if subscene:
+        from ..motion.linked import subscene_frames, subscenes
+        sources = tuple(subscenes(subscene, named["files"]))
+        if named.get("packs") is not None:
+            options = named | dict(early=None, prepared=None, observe=None, decal_source=None, fluid_inputs=None)
+            named["subscene_draws"] = subscene_frames(
+                (label, _timeline(source, *given, **options)) for label, source in sources)
     if groups:
         from ..playback.selection import masks
         named["group_masks"] = masks(effect, groups, named.get("files"))
@@ -739,6 +747,7 @@ class TimelinePanel(QWidget):
             groups=self.state.effect_groups if staged else None,
             decal_source=library.decal if staged and self.state.decals else None,
             fluid_sources=self.state.fluid_sources if staged else (),
+            subscene_sources=self.state.subscene_sources if staged else (),
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,
             mesh=mesh, early=early),

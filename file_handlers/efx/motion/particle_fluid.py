@@ -18,6 +18,7 @@ lazy from file_handlers.mmtr.resident import UNORDERED_ACCESS
 from ..errors import EfxFormatError
 lazy from .device import bound_tables
 from .fluid import FluidParticles, FluidRun
+from .linked import SourceEffect, sources
 
 SOURCE = "FluidParticleEmitter"
 TARGET = "FluidParticleEmitterTarget"
@@ -67,11 +68,6 @@ class Source(NamedTuple):
     count: int
 
 
-class SourceEffect(NamedTuple):
-    label: str
-    effect: object
-
-
 def shared_target(effect):
     if effect.version != 5571972:
         return ""
@@ -85,10 +81,7 @@ def source_effects(effect, paths, load):
     target = shared_target(effect)
     if not target or not any(it.type == SIMULATOR for row in effect.emitters for it in row.items):
         raise EfxFormatError("fluid_sources needs a Wilds simulator with a global FluidParticleEmitterTarget")
-    for path in paths:
-        label, source = path if isinstance(path, SourceEffect) else (path, load(path))
-        if source is None:
-            raise EfxFormatError(f"cannot load fluid source {label}")
+    for label, source in sources(paths, load, "fluid"):
         if target != shared_target(source):
             raise EfxFormatError(f"fluid source {label} must share userDataPath {target}")
         if not any(it.type == SOURCE for row in source.emitters for it in row.items):

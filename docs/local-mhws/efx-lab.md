@@ -574,3 +574,19 @@ Wilds 的 Stage → Scene → Preview script decals 或 `scene={"decals":true}` 
 - 上例先打开 `pak://11_pl_slinger_029_jimen` 为 `x`。第 4 轨只有脚本贴花，固定相机重复渲染 5 帧均 0 像素差异。第 29 帧禁用自发光、改蓝、放大三个版本分别变化 8128、8214、21787 像素。`11_cm_grassburn_fire` 的第 4 轨需要 `point_clouds={"4":[[2,0,1]]}`。回归见 `tests/efx/check_decals.py`。
 - 本机 3861 个实例引用 153 个预制体。3859 个可走自定义材质路径，`11_evc0106_50_005` 的两个直接贴图实例暂未实现。按完整资源名跑 1395 份文件，16 帧内 1235 份有投影记录。这里统计的是模拟，未逐个验证可见性。
 - `scripts_not_run` 仍保留 `PtBehavior`。仅根据序列化值和 CPU 粒子状态推算盒投影、旋转、跟随、寿命阶段、遮罩、UV 镜像、颜色和随机缩放。没有执行 C#。地形搜索只对水平面有效，缺省值、优先级和参数覆盖顺序需实机校准。投影轴冲突、缺预制体、参数名未匹配等记录在 `approximations`。
+
+### DrawSubscene 和材质的外部 RTEX
+
+在 Stage → Scene → Subscene sources… 逐行填入带 `DrawSubscene` 根属性的 EFX 资源路径。MCP 的 `scene.subscene_sources` 还能引用 `pak://` 或 `doc://`。在 `efx_find_examples` 中选 `kind="roots", items=["DrawSubscene"]` 查找来源。单独打开来源文件依旧直接预览其图元，便于修改。
+
+```json
+{"name":"receiver","container":1,"frames":[12,90,120,180,240],
+ "scene":{"decals":true,"subscene_sources":["pak://11_gm650_000_01_ss"]},
+ "render":{"width":640,"height":360,"yaw":5,"pitch":-54},"out":"./subscene-test",
+ "variants":[{"scene":{"subscene_sources":[]}}]}
+```
+
+- 以 `pak://11_gm650_000_00` 为 `receiver` 用 `efx_compare` 执行上例。来源有 90 帧延迟。640×360 下第 12、90 帧断开来源与接入相同，120、180、240 帧分别有 2556、9603、13927 像素不同。5 次同帧对照都是 0。两份文件用作可控实验，实际触发配对、相对原点与起始时刻仍需游戏侧证据。
+- 各来源有独立时间轴与根参数，共享场景、相机、动作和取样号。要提前触发，可以单独打开来源，修改 `Spawn.emitterDelayFrame.s` 和 `.r` 后引用 `doc://来源名`。Solo 只过滤主文档。`efx_trace` 的 `subscene_draws` 标出来源、轨号、程序和纹理。`efx_render` 的 `draws.subscene_draws` 为仍在播放的外部绘制数。
+- 重用解析出的 `Art/VFX/VFX_SubScene_RenderTarget.rtex`，本机为 960×540、R11G11B10_FLOAT。在主 G-buffer 前清黑并绘制独立图元，读取远平面深度，使用同一视图。空来源、延迟和回退都重新清黑。接收者按材质的 RTEX 路径查找。没有重建游戏场景的深度、遮挡及环境光，贴花以外的材质能否看出差异还取决于材质开关与照明。
+- 本机 179 份来源文件，490 条顶层 TypePolygon、27 条 TypeNoDraw。按延迟再加 36 帧，有 471 条顶层图元轨产生绘制，另有嵌套图元。组合检查见到的 13 种图元 VSDF 都能提交。`tests/efx/check_subscene.py` 验证了原始描述、来源限制、多来源同号轨、未保存编辑和倒放清空。

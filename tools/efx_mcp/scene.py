@@ -60,7 +60,7 @@ def inputs(version, scene=None):
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
                 "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds",
-                "groups", "decals")
+                "groups", "decals", "subscene_sources")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
@@ -75,14 +75,20 @@ def inputs(version, scene=None):
         if not wilds:
             raise ValueError("point_clouds requires a Wilds effect")
         clouds = PointClouds(scene["point_clouds"])
-    sources, labels = scene.get("fluid_sources", []), []
-    if "fluid_sources" in scene:
+    linked, descriptions = {}, {}
+    for key in ("fluid_sources", "subscene_sources"):
+        if key not in scene:
+            continue
+        sources = scene[key]
         if not wilds or not isinstance(sources, list):
-            raise ValueError("fluid_sources requires a list of Wilds EFX references")
+            raise ValueError(f"{key} requires a list of Wilds EFX references")
         labels = [getattr(item, "label", item) for item in sources]
         if any(not isinstance(s, str) or not s.strip() for s in labels) or len({
                 s.replace("\\", "/").casefold() for s in labels}) != len(labels):
-            raise ValueError("fluid_sources needs unique nonempty paths")
+            raise ValueError(f"{key} needs unique nonempty paths")
+        linked[key] = tuple(sources)
+        if labels:
+            descriptions[key] = labels
     if "triangles" in scene and not wilds:
         raise ValueError("triangles requires a Wilds effect")
     solid = triangle_solid(scene["triangles"]) if "triangles" in scene else None
@@ -125,14 +131,14 @@ def inputs(version, scene=None):
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
-                 stable_slots=stable, collision_stencil=stencil, solid=solid, fluid_sources=tuple(sources),
+                 stable_slots=stable, collision_stencil=stencil, solid=solid, **linked,
                  point_clouds=clouds, enemy=enemy, groups=groups, decals=decals, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"enemy_triangles": scene["enemy_triangles"]} if enemy is not None else {}),
                  **({"groups": groups} if groups else {}),
                  **({"decals": True} if decals else {}),
-                 **({"fluid_sources": labels} if sources else {}),
+                 **descriptions,
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
                  **({"enabled_parts": scene["enabled_parts"]} if "enabled_parts" in scene else {}),
                  **({"point_clouds": clouds.values} if clouds is not None else {}),

@@ -337,7 +337,8 @@ class Timeline:
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
-                 enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None):
+                 enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None,
+                 subscene_draws=()):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -370,6 +371,7 @@ class Timeline:
         self.values, self.lanes = root_parameters.values, root_parameters.lanes
         self.group_masks = group_masks or {}
         self.decal_source, self.decal_draws = decal_source, []
+        self.subscene_draws = subscene_draws
         self.tracks = self.describe(effect)
         for root in self.tracks:
             for track in tracked([root]):

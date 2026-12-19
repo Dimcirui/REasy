@@ -65,7 +65,7 @@ from .lit_preview import (
 )
 from .material_resolver import MeshMaterialResolver
 lazy from .scene_decals import VolumeDecalDraws, gather_decals
-lazy from .scene_effects import EffectDraws, gather_effects
+lazy from .scene_effects import EffectDraws, gather_effects, subscene_target
 lazy from .scene_gpu_effects import GpuEffectDraws
 lazy from .scene_mesh_effects import MeshEffectDraws
 lazy from .scene_primitives import PrimitiveDraws, gather_primitives
@@ -1260,6 +1260,8 @@ class SceneLitDrawer(LitDrawer):
                                  captured=view_constants(catalog, profile, content.files.get),
                                  forget_file=content.files.forget, clock=self._clock, prefetch=content.files.prefetch)
                 if not alone:
+                    if content.effects:
+                        subscene_target(mesh, content.effects)
                     self._user_render_targets(mesh, content, profile)
                 if not alone and content.primitives:
                     PrimitiveDraws(mesh, content.primitives, SystemPrograms(profile, partial(scene_file, content)))

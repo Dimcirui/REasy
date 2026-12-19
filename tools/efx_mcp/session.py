@@ -451,19 +451,24 @@ class Session:
         return held.host
 
     def _scene(self, scene):
-        if not isinstance(scene, dict) or "fluid_sources" not in scene:
+        if not isinstance(scene, dict) or not ("fluid_sources" in scene or "subscene_sources" in scene):
             return scene
-        from file_handlers.efx.motion.particle_fluid import SourceEffect
-        sources = scene["fluid_sources"]
-        if not isinstance(sources, list) or any(not isinstance(path, str) or not path.strip() for path in sources):
-            raise AgentError("fluid_sources needs a list of EFX resource paths, pak:// names or doc:// names")
-        resolved = []
-        for path in sources:
-            if path.startswith("doc://"):
-                resolved.append(SourceEffect(path, self._doc(path[6:]).document.effect))
-            else:
-                resolved.append(self.catalog.lookup(path) if path.casefold().startswith("pak://") else path)
-        return scene | {"fluid_sources": resolved}
+        from file_handlers.efx.motion.linked import SourceEffect
+        scene = scene.copy()
+        for key in ("fluid_sources", "subscene_sources"):
+            if key not in scene:
+                continue
+            sources = scene[key]
+            if not isinstance(sources, list) or any(not isinstance(path, str) or not path.strip() for path in sources):
+                raise AgentError(f"{key} needs a list of EFX resource paths, pak:// names or doc:// names")
+            resolved = []
+            for path in sources:
+                if path.startswith("doc://"):
+                    resolved.append(SourceEffect(path, self._doc(path[6:]).document.effect))
+                else:
+                    resolved.append(self.catalog.lookup(path) if path.casefold().startswith("pak://") else path)
+            scene[key] = resolved
+        return scene
 
     def trace(self, name: str, which, frames: list, **options) -> dict:
         from .trace import traced

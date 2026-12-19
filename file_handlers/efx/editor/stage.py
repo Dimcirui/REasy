@@ -224,6 +224,7 @@ class StagePanel(QWidget):
         effect = self.state.document.effect
         if effect.version == 5571972:
             menu.addAction(self.tr("Effect groups…"), self._effect_groups)
+            menu.addAction(self.tr("Subscene sources…"), self._subscene_sources)
             decals = menu.addAction(self.tr("Preview script decals"))
             decals.setCheckable(True)
             decals.setChecked(self.state.decals)
@@ -366,6 +367,25 @@ class StagePanel(QWidget):
                 return
             self.state.staging.emit()
 
+    def _subscene_sources(self):
+        from ..errors import EfxFormatError
+        from ..motion.linked import subscenes
+        text, ok = QInputDialog.getMultiLineText(
+            self, self.tr("Subscene sources"),
+            self.tr("Wilds EFX resource paths with DrawSubscene, one per line.\n"
+                    "These supply the VFX subscene texture for materials and decals. Clear for black."),
+            "\n".join(self.state.subscene_sources))
+        if not ok:
+            return
+        paths = tuple(dict.fromkeys(p.strip() for p in text.splitlines() if p.strip()))
+        try:
+            tuple(subscenes(paths, self.state.library.effect))
+        except EfxFormatError as error:
+            self.state.refused.emit(str(error))
+            return
+        self.state.subscene_sources = paths
+        self.state.staging.emit()
+
     def _fluid_sources(self):
         from ..errors import EfxFormatError
         from ..motion.particle_fluid import shared_target, source_effects
@@ -494,7 +514,11 @@ class StagePanel(QWidget):
                     timeline.decal_draws):
             return ()
         depth = self.state.world if self.depth_button is not None and self.depth_button.isChecked() else None
-        return SceneEffectSource(_EFFECT, context.game, timeline.draws, timeline.packs.rule, host.resolve_resource,
+        frames = timeline.draws
+        if timeline.subscene_draws:
+            frames = [[*local, *linked] for local, linked in zip(frames, timeline.subscene_draws)] + frames[
+                len(timeline.subscene_draws):]
+        return SceneEffectSource(_EFFECT, context.game, frames, timeline.packs.rule, host.resolve_resource,
                                  timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource, depth,
                                  self.checkerboard, timeline.decal_draws, self.state.world if self.state.decals else None),
 

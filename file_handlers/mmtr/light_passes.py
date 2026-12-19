@@ -557,6 +557,7 @@ class LightPasses:
         self._made_apart = {source.value for source in sources if source.kind == "made"} & self._drawn_onto
         self._carried = sorted({source.value for source in sources if source.kind == "history"})
         self._starting: list[tuple[Callable[[], list], bool]] = []
+        self._before_scene: list[Callable[[], list[int]]] = []
         self._prepassing: list[tuple[Callable[[], list], bool]] = []
         self._made_constants: dict[tuple, tuple[tuple, bytes]] = {}
         self._added: dict[tuple[int, int, bool], list[Callable[[], list[int]] | dict[int, list]]] = {}
@@ -978,7 +979,12 @@ class LightPasses:
     def add_start(self, steps: Callable[[], list], keyed: bool = False) -> None:
         self._starting.append((steps, keyed))
 
+    def add_before_scene(self, steps: Callable[[], list[int]]) -> None:
+        """Populate render textures read by materials, including the first G-buffer draws."""
+        self._before_scene.append(steps)
+
     def close(self) -> None:
+        self._before_scene.clear()
         self._starting.clear()
         self._prepassing.clear()
         self._added.clear()
@@ -1156,6 +1162,8 @@ class LightPasses:
         self.from_zeros = self.carries and self._unwritten
         scene, pending = self.scene, self.device.pending
         scene.begin()
+        for steps in self._before_scene:
+            pending.extend(steps())
         pending.extend(scene.gbuffer(vfx=keyed_steps([(keyed, steps()) for steps, keyed in self._prepassing])))
         pending.extend(keyed_steps([(keyed, steps()) for steps, keyed in self._starting]))
         self._frame()

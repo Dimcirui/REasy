@@ -161,7 +161,7 @@ class Projector:
         self.priority = p.get("Priority", 4) if p.get("OverridePriority") else asset.fields.get("Priority", 4)
         self.fixed, self.textures = _overrides(p, asset, note)
         if any(t.texture_path.endswith(".rtex") for t in asset.surface.textures):
-            note("requires an external render target")
+            note("render target depends on scene input (VFX_SubScene clears to black without sources)")
         self.defaults = asset.fields | p
         self.sizes = {v.name: len(v.values) for v in asset.surface.parameters if not v.locked}
         self.origins = {}

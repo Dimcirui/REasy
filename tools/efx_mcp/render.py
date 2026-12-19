@@ -263,6 +263,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_timer, previous_stable = state.mesh_timer, state.stable_slots
         previous_stencil = state.collision_stencil
         previous_sources = state.fluid_sources
+        previous_subscene = state.subscene_sources
         previous_solid = state.solid
         previous_enemy = state.enemy
         previous_groups = state.effect_groups
@@ -282,7 +283,8 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.checkerboard = checkerboard
             state.mesh_timer, state.stable_slots = setup["mesh_timer"], setup["stable_slots"]
             state.collision_stencil = setup["collision_stencil"]
-            state.fluid_sources = setup["fluid_sources"]
+            state.fluid_sources = setup.get("fluid_sources", ())
+            state.subscene_sources = setup.get("subscene_sources", ())
             state.solid = setup["solid"]
             state.enemy = setup["enemy"]
             state.effect_groups = setup["groups"]
@@ -301,6 +303,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.mesh_timer, state.stable_slots = previous_timer, previous_stable
             state.collision_stencil = previous_stencil
             state.fluid_sources = previous_sources
+            state.subscene_sources = previous_subscene
             state.solid = previous_solid
             state.enemy = previous_enemy
             state.effect_groups = previous_groups
@@ -423,7 +426,7 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
                       "particles": int(len(_points(timeline, [frame]))),
                       "pixels": pixels(box[0], stage.checkerboard, source),
                       "draws": {key: len(getattr(timeline, key)[frame])
-                                for key in ("draws", "gpu_draws", "mesh_draws", "decal_draws")
+                                for key in ("draws", "gpu_draws", "mesh_draws", "decal_draws", "subscene_draws")
                                 if frame < len(getattr(timeline, key))},
                       "not_drawn": reasons, "missing_textures": list(frame_state.missing_textures),
                       "failures": list(dict.fromkeys(str(error) for error in frame_state.failures.values()))})

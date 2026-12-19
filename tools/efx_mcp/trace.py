@@ -352,6 +352,11 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                                                            ("mesh", made.mesh_draws))
                      for draw in groups[now] if draw.top_index == index]
             row["draws"] = [draw_record(draw, family) for draw, family in draws]
+            if "subscene_sources" in environment:
+                row["subscene_draws"] = [
+                    draw_record(draw, "particles") | dict(track=draw.track & 0xffffffff,
+                        source=environment["subscene_sources"][(draw.track >> 32) - 1])
+                    for draw in (made.subscene_draws[now] if now < len(made.subscene_draws) else ())]
             if grid is not None and now < len(grid.record.ticks) and grid.record.ticks[now]:
                 row["fluid"] = grid.sample(grid.record.ticks[now])
             if constants and emitter is not None:

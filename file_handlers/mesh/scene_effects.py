@@ -15,6 +15,7 @@ lazy from file_handlers.efx.motion.device import Device, Programs as MotionProgr
 lazy from file_handlers.efx.motion.draws import (flat_priority, flat_stretch, light_indices, ordered, ribbon_indices,
                                                     sort_priorities)
 lazy from file_handlers.efx.motion.fluid import FluidRecord, FluidRun
+lazy from file_handlers.efx.motion.linked import SUBSCENE
 lazy from file_handlers.efx.motion.particle_fluid import ParticleGrid, ParticleGridRun
 from file_handlers.mesh.scene_haze import HazeFrames
 lazy from file_handlers.mesh.scene_mesh_effects import master_document, master_program, material_surface, mesh_surface
@@ -33,6 +34,7 @@ lazy from file_handlers.mmtr.profiles.base import mmtr_profile_for_game
 lazy from file_handlers.mmtr.resident import TEXTURE_2D, UNORDERED_ACCESS
 lazy from file_handlers.mmtr.surface_meaning import GBUFFER_PURPOSE
 lazy from file_handlers.sdf.models import program_names
+lazy from file_handlers.tex.dxgi import DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R32_FLOAT
 lazy from file_handlers.tex.qt_image_utils import parse_tex_bytes
 lazy from utils.hash_util import murmur3_hash_ascii
 
@@ -62,6 +64,7 @@ class SceneLitEffect:
     meshes: Mapping[tuple, tuple | str]
     materials: Mapping[tuple, object]
     firsts: Mapping[tuple, object] = field(default_factory=dict)   # each kind's first draw
+    subscene: tuple[int, tuple[int, int]] | None = None
 
 
 class Kind(NamedTuple):
@@ -98,6 +101,36 @@ def sized_words(names: Sequence[str] | None, size: tuple[int, int]) -> dict[str,
 def needs_downsample(source: SceneEffectSource) -> bool:
     return (any(draw.flat or draw.down for draws in source.frames for draw in draws) or
             any(draw.down for draws in source.gpu for draw in draws))
+
+
+def _subscene(source, draws, files):
+    from file_handlers.rtex.rtex_file import RtexFormatError, TEXTURE_2D as RTV_2D, read_rtex
+    from utils.resource_file_utils import resource_path_key
+    target = resource_path_key(SUBSCENE)
+    data = next((v for path, v in files.items() if ".rtex" in path.casefold() and resource_path_key(path) == target),
+                None)
+    if data is None and not any(draw.layer == "subscene" for draw in draws):
+        return None
+    if data is None and (found := source.resolve(SUBSCENE)):
+        files[SUBSCENE] = data = found[1]
+    if data is None:
+        return None
+    try:
+        texture = read_rtex(data)
+    except RtexFormatError:
+        return None
+    if (texture.form != DXGI_FORMAT_R11G11B10_FLOAT or not texture.set("RenderTargetView") or
+            texture.fields["Dimension"] != RTV_2D or not all(0 < n <= 8192 for n in texture.size)):
+        return None
+    return texture.form, texture.size
+
+
+def subscene_target(mesh, effects):
+    for effect in effects:
+        if effect.subscene:
+            form, size = effect.subscene
+            return form, mesh.render_texture(SUBSCENE, form, size), size
+    return None
 
 
 def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict) -> tuple[tuple[SceneLitEffect, ...],
@@ -151,7 +184,8 @@ def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict)
         for draw in (draw for draws in source.frames for draw in draws if draw.material):
             if (key := (draw.material, draw.rows)) not in materials:
                 materials[key] = material_surface(source, draw.material, draw.rows, files)
-        gathered.append(SceneLitEffect(source, kinds, lights, temporal, meshes, materials, firsts))
+        subscene = _subscene(source, firsts.values(), files) if same_mmtr_profile(game, "MHWS") else None
+        gathered.append(SceneLitEffect(source, kinds, lights, temporal, meshes, materials, firsts, subscene))
     return tuple(gathered), "" if not other else str(MaterialPreviewError(QT_TRANSLATE_NOOP(
         "MaterialPreview", "{count} effects of another game build than the meshes."), {"count": other}))
 
@@ -385,6 +419,12 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         self._kept_bytes = 0
         self._sorted: tuple = (None, {})
         self._keys = [effect.source.key for effect in self.effects]
+        self._subscene = subscene_target(lit.scene, effects)
+        if self._subscene:
+            self._clear_subscene = lit.device.scene.clear(*self._subscene[:2])
+            lit.add_before_scene(self._subscene_steps)
+        elif any(d.layer == "subscene" for e in effects for d in e.firsts.values()):
+            self.refuse(f"Missing or unsupported subscene texture {SUBSCENE}")
         if any(any(e.source.decals) for e in effects):
             from .scene_effect_decals import DecalDraws
             self._decals = DecalDraws(lit, effects, programs, values, refuse)
@@ -447,6 +487,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             return False
         if len(effects) != len(old) or any(
                 new.source.game != held.source.game or new.source.rule != held.source.rule
+                or new.subscene != held.subscene
                 or new.source.ground_depth != held.source.ground_depth or new.source.checkerboard != held.source.checkerboard
                 for new, held in zip(effects, old)):
             return False
@@ -497,7 +538,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
 
     def _frame(self, sub: int | None, layer: str = "") -> list[tuple[int, list[int]]]:
         self._sized()
-        self._flowed()
+        if layer != "subscene":
+            self._flowed()
         made = []
         for kind, draw in self._current().items():
             if draw.layer != layer:
@@ -528,6 +570,11 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                 self.refuse(str(exc))
                 return [step for step, draw in zip(steps, drawn) if not draw.lights]
         return steps
+
+    def _subscene_steps(self) -> list[int]:
+        # Always clear, including after seeking backwards to a producer's delay.
+        steps = self._frame(None, "subscene")
+        return [self._clear_subscene, *keyed_steps([(True, steps)])]
 
     def _camera(self) -> tuple:
         camera = self.lit.scene.camera
@@ -698,21 +745,30 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                    if size}
         before: list[int] = []
         tables = self._tables(kind, names[hashed], contracts, buffers, before, textures, precalc)
-        given, spare = lit.phase_targets(self.number), lit.scene.scratch(self.forms)
-        if draw.layer == "solid":
+        hazed = not (prepass or precalc or draw.layer) and draw.haze
+        if draw.layer == "subscene":
+            targets = [self._subscene[:2]]
+        elif prepass:
+            targets = []
+        elif precalc:
+            targets = [lit.scaled_target(*self._layer)]
+        elif hazed:
+            targets = [self._hazes()["target"]]
+        elif draw.layer == "gbuffer":
+            targets = lit.scene.gbuffer_targets()
+        elif draw.layer == "solid":
             # A phase can name a format without making its optional target.
             # Give those slots a private surface just as mesh effects do.
-            given = given[:next((i for i, (form, _) in enumerate(given) if not form), len(given))]
-            if any(target is None for _, target in given):
-                temporary = lit.scene.scratch(form for form, _ in given)
-                given = [temporary[i] if target is None else (form, target)
-                         for i, (form, target) in enumerate(given)]
-        hazed = not (prepass or precalc or draw.layer) and draw.haze
-        targets = [] if prepass else [lit.scaled_target(*self._layer)] if precalc else [
-            self._hazes()["target"]] if hazed else (
-            lit.scene.gbuffer_targets()) if draw.layer == "gbuffer" else given if (
-            draw.layer == "solid") else [given[slot] if slot < len(given) and given[slot][0] == form and given[slot][1] is not None else spare[slot]
-                                         for slot, form in enumerate(self.forms)]
+            given = lit.phase_targets(self.number)
+            targets = given[:next((i for i, (form, _) in enumerate(given) if not form), len(given))]
+            if any(target is None for _, target in targets):
+                temporary = lit.scene.scratch(form for form, _ in targets)
+                targets = [temporary[i] if target is None else (form, target)
+                           for i, (form, target) in enumerate(targets)]
+        else:
+            given, spare = lit.phase_targets(self.number), lit.scene.scratch(self.forms)
+            targets = [given[i] if i < len(given) and given[i][0] == form and given[i][1] is not None else spare[i]
+                       for i, form in enumerate(self.forms)]
         strips = rule["ribbons"]
         job = {"vertex_shader": bytes(program.shader("vertex").payload),
                "pixel_shader": bytes(program.shader("pixel").payload),
@@ -723,6 +779,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         if strip:
             job |= {"indices": buffers["indices"][0], "index_format": strips["index_format"],
                     "strip_cut": strips["strip_cut"]}
+        if draw.layer == "subscene":
+            return [*before, *lit.scene.target_steps(job, targets, self._subscene[2])]
         if precalc:
             return [*before, *lit.scene.target_steps(job, targets, self._layer_size())]
         if hazed:
@@ -807,8 +865,9 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             return device.buffer(bytes(with_words(bytearray(layout.byte_size), layout, target["words"] | (
                 sized_words([target["size"]], lit.scene.size)))), 1)
         if bound == "sky" or bound is None and lit.gives(resource.name):
-            given = sized_words(rule["mesh"]["precalc"]["sized"].get(resource.name) if precalc else None,
-                                self._layer_size())
+            subscene = self._current()[kind].layer == "subscene"
+            sized = rule["mesh"]["precalc"]["sized"].get(resource.name) if precalc or subscene else None
+            given = sized_words(sized, self._subscene[2] if subscene else self._layer_size())
             return device.following(
                 (id(self), resource.name, layout.byte_size, layout.variables, *given.items()),
                 partial(lit.engine_block, resource.name, layout, given))
@@ -833,6 +892,10 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             return self._entry(stage, resource, contract, before, read)
         if name == rule["haze"]["read"] and draw.haze and not draw.layer:
             return 0, *self._hazes()["read"]
+        if draw.layer == "subscene" and bound == "depth":
+            # The main scene has not been drawn. Use reverse-Z far depth for the source camera.
+            size = self._subscene[2]
+            return 0, DXGI_FORMAT_R32_FLOAT, device.zeros(DXGI_FORMAT_R32_FLOAT, size, 0, size[0] * size[1] * 4)
         if bound == "depth" or name in textures:
             return self._entry(stage, resource, contract, before,
                                Source("file", textures[name]) if name in textures else Source("depth"))
@@ -864,4 +927,4 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
 
 
 __all__ = ["UNGIVEN", "EffectDraws", "EffectPhase", "Kind", "LitFrames", "SceneEffectSource", "SceneLitEffect",
-           "engine_read", "gather_effects", "kinds_of", "lighting_dispatch", "sized_words"]
+           "engine_read", "gather_effects", "kinds_of", "lighting_dispatch", "sized_words", "subscene_target"]
