@@ -9,8 +9,9 @@ lazy import numpy as np
 
 from ..errors import EfxFormatError
 from .emitter import BOLT, ENDED, SPAWNED, TERMINATED, Emitter, Step
-from .generator import MASK, Generator
+from .generator import MASK, UNIT, Generator
 from .life import Particle
+from .lightning import along, intensity, owner
 
 IDLE, START, RUNNING, STOP, KILL = range(5)
 
@@ -270,12 +271,18 @@ class Collider(Launcher):
 
 
 class Branch(Launcher):
-    def __init__(self, fields: dict, rules: dict, every: bool, size: int, make):
+    def __init__(self, fields: dict, rules: dict, every: bool, size: int, make, bolt: dict | None = None):
         self.size, self.make, self.every, self.seeds, self.salt = size, make, every, None, rules["salt"]
         self.least, self.extra = (fields[name] for name in rules["count"])
         self.mute = self.drops = self.spare = False
         self.pool: list[Instance] = []
         self.order: list[tuple[int, int]] = []
+        self.bolt = bolt if "positioned" in rules else None
+        self.pending: dict[int, tuple[int, list[float]]] = {}
+        self.fired: list[tuple[int, int, float, float, tuple]] = []
+        if self.bolt is not None:
+            self.start, self.span = (fields[name] for name in rules["range"])
+            self.threshold, self.ignore = fields[rules["threshold"]], fields[rules["positioned"]]
 
     def pick(self, now: int) -> Instance:
         if len(self.pool) < self.size:
@@ -286,20 +293,53 @@ class Branch(Launcher):
         heapq.heapreplace(self.order, (now, at))
         return self.pool[at]
 
+    def begin(self, now: int, matrix=None) -> None:
+        instance = self.pick(now)
+        instance.active, instance.begin, instance.finish, instance.stamp = True, True, False, now
+        instance.owner = matrix
+
+    def queue(self, slot: int, serial: int, now: int, positioned: bool) -> None:
+        if self.extra == -1:
+            raise EfxFormatError("a spawnActionNum.r of -1 makes the game divide by zero")
+        random = Generator.salted(self.salt, self.seeds, serial)
+        count = (random.next() % (self.extra + 1 & MASK) + self.least) & MASK
+        if count > self.least + self.extra:
+            raise EfxFormatError("a negative spawnActionNum makes the game write past a particle's branch points")
+        count = min(count, self.size)
+        if positioned:
+            self.pending[slot] = serial, [self.start + self.span * (random.next() * UNIT) for _ in range(count)]
+        else:
+            for _ in range(count):
+                self.begin(now)
+
     def react(self, particles: list[Particle], events: dict[int, list[int]], now: int, finishing: bool,
               motion) -> None:
-        for particle in particles:
-            if BOLT not in events.get(id(particle), ()):
+        self.fired.clear()
+        for slot, particle in enumerate(particles):
+            if BOLT in events.get(id(particle), ()):
+                self.queue(slot, particle.serial, now, self.bolt is not None and motion is not None)
+            # A bolt can take several ticks to light up. Keep the sampled ratios
+            # until they fire once or the slot expires, including on pool reuse.
+            if slot not in self.pending:
                 continue
-            if self.extra == -1:
-                raise EfxFormatError("a spawnActionNum.r of -1 makes the game divide by zero")
-            draw = Generator.salted(self.salt, self.seeds, particle.serial).next()
-            count = (draw % (self.extra + 1 & MASK) + self.least) & MASK
-            if count > self.least + self.extra:
-                raise EfxFormatError("a negative spawnActionNum makes the game write past a particle's branch points")
-            for _ in range(min(count, self.size)):
-                instance = self.pick(now)
-                instance.active, instance.begin, instance.finish, instance.stamp = True, True, False, now
+            serial, ratios = self.pending.pop(slot)
+            if not particle.alive or serial != particle.serial or not ratios:
+                continue
+            bolt = motion.engine.ribbon(slot)
+            if not bolt["active"] or len(bolt["joints"]) < 2:
+                continue
+            record, waiting = motion.engine.record(slot), []
+            for ratio in ratios:
+                point, tone = along(bolt["joints"], ratio)
+                alpha = tone * intensity(bolt, record, self.bolt, particle, ratio)
+                if alpha >= self.threshold:
+                    self.begin(now, owner(record, point, self.ignore))
+                    self.fired.append((now, slot, ratio, alpha, point))
+                else:
+                    waiting.append(ratio)
+            if waiting:
+                self.pending[slot] = serial, waiting
 
     def reset(self) -> None:
-        pass
+        self.pending.clear()
+        self.fired.clear()

@@ -19,6 +19,15 @@ from .words import emitter_words, material_state, mesh_inputs, mesh_unfound, pas
 SCENE_INPUTS: dict[str, float] = {}
 
 
+def enemy_bolt(fields: dict, rules: dict) -> bool:
+    # An offline scene has no enemy bodies. Do not substitute the floor for
+    # Attack_Enemy. Other collision filters still require a supported layer.
+    return bool(rules.get("borrower") == 5571972 and fields.get("lightningType") == 2 and
+                fields.get("overrideMask") and fields.get("maskName") == "Attack_Enemy" and
+                (not fields.get("overrideLayer") or fields.get("layerName") == "Attack_Put") and
+                not fields.get("useCollisionFilter") and getattr(fastparticles, "BOLT_FILTER", False))
+
+
 def unbuilt(items: dict[str, dict], staged, playback: dict, tables: dict) -> list[str]:
     rules = staged.rules
     shadowed = {name for name, holder in rules["shadowed"].items() if holder in items}
@@ -35,6 +44,7 @@ def unbuilt(items: dict[str, dict], staged, playback: dict, tables: dict) -> lis
               f"{', '.join(f'{member} {items[name][member]}' for member in when)}"
               for name, when, *others in rules["unbuilt"]
               if name in items and all(other in items for other in others)
+              and not (name == "TypeLightningExpensive" and enemy_bolt(items[name], rules))
               and all(items[name][member] in held for member, held in when.items())]
     found += [f"{name}: {field} unread" for name, rule in rules["steps"].items()
               if name in items and "tables" in rule
@@ -372,8 +382,10 @@ class Motion:
         elif rule["model"] == "ribbon_fixend":
             extras = {"marked": (word_passes(rule["marked"], {}, self.words),)}
         elif rule["model"] == "lightning_expensive":
+            self.skip_bolt_ground = enemy_bolt(fields, staged.rules)
             extras = {key: tuple(value) if isinstance(value, list) else (value,)
                       for key, value in rule["constants"].items()} | {
+                "skip_ground": (self.skip_bolt_ground,),
                 "orbit": (self.keys.index(rule["orbit"]) if rule["orbit"] in steps else -1,)}
         elif rule["model"] in ("lightning", "ribbon_strain"):
             extras = {key: tuple(value) if isinstance(value, list) else (value,)

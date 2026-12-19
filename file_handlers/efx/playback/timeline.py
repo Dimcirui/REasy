@@ -202,7 +202,7 @@ def limits(items: dict[str, dict], rules: dict, field: str | None = None, flat: 
         row = (rule["why"], ".".join(filter(None, (rule["item"], rule.get("member")))))
         found[rule["part"]].append(row)
         covered += [row] * bool(rule.get("device") and kind is not None)
-    found[LIVES] += [] if flat else branching(items, rules)
+    found[LIVES] += [] if flat else branching(items, rules, moved)
     if kind is not None and not modular and (path := shader(items, rules)):
         found[LIVES].append(("program", path))
     if modular:
@@ -232,19 +232,25 @@ def unmodelled(items: dict[str, dict], rules: dict, kind: str) -> list[tuple[str
     return found
 
 
-def branching(items: dict[str, dict], rules: dict) -> list[tuple[str, str]]:
+def branching(items: dict[str, dict], rules: dict, moved: bool = False) -> list[tuple[str, str]]:
     rule = rules.get("branch")
     if rule is None or not {rule["item"], rule["type"]} <= items.keys() or items[rule["type"]][rule["mode"]] not in (
             *rule["strikes"], *rules.get("bolt", {}).get("starts", ())):
         return []
     fields, blink = items[rule["item"]], rule["blink"]
     fewest, extra = (items[rule["type"]][name] for name in rule["points"])
-    found = [("bolt", rule["item"])] if not fields[rule["threshold"]] <= 0 or lowest(fields, rule) < rule[
-        "least"] or fewest < rule["fewest"] or extra < 0 else []
+    # The Wilds path uses the actual control points and Blink's alphaRate.
+    # One segment suffices, and its first point is a valid branch location.
+    placed = moved and "positioned" in rule
+    invalid = (not fields[rule["threshold"]] <= (1 if placed else 0)
+               or not lowest(fields, rule) >= (0 if placed else rule["least"])
+               or fewest < (1 if placed else rule["fewest"]) or extra < 0)
+    found = [("bolt", rule["item"])] if invalid else []
     if (held := items.get(blink["item"])) is not None:
         mode = held[blink["mode"]] if "mode" in blink else None
         bounded = all(0 <= held[name] <= blink["most"] for name in blink["rates"])
-        if mode in blink.get("adds", ()) or mode in blink.get("clamps", (None,)) and not bounded:
+        if (mode in blink.get("adds", ()) and not (placed and bounded) or
+                mode in blink.get("clamps", (None,)) and not bounded):
             found.append(("later", blink["item"]))
     return found
 
@@ -641,7 +647,7 @@ class Timeline:
             every = launch is not None and bool(launch.item.fields[rules["launch"]["finish"]])
             brancher = Branch(branch.item.fields, rules["branch"], every, 2 * count * branch.per,
                               lambda: [self.play(tracks, file, REFUSED if refused else branch.item.type)
-                                       for _, tracks, file in branch.plays])
+                                       for _, tracks, file in branch.plays], items.get(rules["branch"]["type"]))
         collide, collider = track.collide, None
         if collide is not None and collide.action is None:
             del items[collide.item.type]

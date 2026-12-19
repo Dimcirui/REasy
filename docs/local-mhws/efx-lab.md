@@ -257,3 +257,17 @@ CPU 返回 `serial`、`world`、寿命、UV 序列状态和运动记录。`field
   {"op":"set_material","item":"TypeRibbonLengthMaterial","parameter":"EmissiveParam","action":"formula","part":"Y","operator":"Assign","text":"TIMER * 0.5"}
 ]}
 ```
+
+## 闪电主干与分支
+
+用 `efx_open` 打开 `pak://11_em0046_00_102`，然后调用 `efx_trace`。所有帧号、容器序号和槽号从 0 开始。
+
+```json
+{"name":"x","container":5,"frames":[0,1,2,3],"slots":[0],"ribbons":true}
+```
+
+- `ribbon` 返回 CPU 闪电、带和轨迹的原始控制点。`TypeLightningExpensive` 的 `joints` 每行依次是世界位置、本地位置、切线、归一化段长、纹理 U、打包 RGBA、宽度倍率。`branches.pending` 记录待触发的弧长比例，`branches.fired` 给出本帧触发的比例、估计 alpha 和世界位置。`efx_simulate` 开 `include_children` 可以检查实际生成的子轨道。
+- 该例在 sample 0 第 0 帧等待射线，第 1 帧建好 16 个控制点，主干亮起进度约 −0.00589，分支在 0.35462 处等待。第 2 帧进度约 0.49508，启动 `elec_high_horn_down_R3`。另一个例子 `11_hit_elem_dragon` 第 9 轨第 0 帧即分叉，首 10 帧子粒子峰值 4，`spawnActionNum.s` 改成 0 后不再生成。
+- 复用 DD2 的随机流、分支数量和实例池。Wilds 按弧长在相邻控制点间插值，沿用粒子变换并响应 `ignoreParticleRotation`。明暗过渡根据 `RibbonAcRiDefault` 顶点和像素程序推导。**采样顺序、触发条件与方向继承尚无原生数值对照**。目前触发采用控制点颜色 alpha、过渡、粒子颜色和 Blink 等倍率的乘积。渐隐处可能达不到阈值。例 `11_em0100_51_701` 第 19 轨 sample 0 在 0.74805 处达不到 1.0，前 96 帧未触发。
+- 指定 `Attack_Put`、`Attack_Enemy` 的类型 2 走无敌人时的未命中路径，地板不会冒充敌人。需要重新编译 `fastparticles`（`BOLT_FILTER`），旧二进制仍报告此项受限。其他未实现的碰撞过滤继续报告。
+- `tests/efx/check_lightning.py` 覆盖即时、延迟、槽位复用、旋转、边界和过滤。239 个含 `TypeLightningExpensive` 的原作文件，sample 0 前 24 帧播放无文件异常。737 轨均通过模拟构建，其中 232 轨带分支，181 轨有粒子，177 轨在该窗口内产生至少一个子粒子。此轮仍有 3 个主干被水下绘制条件拒绝。

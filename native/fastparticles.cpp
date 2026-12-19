@@ -8600,7 +8600,7 @@ struct Expensive : Tinted {
     float repeat, per_degree, half_turn, steepest, smooth, quarter;
     std::array<float, 2> octaves;
     bool loose_rotation, loose_scale, appear, vanish, placed_tones, placed_sizes, repeated, length_uv, base_point,
-        coord, front;
+        coord, front, skip_ground;
     const Orbit* orbit = nullptr;
     std::vector<Slot> slots;
 
@@ -8622,7 +8622,8 @@ struct Expensive : Tinted {
           appear(values.on("appear")), vanish(values.on("vanish")), placed_tones(values.integer("placed_tones") != 0),
           placed_sizes(values.integer("placed_sizes") != 0), repeated(values.on("repeated")),
           length_uv(values.on("length_uv")), base_point(values.on("base_point")), coord(values.on("coord")),
-          front(values.on("front")), slots(total) {
+          front(values.on("front")), skip_ground(PyDict_GetItemString(extras.dict, "skip_ground") &&
+                                                extras.on("skip_ground")), slots(total) {
         const int64_t capacity = (int64_t)(int32_t)((uint32_t)divisions[0] + (uint32_t)divisions[1] + 1);
         for (Slot& slot : slots) slot.points.resize(capacity > 0 ? (size_t)capacity : 0);
     }
@@ -8682,7 +8683,7 @@ struct Expensive : Tinted {
     void cast(const Engine& engine, const Record& r, size_t slot, Slot& s, Random& random, const Context& context) {
         ends(r, slot, s, random, context, engine.constants.epsilon);
         Vec normal;
-        s.contact = engine.world.cast(s.start, s.end, ZERO, s.at, normal);
+        s.contact = !skip_ground && engine.world.cast(s.start, s.end, ZERO, s.at, normal);
     }
     Vec diverged(Random& random, const Vec& from, const Vec& to, float angle, const Constants& c) const {
         if (c.epsilon > angle) return to;
@@ -14768,7 +14769,8 @@ PyMODINIT_FUNC PyInit_fastparticles() {
         return nullptr;
     PyObject* module = PyModule_Create(&module_def);
     if (!module) return nullptr;
-    if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0) {
+    if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
+        PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0) {
         Py_DECREF(module);
         return nullptr;
     }

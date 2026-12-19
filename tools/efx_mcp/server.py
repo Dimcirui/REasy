@@ -134,6 +134,8 @@ TOOLS = {
                            "fields": {"type": "array", "items": {"type": "string"},
                                       "description": "CPU record keys or ['*'] for all."},
                            "materials": {"type": "boolean", "description": "Include raw material override lanes."},
+                           "ribbons": {"type": "boolean", "description": "Include native CPU ribbon, trail or lightning "
+                                       "control points. Lightning branch triggers are included even when false."},
                            "check_draws": {"type": "boolean"}, "scene": _SCENE, "actions": _ACTIONS},
                           ["name", "container", "frames"])),
     "efx_simulate": ("simulate", "Play the effect offline as REasy's Stage does (MH Wilds through DD2's motion "

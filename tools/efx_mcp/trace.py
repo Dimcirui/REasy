@@ -63,7 +63,7 @@ def draw_record(draw, family):
 
 
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
-           actions=None, check_draws=True, materials=False, statistics=False):
+           actions=None, check_draws=True, materials=False, statistics=False, ribbons=False):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
@@ -75,7 +75,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     setup, environment = inputs(document.effect.version, scene)
     result, readbacks, ticks = {}, {}, {}
     gpu = False
-    capacity = 0
+    capacity, brancher = 0, None
     emitter, pending = None, set()
 
     def capture(tick, live, state, position, offset):
@@ -94,9 +94,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         readbacks[tick] = int(np.count_nonzero(live)), rows
 
     def prepare(play):
-        nonlocal gpu, capacity, emitter
+        nonlocal gpu, capacity, emitter, brancher
         run = next(r for r in play.runs if r.track.index == index)
-        emitter = run.emitter
+        emitter, brancher = run.emitter, run.brancher
         gpu = emitter.gpu is not None
         device = emitter.device
         capacity = device.capacity if device is not None else len(emitter.particles)
@@ -128,6 +128,14 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                 particle = cpu_record(emitter, i, fields)
                 if materials and particle["alive"]:
                     particle["material"] = selected_rows(emitter.materials, i)
+                if ribbons and particle["alive"]:
+                    if (ribbon := emitter.motion.engine.ribbon(i)) is not None:
+                        particle["ribbon"] = ribbon
+                if brancher is not None and brancher.bolt is not None and particle["alive"]:
+                    particle["branches"] = dict(pending=brancher.pending.get(i, (None, []))[1],
+                                                fired=[dict(ratio=ratio, alpha=alpha, world=point)
+                                                       for t, slot, ratio, alpha, point in brancher.fired
+                                                       if t == now and slot == i])
                 row["particles"].append(particle)
 
     made = timeline(document, host, frames[-1] + 1, sample, actions, packs=check_draws, observe=record,

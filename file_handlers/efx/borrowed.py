@@ -115,6 +115,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         if version == 5571972:
             _wilds_forward(rules["draw"])
+            rules["unplaced"] = [name for name in rules["unplaced"] if name != "PtLightningBranchAction"]
             # The SolidExp master family (PrimitiveSolidMaterialExpensive)
             # carries its own GBuffer and forward programs. It has no DD2
             # transparent PerPixelLighting or IgnoreDepth variants.

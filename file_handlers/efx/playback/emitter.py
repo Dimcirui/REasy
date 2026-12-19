@@ -305,6 +305,10 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
+        if self.branched and "positioned" in rules["branch"] and self.motion is not None:
+            self.approximations.append("PtLightningBranchAction: estimated arc position, alpha trigger and rotation")
+        if getattr(self.motion, "skip_bolt_ground", False):
+            self.approximations.append("TypeLightningExpensive: no Attack_Enemy targets, cast misses")
         if packing and packing.get("borrower") == 5571972:
             if items.get("MeshEmitter", {}).get("syncEmissionWithPartsEnabled"):
                 self.approximations.append("MeshEmitter: all owner parts assumed enabled")

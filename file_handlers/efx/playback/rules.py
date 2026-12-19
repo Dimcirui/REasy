@@ -22,6 +22,7 @@ def playback_rules(version: int) -> dict:
     if borrowed(version):
         own = topped_up(own, merged(table["families"], table["versions"][str(lender(version))], _PARTS))
     if version == 5571972:
+        own["branch"] = own["branch"] | {"positioned": "ignoreParticleRotation"}
         # EmitCS_Phase1WithVortexel stores one random scalar and two zero counters
         # after Noise, before the RGB life envelopes, even for a zero rate range.
         own["chain"] = own["chain"] | {
