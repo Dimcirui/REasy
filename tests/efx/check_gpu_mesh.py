@@ -103,7 +103,9 @@ class MeshTests(unittest.TestCase):
     def test_forward(self):
         for stem, index, instanced in (("11_em0155_00_101", 31, False), ("11_evc2040_65_002", 0, True)):
             result = self.visible(stem, index, [10, 20, 33])
-            program = next(p for p in result["prepared_programs"] if "DirectForward" in p["name"])
+            program = next(p for p in result["prepared_programs"] if "ForwardStatic" in p["name"])
+            prepass = next(p for p in result["prepared_programs"] if p["phase"] == "surface")
+            self.assertEqual(prepass["name"], program["name"].replace("ForwardStatic", "PrePassStatic"))
             self.assertEqual("Instancing" in program["name"], instanced)
             self.assertIn("BlurredSolid", program["scene_color_copy"])
             self.assertIn("DPGIForwardCB", program["scene_defaults"])
@@ -111,6 +113,7 @@ class MeshTests(unittest.TestCase):
             self.assertEqual((noise["width"], noise["height"]), (32, 32))
 
     def test_forward_background(self):
+        from tools.efx_mcp.compare import _rgb
         self.stock.load(self.stock.named("11_em0159_00_306"))
         def measure(**kwargs):
             out = self.session.render("x", [37], self.temp.name, size=(640, 360), only=[20], **kwargs)
@@ -118,14 +121,20 @@ class MeshTests(unittest.TestCase):
             return out["images"][0]
 
         dark = measure()
+        original = _rgb(dark["path"]).astype(np.int16)
         light = measure(background=[140, 153, 164], **dark["camera"])
-        self.assertGreater(dark["pixels"]["pixels_changed"], 0)
-        self.assertGreater(light["pixels"]["max_border_delta"], dark["pixels"]["max_border_delta"])
-        self.assertGreater(light["pixels"]["pixels_off_border"], 0)
+        # Highlights can be closer in value to the brighter background. Check
+        # that the surface changes with the background and still has detail.
+        surface = np.max(np.abs(original - original[0, 0]), axis=2) > 4
+        delta = _rgb(light["path"]) - original
+        self.assertGreater(np.count_nonzero(np.abs(delta[surface]).max(axis=1) > 2), 20)
+        self.assertGreater(np.count_nonzero(np.abs(delta[surface] - delta[0, 0]).max(axis=1) > 2), 20)
+        self.assertGreater(light["pixels"]["pixels_changed"], 0)
 
     def test_forward_has_own_lighting(self):
         out = self.visible("11_evc0009_50_023", 23, [3, 8, 15])
-        self.assertTrue(any("DirectForward" in p["name"] for p in out["prepared_programs"]))
+        self.assertTrue(any("ForwardStatic" in p["name"] for p in out["prepared_programs"]))
+        self.assertTrue(any(p["phase"] == "surface" for p in out["prepared_programs"]))
         self.assertTrue(any("no DPGI" in info for info in out["tracks"][0]["status"]["approximations"]))
 
     def test_moving_trails(self):

@@ -399,11 +399,12 @@ def _wilds_forward(draw: dict) -> None:
                             SolidGBufferNormalRoughnessSRV="normals", BlurredSolid="copy", RE_SceneColorTex="copy")
     mesh["segments"]["transparent"]["8"] = gpu["segments"]["transparent"]["8"] = "forward"
     mesh["own_depth"] = [8]
-    # The plain Forward variant tests EQUAL against a prior depth pass. Use the
-    # master's own single-pass variant here (GREATER_EQUAL and depth writes).
-    direct = {flags: [program.replace("ForwardStatic", "DirectForwardStatic") for program in names]
-              for flags, names in mesh["pipelines"]["16"]["0"].items()}
-    mesh["pipelines"]["17"] = dict.fromkeys(("0", "1", "4"), direct)
+    # These materials read the surface normal from target 1 of their own
+    # PrePass. Forward tests EQUAL against the depth that pass has written.
+    programs = mesh["pipelines"]["16"]["0"]
+    mesh["surface_pass"] = {program: program.replace("ForwardStatic", "PrePassStatic")
+                            for names in programs.values() for program in names}
+    mesh["pipelines"]["17"] = dict.fromkeys(("0", "1", "4"), programs)
     forward = ["in", mesh["shading"], [17]]
     # Forward carries its own scene lighting. These masters expose no
     # particle-atlas or per-pixel particle-lighting pass (slots 14 / 12).

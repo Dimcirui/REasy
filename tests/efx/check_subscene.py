@@ -73,6 +73,22 @@ class SubsceneTests(unittest.TestCase):
             self.assertEqual(image_delta(early, before, None, 0)["changed"], 0)
             self.assertGreater(image_delta(late, after, None, 0)["changed"], 100)
 
+    def test_forward_normals(self):
+        # This material reads the subscene gradients in its prepass, then reads
+        # those encoded normals in the forward pass. A dark silhouette is not enough.
+        self.stock.load(self.stock.named("11_evc2013_50_017"))
+        with tempfile.TemporaryDirectory() as out:
+            result = self.s.compare("x", 2, [81, 105, 134], [dict(scene=dict(subscene_sources=[]))],
+                                    scene=dict(subscene_sources=["pak://" + SOURCE], stable_slots=True),
+                                    out=out, render=dict(yaw=5, pitch=-26, width=640, height=360))
+            self.assertFalse(result["base"]["not_drawn"])
+            for row in result["repeat"]["samples"]:
+                self.assertEqual(row["pixels"]["changed"], 0)
+            first, second, last = result["variants"][0]["samples"]
+            self.assertEqual(first["pixels"]["changed"], 0)
+            self.assertGreater(second["pixels"]["outside_repeat"], 20)
+            self.assertGreater(max(last["image"]["pixels"]["peak_rgb"]), 35)
+
 
 if __name__ == "__main__":
     unittest.main()

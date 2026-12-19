@@ -111,9 +111,11 @@ Wilds 的 `meshvfx` 使用单一的 `UpdateInstanceId`，每次派发一组 32 �
 
 ## Forward 材质
 
-`via.render.MaterialShadingType.Forward` 为 17。CPU 和 GPU 的网格在第 8 段、拷贝颜色后绘制。Wilds 材质的 `ForwardStaticVfx` 需要预先写入完全相等的深度。离线 Stage 改用同一材质内的 `DirectForwardStaticVfx` 和实例变体，为其写深度的目标使用独立副本，保留可采样的场景深度。`SolidGBufferNormalRoughnessSRV` 来自 G-buffer 1，`BlueNoise32` 来自 `systems/rendering/bluenoise.tex` 的 32×32 数组。场景 DPGI 关闭，`BlurredSolid` 和 `RE_SceneColorTex` 使用当前场景色副本，缺少原版多级模糊和场景光照。检查 `prepared_programs[].scene_color_copy` 和 `scene_defaults`。
+`via.render.MaterialShadingType.Forward` 为 17。CPU 和 GPU 网格在第 8 段、拷贝颜色后绘制。先用原版 `PrePassStaticVfx` 或对应实例变体在独立深度副本和临时颜色目标上绘制，再用 `ForwardStaticVfx` 测试深度相等。`SolidGBufferNormalRoughnessSRV` 读取预绘制的目标 1（R10G10B10A2），可采样的场景深度保持不变。`BlueNoise32` 来自 `systems/rendering/bluenoise.tex` 的 32×32 数组。场景 DPGI 关闭，`BlurredSolid` 和 `RE_SceneColorTex` 使用当前场景色副本，缺少原版多级模糊和场景光照。检查 `prepared_programs[].phase`、`scene_color_copy` 和 `scene_defaults`。
 
-`11_em0155_00_101` #31 与 `11_evc2040_65_002` #0 分别覆盖 CPU 和 GPU。`11_em0159_00_306` #20 在第 37 帧默认深色背景上只有很小的像素差异，保持相机不变，将 `background` 改成 [140,153,164] 后清晰得多。`pixels_changed` 表示与边缘中位数有任意差异的像素数，`max_border_delta` 是最大分量差。被隔离的发射器若整段都没有绘制命令，`efx_render` 立即返回原因，避免等到超时或读取旧帧。
+`11_em0155_00_101` #31 与 `11_evc2040_65_002` #0 分别覆盖 CPU 和 GPU。`11_em0159_00_306` #20 在第 37 帧保持相机不变，背景从默认深色改成 [140,153,164]，原先偏离背景超过 4 的 121 个表面像素均有变化。此时高光更接近亮背景，不宜要求对比度随背景亮度升高。`pixels_changed` 表示与边缘中位数有任意差异的像素数，`max_border_delta` 是最大分量差。被隔离的发射器若整段都没有绘制命令，`efx_render` 立即返回原因，避免等到超时或读取旧帧。
+
+`11_evc2013_50_017` #2 的 `BaseAlpha_Emit_RoughTransparent_Flow` 在预绘制时读取子场景 R 通道邻近采样点，计算法线扰动。用 `11_gm650_000_01_ss` 做实验输入，第 105、134、184 帧相对清黑有 814、218、59 个像素改变，重复对照和第 81、90 帧均为零。此前单步绘制读取空背景，测试区域全黑，接入或断开都没有像素变化。
 
 ## 恢复 GPU Layout
 
@@ -276,7 +278,7 @@ CPU 返回 `serial`、`world`、寿命、UV 序列状态和运动记录。`field
 
 - Wilds 的 `RibbonNoSoft` 和 `RibbonDefault` 输出混合颜色，深度写入关闭。普通 Ribbon 勾 `drawGBuffer` 的样本仍引用这类程序。预览把它们放在 Forward 较早时段，保留已有几何和混合状态。`efx_trace` 会显示 `layer="early"`，并标注近似。材质粒子原有的 G-buffer 路径不变。
 - `underWater` 用水下层和相同的深度占位。DD2 在实体模糊前插入这一步。Wilds 离线管线从次表面模糊直接进入 Forward，因此在其间插入，避免等待不存在的阶段。没有模拟水面折射与体积吸收。
-- 着色类型 17 的网格即使启用粒子灯光，也使用主材质提供的 `DirectForwardStaticVfx` 及其变体。`VFX_RoughTransparent_D` 没有单独的粒子光照槽。`11_em0162_00_064` 第 1 轨关闭 `particleLighting`、`enableLighting` 和 `enableFog`，相同机位第 5、12、20、30 帧 RGB 差异均为零。不能根据这一预览断定这些开关在游戏中无效。
+- 着色类型 17 的网格即使启用粒子灯光，也使用主材质提供的 `PrePassStaticVfx`、`ForwardStaticVfx` 及其变体。`VFX_RoughTransparent_D` 没有单独的粒子光照槽。`11_em0162_00_064` 第 1 轨关闭 `particleLighting`、`enableLighting` 和 `enableFog`，相同机位第 5、12、20、30 帧 RGB 差异均为零。不能根据这一预览断定这些开关在游戏中无效。
 - 这批原先被拒绝的轨道中，`drawGBuffer` 93 条、水下 24 条和 Forward 34 条均能构建绘制命令，前 12 帧分别有 93、14、32 条有粒子。已查像素的例子包括 `11_gm265_000_01` 第 1 和 5 轨、`11_npc_ryunyu_000` 第 1 轨、`11_em0046_00_504` 第 4 轨和 `11_evc0009_50_023` 第 23 轨。
 
 ## 控制 GPU 选槽噪声

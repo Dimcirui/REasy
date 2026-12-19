@@ -274,9 +274,17 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             data = bytes(held)
         return data + bytes(size - len(data))
 
+    def _surface_targets(self):
+        # PrePass outputs a tag, encoded normal/roughness and motion data.
+        # Keep the opaque scene intact for refraction and the other emitters.
+        scene = self.lit.scene
+        return scene.scratch(scene.target_formats[i] for i in (1, 2, 3))
+
     def _made(self, kind: tuple, which: str = "") -> dict[tuple[int, bool], list[int]]:
         lit, draw = self.lit, self._current()[kind]
-        name = getattr(draw, which) if which else draw.program
+        own = draw.stage in self.rule["mesh"].get("own_depth", ())
+        surface_pass = self.rule["mesh"].get("surface_pass", {}).get(draw.program) if own else None
+        name = surface_pass if which == "surface" else getattr(draw, which) if which else draw.program
         held = self.effects[kind[0]].meshes[draw.mesh, draw.material, draw.textures]
         if isinstance(held, str):
             raise MaterialPreviewError(held)
@@ -307,11 +315,12 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
                                    and (reach := texture_reach(disassemble_dxil(bytes(program.shader(role).payload)),
                                                                resource.name)) is not None]
         order = self.rule["order"]
-        # A DirectForward pass writes depth while sampling ReadonlyDepth from the opaque scene.
-        own = draw.stage in self.rule["mesh"].get("own_depth", ()) or order["over"][0] <= draw.stage <= order["over"][1]
-        depth = lit.depth_copy(self.number, order["depth"]) if which == "prepass" or (
-            not which and draw.phase != GBUFFER_PURPOSE and own) else None
-        if which:
+        separate = own or order["over"][0] <= draw.stage <= order["over"][1]
+        depth = lit.depth_copy(self.number, order["depth"]) if which in ("prepass", "surface") or (
+            not which and draw.phase != GBUFFER_PURPOSE and separate) else None
+        if which == "surface":
+            targets = self._surface_targets()
+        elif which:
             targets = [self._target()] if which == "precalc" else []
         elif draw.phase == GBUFFER_PURPOSE:
             targets = lit.scene.gbuffer_targets()
@@ -345,6 +354,12 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
                     {} if arguments is None else {"indirect": (arguments[0], arguments[1] + at * arguments[2])}))
                 drawn[ring] += lit.scene.target_steps(job, targets, self._target_size()) if which == "precalc" else \
                     lit.scene.drawn_steps(program, job, targets, depth)
+        if not which and surface_pass:
+            # Keep the prepass adjacent to its consumer, even for sorted draws.
+            # The GPU replay is shared. Wilds Forward does not use the
+            # transparent-mesh pretransform chain.
+            prepass = self._made(kind, "surface")
+            return {key: [*prepass[key], *before, *drawn[key[0]]] for key in computes}
         return {key: [*before, *steps, *drawn[key[0]]] for key, steps in computes.items()}
 
     def _arguments(self, kind: tuple, draw, program, contracts: Mapping) -> tuple[int, int, int]:
@@ -477,7 +492,9 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         if bound == "copy":
             return 0, *lit.colour_copy(self.number, self.rule["order"]["copy"])
         if bound == "normals":
-            return 0, lit.scene.target_formats[1], lit.scene.targets[1]
+            if draw.stage in self.rule["mesh"].get("own_depth", ()):
+                return 0, *self._surface_targets()[1]
+            return 0, lit.scene.target_formats[2], lit.scene.targets[2]
         if bound in ("engine", "catalog") and (read := engine_read(lit, bound, name)):
             return self._entry(stage, resource, contract, before, read)
         if bound == "intermediate" and draw.precalc is not None:
