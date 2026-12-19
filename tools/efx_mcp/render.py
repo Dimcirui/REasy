@@ -266,6 +266,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_solid = state.solid
         previous_enemy = state.enemy
         previous_groups = state.effect_groups
+        previous_decals = state.decals
         previous_cast = panel.cast_override
         previous_parts = state.enabled_parts
         previous_clouds = state.point_clouds
@@ -285,6 +286,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.solid = setup["solid"]
             state.enemy = setup["enemy"]
             state.effect_groups = setup["groups"]
+            state.decals = setup["decals"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
             stage.marking.setChecked(bool(markers))
@@ -302,6 +304,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.solid = previous_solid
             state.enemy = previous_enemy
             state.effect_groups = previous_groups
+            state.decals = previous_decals
             panel.cast_override = previous_cast
             state.enabled_parts = previous_parts
             state.point_clouds = previous_clouds
@@ -355,6 +358,9 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
         boxes = list(strip_bounds(timeline.draws[i] for i in chosen if i < len(timeline.draws)))
         boxes.extend(mesh_bounds((timeline.mesh_draws[i] for i in chosen if i < len(timeline.mesh_draws)),
                                  state.library.resource))
+        if timeline.decal_draws:
+            from file_handlers.efx.motion.decals import bounds
+            boxes.extend(bounds(timeline.decal_draws[i] for i in chosen if i < len(timeline.decal_draws)))
         if boxes:
             points = np.concatenate([points, *boxes])
         if not len(points):
@@ -416,7 +422,8 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
                                  "position": np.asarray(camera.pos).tolist()},
                       "particles": int(len(_points(timeline, [frame]))),
                       "pixels": pixels(box[0], stage.checkerboard, source),
-                      "draws": {key: len(getattr(timeline, key)[frame]) for key in ("draws", "gpu_draws", "mesh_draws")
+                      "draws": {key: len(getattr(timeline, key)[frame])
+                                for key in ("draws", "gpu_draws", "mesh_draws", "decal_draws")
                                 if frame < len(getattr(timeline, key))},
                       "not_drawn": reasons, "missing_textures": list(frame_state.missing_textures),
                       "failures": list(dict.fromkeys(str(error) for error in frame_state.failures.values()))})

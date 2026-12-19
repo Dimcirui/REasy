@@ -49,6 +49,8 @@ class SceneEffectSource:
     resource: Callable[[str], object] | None = None
     ground_depth: float | None = None
     checkerboard: bool = False
+    decals: Sequence[Sequence] = ()
+    decal_ground: float | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -143,6 +145,9 @@ def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict)
             if (key := (draw.mesh, draw.material, draw.textures)) not in meshes:
                 meshes[key] = mesh_surface(source, draw, files)
         materials = {}
+        if any(source.decals):
+            from .scene_effect_decals import gather
+            gather(source, files)
         for draw in (draw for draws in source.frames for draw in draws if draw.material):
             if (key := (draw.material, draw.rows)) not in materials:
                 materials[key] = material_surface(source, draw.material, draw.rows, files)
@@ -380,6 +385,9 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         self._kept_bytes = 0
         self._sorted: tuple = (None, {})
         self._keys = [effect.source.key for effect in self.effects]
+        if any(any(e.source.decals) for e in effects):
+            from .scene_effect_decals import DecalDraws
+            self._decals = DecalDraws(lit, effects, programs, values, refuse)
         if any(e.source.checkerboard for e in effects):
             from .scene_effect_ground import Checkerboard
             lit.add(self.at, Checkerboard(lit, number).steps, inside=True)
@@ -434,6 +442,9 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         """Draws ``effects`` from now on, if they add the same to the light passes; the steps of a kind stay when its
         buffers hold it and what it takes from its first draw is the same. False when the scene must be made again."""
         effects, old = tuple(effects), self.effects
+        if any(any(e.source.decals) for e in (*effects, *old)):
+            # Each retained step owns a particular projection and material.
+            return False
         if len(effects) != len(old) or any(
                 new.source.game != held.source.game or new.source.rule != held.source.rule
                 or new.source.ground_depth != held.source.ground_depth or new.source.checkerboard != held.source.checkerboard

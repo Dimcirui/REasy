@@ -36,6 +36,8 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                   "description": "Static world-space Wilds collision triangles, three XYZ points each. "
                                  "Used for CPU solid tests and DepthOperator. No visible mesh."},
     "mirror": {"type": "boolean"},
+    "decals": {"type": "boolean", "description": "Preview Wilds EffectDecal_V2 using the prefab's custom material, "
+               "estimated script parameters and a neutral ground receiver. Try pitch=-45 when rendering."},
     "groups": {"type": ["string", "array", "object"], "description":
                "Wilds group names to play with ungrouped emitters. String or array for the root alone, "
                "or source -> name or array, e.g. {\"11_em_stab_000\":\"Water\"}. "

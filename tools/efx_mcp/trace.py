@@ -43,6 +43,8 @@ def cpu_record(emitter, slot, fields):
                   world=np.frombuffer(engine.world([slot]), np.float32).tolist(), record=raw,
                   life=dict(alpha=particle.alpha, state=particle.state, event=particle.event,
                             remaining=particle.remaining, total=particle.total, held=particle.held))
+    if emitter.decals:
+        result["decals"] = [d.rows[slot].summary() for d in emitter.decals if slot in d.rows]
     sequence = emitter.sequence
     if point_index is not None:
         result["point_index"] = point_index

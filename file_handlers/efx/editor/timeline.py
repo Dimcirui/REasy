@@ -737,6 +737,7 @@ class TimelinePanel(QWidget):
             point_clouds=self.state.point_clouds if staged else None,
             enemy=self.state.enemy if staged else None,
             groups=self.state.effect_groups if staged else None,
+            decal_source=library.decal if staged and self.state.decals else None,
             fluid_sources=self.state.fluid_sources if staged else (),
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,

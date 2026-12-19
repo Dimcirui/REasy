@@ -15,6 +15,7 @@ from ..model import Container, Effect, Item
 from ..schema import name_hash
 
 lazy from ..motion.capture import NONE, locus, resolved, shot
+lazy from ..motion.decals import projector
 lazy from ..motion.draws import construct_mesh, frame_draws
 lazy from ..motion.engine import unbuilt
 lazy from ..motion.fluid import FluidRecord
@@ -336,7 +337,7 @@ class Timeline:
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
-                 enabled_parts=None, point_clouds=None, enemy=None, group_masks=None):
+                 enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -368,6 +369,7 @@ class Timeline:
         self.names, self.externs = root_parameters.names, root_parameters.externs
         self.values, self.lanes = root_parameters.values, root_parameters.lanes
         self.group_masks = group_masks or {}
+        self.decal_source, self.decal_draws = decal_source, []
         self.tracks = self.describe(effect)
         for root in self.tracks:
             for track in tracked([root]):
@@ -386,6 +388,13 @@ class Timeline:
                 break
             self.advance(now)
             if self.motion is not None:
+                if self.decal_source is not None:
+                    projected = []
+                    for run in walk(play):
+                        for decal in run.emitter.decals:
+                            decal.update(run)
+                            projected.extend(decal.rows.values())
+                    self.decal_draws.append(projected)
                 if observe is not None:
                     observe(now, play)
                 self.shots.append(shot(walk(play)))
@@ -439,7 +448,7 @@ class Timeline:
         held = copy.copy(self)
         held.tracks = [track for track in self.tracks if track.index in indices]
         held.shots = [[row for row in frame if row[0].top_index in indices] for frame in self.shots]
-        for name in ("draws", "gpu_draws", "mesh_draws"):
+        for name in ("draws", "gpu_draws", "mesh_draws", "decal_draws"):
             setattr(held, name, [[draw for draw in frame if draw.top_index in indices] for frame in getattr(self, name)])
         return held
 
@@ -662,6 +671,7 @@ class Timeline:
         if any(self.gpu_draws) or any(draw.run is not None for frame in self.mesh_draws for draw in frame):
             return None
         held = copy.copy(self)
+        held.decal_draws = list(self.decal_draws)
         held.draws, held.gpu_draws, held.mesh_draws, held.loci = (
             list(self.draws), list(self.gpu_draws), list(self.mesh_draws), dict(self.loci))
         held.shots = [[(track, final, NONE if isinstance(points, tuple) else points) for track, final, points in frame]
@@ -743,6 +753,11 @@ class Timeline:
         made = EmitterRun(items, rules, self.source, count, self.player, params.externs, params.values, track,
                           launcher, brancher, collider, None if unplaced else params.motion, params.lanes,
                           launched is not None and embedded, impact)
+        if self.decal_source is not None and self.motion is not None and "PtBehavior" in items:
+            made.emitter.decals = tuple(d for index, item in enumerate(track.container.items)
+                                        if item.type == "PtBehavior" and (d := projector(
+                                            item.fields | item.extras, made.emitter, self.decal_source,
+                                            self.motion.world, index)) is not None)
         if impact is not None and (motion := made.emitter.motion) is not None and motion.impact_ready:
             motion.scene = [name for name in motion.scene if name != impact.item]
             made.emitter.approximations.append("PtLightningColliderAction: endpoint alpha and rotation estimated")

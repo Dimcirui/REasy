@@ -220,7 +220,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                         entry["constants"] = current["constants"]
                 if at in images:
                     entry["image"] = {k: v for k, v in images[at].items()
-                                      if k in ("path", "error", "pixels", "failures", "missing_textures")}
+                                      if k in ("path", "error", "pixels", "failures", "missing_textures", "draws")}
                 if folder == "base":
                     baseline[at] = current
                 else:

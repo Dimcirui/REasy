@@ -42,6 +42,7 @@ class Library:
         self._uvs: dict[str, UvsFile | None] = {}
         self._resources: dict[str, MeshFile | MdfFile | None] = {}
         self._effects: dict[str, Effect | None] = {}
+        self._decals: dict[str, object] = {}
         self._tables: dict[str, tuple[int, int] | None] = {}
         self._found: dict[str, bool] = {}
         self._packs: dict[str, Packs] = {}
@@ -109,6 +110,14 @@ class Library:
             except _UNREADABLE:
                 self._resources[key] = None
         return self._resources[key]
+
+    def decal(self, path: str):
+        from file_handlers.rsz.character_catalogs import rsz_reader
+        from ..motion.decals import prefab
+        key = path.casefold()
+        if key not in self._decals:
+            self._decals[key] = prefab(path, rsz_reader("MHWilds", self.host.resolve_resource), self.resource)
+        return self._decals[key]
 
     def effect(self, path: str) -> Effect | None:
         key = path.casefold()
@@ -182,6 +191,7 @@ class Library:
         self._previews.clear()
         self._uvs.clear()
         self._effects.clear()
+        self._decals.clear()
         self._tables.clear()
         self._found.clear()
         self._packs.clear()

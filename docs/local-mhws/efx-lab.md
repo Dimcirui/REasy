@@ -543,7 +543,7 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 
 ## 查找和修改 PtBehavior
 
-在本机的 9245 份 Wilds EFX 内发现 2914 个文件有 `PtBehavior`，共 10433 个条目，含内嵌动作 1345 条。按文件内存储次数统计，不重复展开外部引用。27 种脚本类，序列化属性可拆成 176775 个值。这里使用 EFX 的属性和本地枚举表，读取与修改均不需要游戏或托管脚本。
+在本机的 9245 份 Wilds EFX 内发现 2916 个文件有 `PtBehavior`，共 10433 个条目，含内嵌动作 1345 条。按文件内存储次数统计，不重复展开外部引用。27 种脚本类，序列化属性可拆成 176775 个值。这里使用 EFX 的属性和本地枚举表，读取与修改均不需要游戏或托管脚本。不同目录有同名文件，遇到 `11_acc004_102_03` 或 `11_ch048_1000` 时请使用完整 PAK 路径。
 
 - `efx_behavior(name="x")` 列出所有脚本的 `scope`、`container`、`item` 和类名。再加 `container`，必要时提供 `scope="$root#0.0"` 之类的内嵌地址，返回 `values`、`types` 和可用的贴花枚举。打开外链时请直接指定对应的 EFX 文件。`efx_find_examples` 的 `where` 与 `select` 可用 `PtBehavior.className`、`PtBehavior.DecalPrefab`、`PtBehavior.Extent.z` 等，查询范围仍为文件顶层。
 - `efx_set_behavior` 使用返回的键名。`efx_batch` 与 `efx_compare` 的编辑步骤使用 `op="set_behavior"`。只改已存在的属性，不补出假定的 C# 默认值。颜色可传打包整数或 4 个 RGBA 字节。原始对象和数组保持顺序。`EffectDecal_V2` 的 `VariableName` 被改名时同步更新同级的 `VariableNameHash`，除非显式给定后者。本机原版 8197 对均匹配 UTF-16LE Murmur3。
@@ -557,3 +557,20 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
   "OtherMaterialParamater.OtherMaterialParamList.OtherMaterialParamList[22].ValueF":0.5
 }}]
 ```
+
+### 预览 EffectDecal_V2
+
+Wilds 的 Stage → Scene → Preview script decals 或 `scene={"decals":true}` 会在地面生成灰色受体，把贴花写入 G-buffer 后再受光。`ground=null` 关闭受体。选项默认关闭。重用原版 PFB 的 `via.render.VolumeDecal` 或 `via.effect.VolumeDecalVfx`、MDF2 的 26 号材质类型和 MMTR 的 `CustomMaterialVolumeDecal`。在同一发射器里可同时看到多个贴花。`efx_trace` 的 `particles[].decals[]` 给出每个粒子的变换、路径、优先级、动画结果、额外参数及纹理覆盖。`efx_compare` 的 `image.draws.decal_draws` 是本帧的投影请求数，另查 `failures` 和像素差异确认画面。
+
+```json
+{"name":"x","container":4,"frames":[1,5,8,12,29],
+ "scene":{"decals":true,"stable_slots":true},"out":"./burn-test",
+ "render":{"yaw":5,"pitch":-54,"width":640,"height":360},
+ "variants":[{"edits":[{"op":"set_behavior","values":{"EmissiveIntensity":0}}]},
+             {"edits":[{"op":"set_behavior","values":{"EmissiveMod":[0,110,255,255]}}]},
+             {"edits":[{"op":"set_behavior","values":{"ScaleXYZ.s":1.15}}]}]}
+```
+
+- 上例先打开 `pak://11_pl_slinger_029_jimen` 为 `x`。第 4 轨只有脚本贴花，固定相机重复渲染 5 帧均 0 像素差异。第 29 帧禁用自发光、改蓝、放大三个版本分别变化 8128、8214、21787 像素。`11_cm_grassburn_fire` 的第 4 轨需要 `point_clouds={"4":[[2,0,1]]}`。回归见 `tests/efx/check_decals.py`。
+- 本机 3861 个实例引用 153 个预制体。3859 个可走自定义材质路径，`11_evc0106_50_005` 的两个直接贴图实例暂未实现。按完整资源名跑 1395 份文件，16 帧内 1235 份有投影记录。这里统计的是模拟，未逐个验证可见性。
+- `scripts_not_run` 仍保留 `PtBehavior`。仅根据序列化值和 CPU 粒子状态推算盒投影、旋转、跟随、寿命阶段、遮罩、UV 镜像、颜色和随机缩放。没有执行 C#。地形搜索只对水平面有效，缺省值、优先级和参数覆盖顺序需实机校准。投影轴冲突、缺预制体、参数名未匹配等记录在 `approximations`。
