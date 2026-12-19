@@ -28,8 +28,20 @@ def enemy_bolt(fields: dict, rules: dict) -> bool:
                 not fields.get("useCollisionFilter") and getattr(fastparticles, "BOLT_FILTER", False))
 
 
+def _follow_items(items: dict[str, dict], rules: dict) -> dict[str, dict]:
+    # Six Wilds short streaks specify one division, stretch by distance and
+    # no spline. Approximate a single segment with two controls. The native
+    # DD2 solver requires >= 2 controls, including when it first resamples.
+    fields = items.get("TypeRibbonFollow")
+    if fields and fields.get("shapeDivision") == 1 and rules.get("borrower") == 5571972 and (
+            fields.get("stretchType") == 1 and fields.get("splineDivision") == 0):
+        return items | {"TypeRibbonFollow": fields | {"shapeDivision": 2}}
+    return items
+
+
 def unbuilt(items: dict[str, dict], staged, playback: dict, tables: dict) -> list[str]:
     rules = staged.rules
+    items = _follow_items(items, rules)
     shadowed = {name for name, holder in rules["shadowed"].items() if holder in items}
     skipped = {*rules["apart"], *rules["unrun"], *rules["scene"], *playback["draws"]["gpu"], *shadowed}
     found = [name for name in items if name not in rules["steps"] and name not in rules["types"]
@@ -85,6 +97,9 @@ class Motion:
                  readings, setup: dict, uvs, started: bool = False, flattened: bool = False):
         staged = staged.flat if flattened else staged
         self.rules, self.seeds, self.spawn, self.instances = (rules := staged.rules), seeds, spawn, {}
+        preview = _follow_items(items, rules)
+        self.single_stretch = preview is not items
+        items = preview
         self.started = started
         self.version, self.parameters = staged.version, staged.parameters
         self.camera, self.prioritized = staged.camera, staged.prioritized

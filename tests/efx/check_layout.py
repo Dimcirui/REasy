@@ -108,7 +108,8 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(frames()["last_frame"], 19)
 
     def test_one_point_ribbon_isolated(self):
-        self.load("11_evc2018_50_001", 0)
+        _, emitter = self.load("11_evc2018_50_001", 0)
+        self.session.item(emitter, "TypeRibbonFollow").fields["stretchType"] = 0
         rows = self.session.simulate("x", 6, check_draws=True)["emitters"]
         self.assertIn("TypeRibbonFollow: shapeDivision 1", rows[0]["status"]["not_built"])
         self.assertTrue(any(row["peak_count"] for row in rows[1:]))

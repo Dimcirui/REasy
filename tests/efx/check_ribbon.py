@@ -84,6 +84,26 @@ class RibbonTests(unittest.TestCase):
         np.testing.assert_allclose(lanes, [45, 45, 43.906666, 22.5], atol=1e-5)
         self.assertEqual(write_effect(self.session.documents["x"].document.effect), data)
 
+    def test_single_segment_stretch(self):
+        data, emitter = self.load("11_evc2018_50_001", 0)
+        fields = self.session.item(emitter, "TypeRibbonFollow").fields
+        trace = self.session.trace("x", 0, [5, 12], ribbons=True, limit=1)
+        self.assertTrue(trace["status"]["draw_checked"])
+        self.assertTrue(any("one stretched segment" in s for s in trace["status"]["approximations"]))
+        ribbon = trace["samples"][-1]["particles"][0]["ribbon"]
+        self.assertEqual(ribbon["active"], 2)
+        a, b = (np.array(j[0]) for j in ribbon["joints"])
+        self.assertAlmostEqual(np.linalg.norm(a - b), ribbon["reach"], places=6)
+        self.assertEqual(fields["shapeDivision"], 1)
+        self.assertEqual(write_effect(self.session.documents["x"].document.effect), data)
+        fields["shapeDivision"] = 2
+        explicit = self.session.trace("x", 0, [5, 12], ribbons=True, limit=1)
+        self.assertEqual(trace["samples"], explicit["samples"])
+        self.assertFalse(any("one stretched segment" in s for s in explicit["status"]["approximations"]))
+        fields["shapeDivision"] = 0
+        invalid = self.session.trace("x", 0, [2], limit=1)
+        self.assertIn("TypeRibbonFollow: shapeDivision 0", invalid["status"]["not_built"])
+
 
 if __name__ == "__main__":
     unittest.main()

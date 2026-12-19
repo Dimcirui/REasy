@@ -305,6 +305,8 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
+        if self.motion is not None and self.motion.single_stretch:
+            self.approximations.append("TypeRibbonFollow: shapeDivision 1 previewed as one stretched segment")
         if flat and self.motion is not None and self.motion.rules["draw2d"].get("preview_overlay"):
             if "PtSort" in items and items["PtSort"]["sortType"] == 0:
                 self.approximations.append("PtSort: equal depth for screen-space particles, retain slot order")
