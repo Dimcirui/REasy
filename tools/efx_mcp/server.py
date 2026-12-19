@@ -38,6 +38,10 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
     "mirror": {"type": "boolean"},
     "decals": {"type": "boolean", "description": "Preview Wilds EffectDecal_V2 using the prefab's custom material, "
                "estimated script parameters and a neutral ground receiver. Try pitch=-45 when rendering."},
+    "lights": {"type": "boolean", "description": "Estimate Wilds EffectLight1500lm and EffectLight5000lm on "
+               "particles. Try ground=-1, pitch=-45 for lights near the origin. No C# execution."},
+    "light_scale": {"type": "number", "minimum": 0, "description": "Preview multiplier when lights=true and "
+                    "EnableIntensityScale is set. Defaults to 1."},
     "groups": {"type": ["string", "array", "object"], "description":
                "Wilds group names to play with ungrouped emitters. String or array for the root alone, "
                "or source -> name or array, e.g. {\"11_em_stab_000\":\"Water\"}. "
@@ -266,7 +270,7 @@ _CLIP = {"track": _TRACK, "keys": _KEYS, "frames": _FRAMES}
 _SCOPE = {"type": "string", "description": "Effect scope, $root or an embedded PlayEmitter such as $root#1.0."}
 TOOLS["efx_behavior"] = (
     "behavior", "List PtBehavior scripts in the open file including embedded PlayEmitter scopes. "
-    "With container, read the serialized property values, types and available decal enums. "
+    "With container, read the serialized property values, types and available decal and light enums. "
     "Use the returned keys verbatim in efx_set_behavior. This does not execute managed scripts.",
     _schema({**_AT, "scope": _SCOPE}, ["name"]))
 TOOLS["efx_set_behavior"] = (
@@ -310,8 +314,9 @@ TOOLS["efx_batch"] = (
             ["name", "container", "edits"]))
 TOOLS["efx_compare"] = (
     "compare", "Compare independent variants on copies of the current effect. Trace one top-level emitter with "
-    "the same sample, include an unchanged repeat by default. With out, render isolated PNGs on one locked "
-    "camera and write comparison.json plus full traces. No edits to the original.",
+    "the same sample, include an unchanged repeat by default. With out, render PNGs on one locked camera and "
+    "write comparison.json plus full traces. Default to the traced emitter. Supply render.only to include other "
+    "emitters such as a light and its receiver, or [] for the whole scene. No edits to the original.",
     _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"],
              "frames": {"type": "array", "items": {"type": "integer", "minimum": 0}},
              "variants": {"type": "array", "items": _schema({"label": {"type": "string"}, "edits": _EDITS,
@@ -326,7 +331,7 @@ TOOLS["efx_compare"] = (
              "slots": {"type": "array", "items": {"type": "integer", "minimum": 0}},
              "limit": {"type": "integer", "minimum": 1}, "out": {"type": "string"},
              "render": _schema({k: v for k, v in TOOLS["efx_render"][2]["properties"].items()
-                                if k not in {"name", "frames", "out", "sample", "scene", "actions", "only", "fit",
+                                if k not in {"name", "frames", "out", "sample", "scene", "actions", "fit",
                                              "markers", "inline"}}, [])}, ["name", "container", "frames", "variants"]))
 
 

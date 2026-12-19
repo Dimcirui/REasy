@@ -25,9 +25,9 @@ _VERTICES = ((-1, 1, -1), (1, 1, -1), (-1, -1, -1), (1, -1, -1),
 _FACES = (0, 1, 2, 3, 2, 1, 1, 4, 3, 5, 3, 4, 4, 6, 5, 7, 5, 6, 6, 0, 7, 2, 7, 0, 6, 4, 0, 1, 0, 4, 5, 7, 3, 2, 3, 7)
 
 # Scene-independent projection test surface. R10G10B10A2 holds octahedral
-# world normal, roughness, and a nonzero receiver tag (1/3).
+# view normal, roughness, and a nonzero receiver tag (1/3).
 _RECEIVER = """
-cbuffer Receiver : register(b0) { float4 plane; };
+cbuffer Receiver : register(b0) { float4 plane; float2 up; };
 void main(float4 at : SV_Position, out float depth : SV_Depth,
           out float4 emissive : SV_Target0, out float4 albedo : SV_Target1,
           out float4 normal : SV_Target2, out float4 velocity : SV_Target3)
@@ -36,10 +36,20 @@ void main(float4 at : SV_Position, out float depth : SV_Depth,
     if (depth <= 0.0 || depth > 1.0) discard;
     emissive = 0;
     albedo = float4(0.18, 0.18, 0.18, 0);
-    normal = float4(0.5, 1, 0.8, 1.0 / 3.0);
+    normal = float4(up, 0.8, 1.0 / 3.0);
     velocity = float4(0, 0, 1, 0);
 }
 """
+
+
+def receiver_normal(camera):
+    # DeferredLight transforms the decoded normal by transposeViewMat.
+    # Oct-encode world +Y in view space, including cameras below the plane.
+    up = camera.view_matrix()[:3, 1]
+    x, y, z = up / np.abs(up).sum()
+    if z < 0:
+        x, y = (1. - abs(y)) * (1 if x >= 0 else -1), (1. - abs(x)) * (1 if y >= 0 else -1)
+    return (.5 + .5 * x, .5 + .5 * y)
 
 
 def paths(draw):
@@ -85,15 +95,18 @@ class DecalDraws(EffectPhase):
         self._ground = next((e.source.decal_ground for e in effects if e.source.decal_ground is not None), None)
         self._masters, self._copies, self._active = {}, {}, {}
         self._time, self._receiver = None, []
-        self._box = lit.device.buffer(np.asarray(_VERTICES, "<f4").tobytes(), 1)
-        self._indices = lit.device.buffer(np.asarray(_FACES, "<u2").tobytes(), 1)
+        self._project = any(any(e.source.decals) for e in effects)
+        if self._project:
+            self._box = lit.device.buffer(np.asarray(_VERTICES, "<f4").tobytes(), 1)
+            self._indices = lit.device.buffer(np.asarray(_FACES, "<u2").tobytes(), 1)
         lit.add(self.at, self._frame)
 
     def _surface(self, targets):
         scene = self.lit.scene
 
         def constants():
-            return struct.pack("<3f4x", *pixel_plane(scene.camera, self._ground, scene.size))
+            return struct.pack("<3f4x2f8x", *pixel_plane(scene.camera, self._ground, scene.size),
+                               *receiver_normal(scene.camera))
 
         held = scene.device.following((id(self), "receiver"), constants)
         job = {"vertex_shader": _compiled(_BEHIND_VERTEX, "vs_5_0"),
@@ -130,7 +143,7 @@ class DecalDraws(EffectPhase):
             self._size, self._steps = key, {}
             self._receiver = self._surface(targets) if self._ground is not None else []
             self._copies = {slot: (targets[slot][0], device.texture(targets[slot][0], scene.size, RENDER_TARGET))
-                            for slot in (1, 2)}
+                            for slot in (1, 2)} if self._project else {}
         steps = list(self._receiver)
         if active := self._current():
             for i, (_, handle) in self._copies.items():

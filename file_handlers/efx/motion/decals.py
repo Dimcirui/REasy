@@ -6,6 +6,7 @@ from dataclasses import dataclass
 lazy import numpy as np
 lazy import fastparticles
 
+from ..playback.behavior import property_values
 from ..playback.generator import Generator, UNIT
 from ..playback.lightning import owner
 
@@ -67,19 +68,6 @@ def prefab(path, read, resource):
             return f"{material} is not a Wilds custom volume decal"
         return Prefab(path, kind, fields, tuple(scale), surface_profile(mdf.materials[0], mdf.file_version))
     return f"no volume decal in {path}"
-
-
-def property_values(properties):
-    """Convert named script values to scalars and component tuples, keeping object/array member names."""
-    result = {}
-    for row in properties:
-        if "members" in row:
-            value = property_values(row["members"])
-        else:
-            parts = [v for k, v in row.items() if k not in ("type", "name", "typeName")]
-            value = parts[0] if len(parts) == 1 else tuple(parts)
-        result[row["name"]] = value
-    return result
 
 
 def _rgba(value):

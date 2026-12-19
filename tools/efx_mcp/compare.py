@@ -12,7 +12,7 @@ from .session import AgentError, plain
 from .trace import frame_numbers
 
 RENDER = ("width", "height", "yaw", "pitch", "position", "zoom", "background", "exposure", "global4_x",
-          "lighting", "ground_depth", "checkerboard")
+          "lighting", "ground_depth", "checkerboard", "only")
 
 
 def _rgb(path):
@@ -158,6 +158,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
     directory = Path(out).resolve() if out else None
     scene, render = scene or {}, dict(render or {})
     size = (render.pop("width", 640), render.pop("height", 360))
+    if "only" in render and not isinstance(render["only"], list):
+        raise AgentError("render.only requires a list of emitters")
     runs = [("base", {})] + ([("repeat", {})] if repeat else [])
     for i, variant in enumerate(variants):
         if not isinstance(variant, dict) or variant.keys() - {"label", "edits", "scene"}:
@@ -188,9 +190,9 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
             images = {}
             if directory:
                 destination = directory / folder
-                options = render | (camera or {})
+                options = {"only": [index]} | render | (camera or {})
                 result = session.render(key, frames, str(destination), size=size, fit="all", sample=sample,
-                                        scene=environment, actions=actions, only=[index], **options)
+                                        scene=environment, actions=actions, **options)
                 images = {im["frame"]: im for im in result["images"]}
                 if camera is None:
                     first = next((im for im in images.values() if "camera" in im), result["camera"])

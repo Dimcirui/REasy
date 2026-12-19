@@ -268,6 +268,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_enemy = state.enemy
         previous_groups = state.effect_groups
         previous_decals = state.decals
+        previous_scale = state.light_scale
         previous_cast = panel.cast_override
         previous_parts = state.enabled_parts
         previous_clouds = state.point_clouds
@@ -289,6 +290,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.enemy = setup["enemy"]
             state.effect_groups = setup["groups"]
             state.decals = setup["decals"]
+            state.light_scale = setup["light_scale"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
             stage.marking.setChecked(bool(markers))
@@ -308,6 +310,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.enemy = previous_enemy
             state.effect_groups = previous_groups
             state.decals = previous_decals
+            state.light_scale = previous_scale
             panel.cast_override = previous_cast
             state.enabled_parts = previous_parts
             state.point_clouds = previous_clouds
@@ -364,6 +367,10 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
         if timeline.decal_draws:
             from file_handlers.efx.motion.decals import bounds
             boxes.extend(bounds(timeline.decal_draws[i] for i in chosen if i < len(timeline.decal_draws)))
+        if timeline.point_lights:
+            from file_handlers.efx.motion.point_lights import bounds
+            boxes.extend(bounds((timeline.point_lights[i] for i in chosen if i < len(timeline.point_lights)),
+                                state.world))
         if boxes:
             points = np.concatenate([points, *boxes])
         if not len(points):
@@ -426,7 +433,8 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
                       "particles": int(len(_points(timeline, [frame]))),
                       "pixels": pixels(box[0], stage.checkerboard, source),
                       "draws": {key: len(getattr(timeline, key)[frame])
-                                for key in ("draws", "gpu_draws", "mesh_draws", "decal_draws", "subscene_draws")
+                                for key in ("draws", "gpu_draws", "mesh_draws", "decal_draws", "subscene_draws",
+                                            "point_lights")
                                 if frame < len(getattr(timeline, key))},
                       "not_drawn": reasons, "missing_textures": list(frame_state.missing_textures),
                       "failures": list(dict.fromkeys(str(error) for error in frame_state.failures.values()))})

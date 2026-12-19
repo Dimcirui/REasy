@@ -273,7 +273,8 @@ def _timeline(effect, *given, **named) -> Timeline:
         from ..motion.linked import subscene_frames, subscenes
         sources = tuple(subscenes(subscene, named["files"]))
         if named.get("packs") is not None:
-            options = named | dict(early=None, prepared=None, observe=None, decal_source=None, fluid_inputs=None)
+            options = named | dict(early=None, prepared=None, observe=None, decal_source=None, fluid_inputs=None,
+                                   light_scale=None)
             named["subscene_draws"] = subscene_frames(
                 (label, _timeline(source, *given, **options)) for label, source in sources)
     if groups:
@@ -746,6 +747,7 @@ class TimelinePanel(QWidget):
             enemy=self.state.enemy if staged else None,
             groups=self.state.effect_groups if staged else None,
             decal_source=library.decal if staged and self.state.decals else None,
+            light_scale=self.state.light_scale if staged else None,
             fluid_sources=self.state.fluid_sources if staged else (),
             subscene_sources=self.state.subscene_sources if staged else (),
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,

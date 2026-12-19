@@ -530,6 +530,7 @@ class LightPasses:
                                    "what is behind the scene needs."))
         self._sky, self._sky_texture = None if light is None else light.sky, None
         self.light: Light | None = None
+        self.point_lights = None
         self.programs = []
         documents = {}
         for item in catalog.passes:
@@ -719,7 +720,7 @@ class LightPasses:
               file: str = "") -> tuple | None:
         source = read.source
         if source.kind == "none":
-            return None
+            return self.point_entry(read.name)
         if resource.input_type in _BUFFERS:
             if source.kind == "buffer":
                 held = self.device.buffer(self.catalog.buffers[source.value])
@@ -994,6 +995,7 @@ class LightPasses:
         self._prepassing.clear()
         self._added.clear()
         self._phase_reads.clear()
+        self.point_lights = None
         self.scene = None
 
     def add_prepass(self, steps: Callable[[], list], keyed: bool = False) -> None:
@@ -1063,11 +1065,17 @@ class LightPasses:
         return name in _ENGINE_BUFFERS or bool(self._view(name)) or follows_clock(self.scene.clock, name) or (
             self._sky is not None and name == self._sky.buffer)
 
+    def point_entry(self, name: str) -> tuple | None:
+        return self.point_lights.entries.get(name) if self.point_lights is not None else None
+
+    def _point_fields(self, name: str) -> dict:
+        return self.point_lights.constants() if name == "LightInfo" and self.point_lights is not None else {}
+
     def engine_block(self, name: str, layout, given: Mapping[str, tuple[int, ...]] | None = None) -> bytes:
         sky = self._sky
         fields = {**self._view(name), **({**sky.words, sky.boost: (float_word(self.light.sky),)} if sky is not None
                                          and name == sky.buffer else {}),
-                  **clock_words(self.scene.clock, name, layout), **(given or {})}
+                  **clock_words(self.scene.clock, name, layout), **(given or {}), **self._point_fields(name)}
         return _constant_buffer(name, layout, self.scene.camera, self.light, fields, self.scene.size)
 
     def sky_entry(self, name: str) -> tuple | None:
@@ -1084,11 +1092,12 @@ class LightPasses:
     def _constants(self, key: tuple, item: LightPass, name: str, layout) -> bytes:
         size = self.extent(item)[:2]
         clock = self.scene.clock if follows_clock(self.scene.clock, name) else None
-        follows = _follows(name, self.scene.camera, self.light, size), None if clock is None else clock.key()
+        point = self._point_fields(name)
+        follows = _follows(name, self.scene.camera, self.light, size), None if clock is None else clock.key(), point
         made = self._made_constants.get(key)
         if made is None or made[0] != follows:
             fields = {**item.constants.get(name, {}), **self._derived.get(name, {}), **self._texture_sized(item, name),
-                      **clock_words(clock, name, layout)}
+                      **clock_words(clock, name, layout), **point}
             made = self._made_constants[key] = follows, _constant_buffer(
                 name, layout, self.scene.camera, self.light, fields, size)
         return made[1]

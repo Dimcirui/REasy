@@ -64,6 +64,10 @@ def inspect(session, name, kind, which, item, scope):
             if suffix := _ENUMS.get(prop["name"]):
                 if choices := doc.rules.enums.get(f"{class_name}.{suffix}"):
                     enums[path] = {e["name"]: e["value"] for e in choices}
+    from file_handlers.efx.motion.point_lights import SCRIPTS
+    if class_name in SCRIPTS and "Unit" in columns:
+        if choices := doc.rules.enums.get("via.render.LightPowerUnitType"):
+            enums["Unit"] = {e["name"]: e["value"] for e in choices}
     return dict(scope=scope, class_name=class_name, fields=plain(target.fields),
                 values={path: plain(prop[k], None) for path, (prop, k) in columns.items()},
                 types={path: types[prop["type"]] for path, (prop, _) in columns.items()}, enums=enums)

@@ -323,6 +323,7 @@ class Emitter:
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
         self.decals = ()
+        self.point_sources = ()
         if self.spawn is not None and self.spawn.points is not None and not gpu:
             self.approximations.append("PointCloudEmitter: estimated CPU point selection and transform from GPU")
         if self.layout_note is not None:

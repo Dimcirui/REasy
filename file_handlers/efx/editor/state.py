@@ -35,6 +35,7 @@ class EditorState(QObject):
         self.enemy, self.enemy_triangles = None, None
         self.effect_groups = {}
         self.decals = False
+        self.light_scale = None
         self.mirror, self.world, self.solid, self.view = False, 0.0, None, None
         self.wind = (0.0, 0.0, 0.0)
         self.stable_slots = False

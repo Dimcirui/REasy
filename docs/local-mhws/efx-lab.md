@@ -549,7 +549,7 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 
 在本机的 9245 份 Wilds EFX 内发现 2916 个文件有 `PtBehavior`，共 10433 个条目，含内嵌动作 1345 条。按文件内存储次数统计，不重复展开外部引用。27 种脚本类，序列化属性可拆成 176775 个值。这里使用 EFX 的属性和本地枚举表，读取与修改均不需要游戏或托管脚本。不同目录有同名文件，遇到 `11_acc004_102_03` 或 `11_ch048_1000` 时请使用完整 PAK 路径。
 
-- `efx_behavior(name="x")` 列出所有脚本的 `scope`、`container`、`item` 和类名。再加 `container`，必要时提供 `scope="$root#0.0"` 之类的内嵌地址，返回 `values`、`types` 和可用的贴花枚举。打开外链时请直接指定对应的 EFX 文件。`efx_find_examples` 的 `where` 与 `select` 可用 `PtBehavior.className`、`PtBehavior.DecalPrefab`、`PtBehavior.Extent.z` 等，查询范围仍为文件顶层。
+- `efx_behavior(name="x")` 列出所有脚本的 `scope`、`container`、`item` 和类名。再加 `container`，必要时提供 `scope="$root#0.0"` 之类的内嵌地址，返回 `values`、`types` 和可用的贴花与光源单位枚举。打开外链时请直接指定对应的 EFX 文件。`efx_find_examples` 的 `where` 与 `select` 可用 `PtBehavior.className`、`PtBehavior.DecalPrefab`、`PtBehavior.Extent.z` 等，查询范围仍为文件顶层。
 - `efx_set_behavior` 使用返回的键名。`efx_batch` 与 `efx_compare` 的编辑步骤使用 `op="set_behavior"`。只改已存在的属性，不补出假定的 C# 默认值。颜色可传打包整数或 4 个 RGBA 字节。原始对象和数组保持顺序。`EffectDecal_V2` 的 `VariableName` 被改名时同步更新同级的 `VariableNameHash`，除非显式给定后者。本机原版 8197 对均匹配 UTF-16LE Murmur3。
 - 示例用 `pak://11_cm_grassburn_fire` 第 4 轨。下列步骤可一起传给 `efx_batch`，作为一次撤销。下标 22 来自原版字符串，不代表它在用户覆盖列表里的排序。见 `tests/efx/check_behavior.py`。
 
@@ -575,7 +575,7 @@ Wilds 的 Stage → Scene → Preview script decals 或 `scene={"decals":true}` 
              {"edits":[{"op":"set_behavior","values":{"ScaleXYZ.s":1.15}}]}]}
 ```
 
-- 上例先打开 `pak://11_pl_slinger_029_jimen` 为 `x`。第 4 轨只有脚本贴花，固定相机重复渲染 5 帧均 0 像素差异。第 29 帧禁用自发光、改蓝、放大三个版本分别变化 8128、8214、21787 像素。`11_cm_grassburn_fire` 的第 4 轨需要 `point_clouds={"4":[[2,0,1]]}`。回归见 `tests/efx/check_decals.py`。
+- 上例先打开 `pak://11_pl_slinger_029_jimen` 为 `x`。第 4 轨只有脚本贴花，固定相机重复渲染 5 帧均 0 像素差异。第 29 帧禁用自发光、改蓝、放大三个版本分别变化 8105、8200、21656 像素。`11_cm_grassburn_fire` 的第 4 轨需要 `point_clouds={"4":[[2,0,1]]}`。回归见 `tests/efx/check_decals.py`。
 - 本机 3861 个实例引用 153 个预制体。3859 个可走自定义材质路径，`11_evc0106_50_005` 的两个直接贴图实例暂未实现。按完整资源名跑 1395 份文件，16 帧内 1235 份有投影记录。这里统计的是模拟，未逐个验证可见性。
 - `scripts_not_run` 仍保留 `PtBehavior`。仅根据序列化值和 CPU 粒子状态推算盒投影、旋转、跟随、寿命阶段、遮罩、UV 镜像、颜色和随机缩放。没有执行 C#。地形搜索只对水平面有效，缺省值、优先级和参数覆盖顺序需实机校准。投影轴冲突、缺预制体、参数名未匹配等记录在 `approximations`。
 
@@ -594,3 +594,32 @@ Wilds 的 Stage → Scene → Preview script decals 或 `scene={"decals":true}` 
 - 各来源有独立时间轴与根参数，共享场景、相机、动作和取样号。要提前触发，可以单独打开来源，修改 `Spawn.emitterDelayFrame.s` 和 `.r` 后引用 `doc://来源名`。Solo 只过滤主文档。`efx_trace` 的 `subscene_draws` 标出来源、轨号、程序和纹理。`efx_render` 的 `draws.subscene_draws` 为仍在播放的外部绘制数。
 - 重用解析出的 `Art/VFX/VFX_SubScene_RenderTarget.rtex`，本机为 960×540、R11G11B10_FLOAT。在主 G-buffer 前清黑并绘制独立图元，读取远平面深度，使用同一视图。空来源、延迟和回退都重新清黑。接收者按材质的 RTEX 路径查找。没有重建游戏场景的深度、遮挡及环境光，贴花以外的材质能否看出差异还取决于材质开关与照明。
 - 本机 179 份来源文件，490 条顶层 TypePolygon、27 条 TypeNoDraw。按延迟再加 36 帧，有 471 条顶层图元轨产生绘制，另有嵌套图元。组合检查见到的 13 种图元 VSDF 都能提交。`tests/efx/check_subscene.py` 验证了原始描述、来源限制、多来源同号轨、未保存编辑和倒放清空。
+
+## PtBehavior 点光源与多轨对照
+
+Stage 的 Scene 菜单可勾选 Preview script lights。MCP 使用 `scene.lights=true`，两者默认关闭。`EffectLight5000lm` 和 `EffectLight1500lm` 逐粒子读取位置、颜色、透明度和寿命。`efx_trace`、`efx_compare` 的 `particles[].lights[]` 包含 `item`、`position`、`color`、`alpha`、`amplitude`、`candela`、`range`、`radius`、`start`、`curve` 和 `min_roughness`。`Unit` 在本机 RSZ 类型中是 `via.render.LightPowerUnitType`，0 表示流明，1 表示坎德拉。流明按全向点源换算为强度。`scene.light_scale` 是预览环境额外的倍率，在 `EnableIntensityScale` 为真时使用。
+
+先打开 `pak://11_hit_elem_dragon`，#1 是红色的 `TypeNoDraw`。灯位在原点附近，把测试面放低一米。下例可直接传给 `efx_compare`。
+
+```json
+{"name":"x","container":1,"frames":[1,3,5,6],"scene":{"lights":true,"ground":-1},
+ "out":"./red-light","render":{"pitch":-54,"yaw":5,"width":640,"height":360},
+ "variants":[{"edits":[{"op":"set_behavior","values":{"Intensity":0}}]},
+             {"edits":[{"op":"set_behavior","values":{"Unit":0}}]}]}
+```
+
+- f1 强度 10，f5 寿命透明度 85/255，估算强度 3.333。4 帧重复原值无像素差异，关闭强度后分别变化 56,360、52,080、42,020、30,193 个像素。设置 `ground=null` 可以去掉中性接收面。
+- `efx_compare` 默认只画跟踪的轨道。可以用 `render.only` 指定一组共同绘制的轨道，传 `[]` 画全部。仍然只追踪 `container`。打开 `pak://11_em0159_00_306`，`container=6`，`scene={"lights":true,"ground":null}`，`render={"only":[6,20],"yaw":5,"pitch":-30}`。帧 5、11、22、37、46，#6 的 `Intensity` 从 30 改为 300，#20 前向网格第 22 帧改变 317 个像素，重复原值无变化。没有可见地面。
+
+Wilds 的延迟与前向程序直接读取 112 字节的 `LightParameterSRV`。所有 32 个深度分片复用同一候选位图，着色器负责按距离筛选。`tolerance` 内的两个半精度系数分别对应一次项、二次项，`ext.xy` 提供常数项与衰减起点。序列化的 `AttenuationCurve` 名称到系数的映射、默认值、近源半径处理和振幅插值是估算，随机序列独立于粒子模拟。没有运行 C#，`scripts_not_run` 仍保留 `PtBehavior`。不包含动态阴影、间接光反弹、体积散射或实际环境曝光。见 `tests/efx/check_lights.py`。
+
+本机 1,077 份 EFX 含 1,831 个顶层点光脚本，其中 1,559 个 `EffectLight5000lm`、272 个 `EffectLight1500lm`。另有 295 个在内嵌动作中，未逐一触发。默认样本播放 16 帧，1,606 个顶层脚本输出非零光强。延长播放后达到 1,820 个。余下 11 个按下表全部取得非零输出。这一统计验证光源数据生成和 112 字节打包，未逐一对照游戏画面。
+
+|条件|文件和轨道|
+|---|---|
+|随机发射 0 或 1 个粒子，改用 sample 3 或 2|`11_em0156_00_066` #9 用 3，`11_em0156_00_100` #8、#14 用 2|
+|等待公式指定时间|`11_em0164_50_015` #5 在 f106 亮起，`11_em0166_00_201` #52 在 f216 亮起|
+|改变 EFX 外部参数|`11_pl_slinger_200` #1 的 `ShellLife=0.5`，`11_st101_sandstorm_001` #17 的 `Progress=1`，`11_it05_005` #1 的 `NoteLife=0.9`|
+|改变武器状态|`11_it07_101` 和 `11_it11_011` #1 的 `ChargeRate=0.8`，`11_it11_007` #1 的 `IsBoost=1`|
+
+例如 `11_it07_101` 的 `TypeNoDrawExpression.noDraw.alpha` 是 `ChargeRate * ChargeRate * ChargeRate`，0.8 的三次方量化为 130/255。可在 `efx_compare` 中临时使用 `{"edits":[{"op":"set_parameter","parameter":"ChargeRate","values":{"value":0.8}}]}`。布尔参数请用 `boolValue`。

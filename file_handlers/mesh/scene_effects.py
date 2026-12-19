@@ -53,6 +53,7 @@ class SceneEffectSource:
     checkerboard: bool = False
     decals: Sequence[Sequence] = ()
     decal_ground: float | None = None
+    point_lights: Sequence[Sequence] = ()
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -294,7 +295,9 @@ class EffectPhase:
                     tables.append((RANGE_CBV, *place, 0, visibility, ((0, held),)))
                 elif register == "t":
                     dimension = resource.dimension if resource.input_type == "texture" else "buffer"
-                    entry = texture(stage, resource, contract, bound)
+                    entry = lit.point_entry(resource.name)
+                    if entry is None:
+                        entry = texture(stage, resource, contract, bound)
                     if entry is UNGIVEN:
                         raise MaterialPreviewError(QT_TRANSLATE_NOOP(
                             "MaterialPreview", "The effect program {name} reads {texture}, which REasy does not "
@@ -428,7 +431,10 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             lit.add_before_scene(self._subscene_steps)
         elif any(d.layer == "subscene" for e in effects for d in e.firsts.values()):
             self.refuse(f"Missing or unsupported subscene texture {SUBSCENE}")
-        if any(any(e.source.decals) for e in effects):
+        if any(any(e.source.point_lights) for e in effects):
+            from .scene_effect_lights import PointLights
+            lit.point_lights = PointLights(lit.device, effects, values, refuse)
+        if any(any(e.source.decals) or e.source.decal_ground is not None for e in effects):
             from .scene_effect_decals import DecalDraws
             self._decals = DecalDraws(lit, effects, programs, values, refuse)
         if any(e.source.checkerboard for e in effects):
@@ -485,8 +491,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         """Draws ``effects`` from now on, if they add the same to the light passes; the steps of a kind stay when its
         buffers hold it and what it takes from its first draw is the same. False when the scene must be made again."""
         effects, old = tuple(effects), self.effects
-        if any(any(e.source.decals) for e in (*effects, *old)):
-            # Each retained step owns a particular projection and material.
+        if any(any(e.source.decals) or any(e.source.point_lights) for e in (*effects, *old)):
+            # Projection materials and point-light buffers own their source timelines.
             return False
         if len(effects) != len(old) or any(
                 new.source.game != held.source.game or new.source.rule != held.source.rule

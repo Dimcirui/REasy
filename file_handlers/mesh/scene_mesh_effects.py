@@ -323,7 +323,8 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         tables = self._tables(kind, draw, name, which, textures, contracts, before)
         if PROGRAM_TRACE is not None:
             defaults = {resource.name for contract in contracts.values() for resource in contract.resources
-                        if self.rule["mesh"]["bindings"].get(resource.name) in ("none", "zero")}
+                        if self.rule["mesh"]["bindings"].get(resource.name) in ("none", "zero")
+                        and lit.point_entry(resource.name) is None}
             copies = {resource.name for contract in contracts.values() for resource in contract.resources
                       if self.rule["mesh"]["bindings"].get(resource.name) == "copy"}
             rough = own and any(self.rule["mesh"]["bindings"].get(resource.name) == "rough"
