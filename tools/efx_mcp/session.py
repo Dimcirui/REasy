@@ -380,6 +380,10 @@ class Session:
     def set_behavior(self, name: str, which, values, item="PtBehavior", scope="$root", kind="emitters") -> dict:
         return self.batch(name, which, [dict(op="set_behavior", kind=kind, item=item, scope=scope, values=values)])
 
+    def copy_behavior(self, name: str, which, source: str, source_container, properties, **options) -> dict:
+        return self.batch(name, which, [dict(op="copy_behavior", source=source, source_container=source_container,
+                                            properties=properties, **options)])
+
     def clip(self, name: str, which, item, kind="emitters", **options) -> dict:
         from .clip import describe
         return describe(self, name, kind, which, item, **options)

@@ -551,6 +551,7 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 
 - `efx_behavior(name="x")` 列出所有脚本的 `scope`、`container`、`item` 和类名。再加 `container`，必要时提供 `scope="$root#0.0"` 之类的内嵌地址，返回 `values`、`types` 和可用的贴花与光源单位枚举。打开外链时请直接指定对应的 EFX 文件。`efx_find_examples` 的 `where` 与 `select` 可用 `PtBehavior.className`、`PtBehavior.DecalPrefab`、`PtBehavior.Extent.z` 等，查询范围仍为文件顶层。
 - `efx_set_behavior` 使用返回的键名。`efx_batch` 与 `efx_compare` 的编辑步骤使用 `op="set_behavior"`。只改已存在的属性，不补出假定的 C# 默认值。颜色可传打包整数或 4 个 RGBA 字节。原始对象和数组保持顺序。`EffectDecal_V2` 的 `VariableName` 被改名时同步更新同级的 `VariableNameHash`，除非显式给定后者。本机原版 8197 对均匹配 UTF-16LE Murmur3。
+- `efx_copy_behavior` 从已打开的同版本、同脚本类借用具名的完整属性。用 `efx_behavior.property_names` 中的顶层名字，可补缺或覆盖，连同嵌套成员一起拷贝。`scope`、`item` 指定目标，`source_scope`、`source_item` 指定来源。每次一次撤销。
 - 示例用 `pak://11_cm_grassburn_fire` 第 4 轨。下列步骤可一起传给 `efx_batch`，作为一次撤销。下标 22 来自原版字符串，不代表它在用户覆盖列表里的排序。见 `tests/efx/check_behavior.py`。
 
 ```json
@@ -846,3 +847,15 @@ Stage 的 Scene 菜单打开 **Preview script meshes**，或在 `efx_simulate`�
 先打开 **Preview script meshes**，再勾选 **Remove initial script root translation**。MCP 同一设置为 `scene={"clusters":true,"cluster_origin":"relative"}`。默认 `authored` 保留原始坐标。相对模式只扣除有位移通道的具名根骨在动作第 0 帧相对绑定姿态的常量位移。不会移除后续运动、清空髋骨位移或移动粒子。追踪输出 `motion.root_offset`。无法判定根骨时保留原状并提示。
 
 鱼群 `11_em0046_00_603` #15、16 的两份过场动作在原点外约 256 米。按前述 384×216 设置，`ground=0` 供 PtProjection 使用。相对模式第 4、17 帧仍各有 120 个实例，取景范围约 91 米，分别有 68、78 个像素通过阈值。`11_em0046_00_404` #1 第 0、9、25 帧的包围盒减去同一偏移后与相对模式一致，最大差 0.000027 米。该选项仅供观察。
+
+## 跨文件补脚本属性的实验
+
+先用 `efx_open` 把 `pak://11_em0166_00_004` 打开为 `x`，把 `pak://11_em0166_00_130` 打开为 `r`。两者都有 `RckPunch/本体`，前者缺 Mesh 和 Material。将下列参数交给 `efx_copy_behavior`。再用 `efx_render` 取 `only=[3]`、`scene={"clusters":true,"ground":null}`。
+
+```json
+{"name":"x","container":3,"source":"r","source_container":3,"properties":["Mesh","Material"]}
+```
+
+`efx_batch` 和 `efx_compare` 也能用 `op="copy_behavior"`，省略 `name`，默认用当前轨道。比较时只编辑临时副本。若原轨整段无绘制，基线图片无法计算像素差，可在 `efx_render` 选中有绘制的兄弟轨一起检查，或直接查看补完资源后的 PNG。`efx_set_behavior` 仍负责按点分路径编辑已有属性值。
+
+`tests/efx/check_copy_behavior.py` 对 `_004` #3、`_017` #2 各补两项后，原动作仍是 `em0166_60_006_Loop.mot`，起始帧 90，速度 (1,19)，匹配 17/20 通道。两份各增 278 字节，读回重写一致，撤销恢复原字节，来源不变。480×270、yaw 5、pitch -20，第 0、8、22 帧分别有 3666、3576、2789 和 10252、8639、3165 个像素通过阈值。借用是显式实验，未断定游戏会用相同资产。

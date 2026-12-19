@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from .session import AgentError, Open
 
 OPERATIONS = ("set", "set_formula", "set_header", "set_parameter", "add_item", "remove_items", "set_clip",
-              "set_material", "set_behavior")
+              "set_material", "set_behavior", "copy_behavior")
 
 
 @contextmanager
@@ -25,7 +25,7 @@ def scratch(session, source):
         session.close(key)
 
 
-def apply(session, name, which, edits):
+def apply(session, name, which, edits, original=None):
     if not isinstance(edits, list):
         raise AgentError("edits must be a list")
     for i, edit in enumerate(edits):
@@ -41,7 +41,17 @@ def apply(session, name, which, edits):
         if op == "add_item" and "type" in args:
             args["type_name"] = args.pop("type")
         try:
-            if op in ("set_material", "set_clip", "set_behavior"):
+            if op == "copy_behavior":
+                from .behavior import copy_properties
+                # A same-document donor should see earlier edits in this recipe
+                # on the scratch copy, exactly as it will during the real macro.
+                if original is not None:
+                    if args.get("source") == name:
+                        raise AgentError("the source must be an open effect")
+                    if args.get("source") == original:
+                        args["source"] = name
+                copy_properties(session, name, **args)
+            elif op in ("set_material", "set_clip", "set_behavior"):
                 from . import behavior, clip, material
                 {"set_behavior": behavior, "set_material": material, "set_clip": clip}[op].edit(session, name, **args)
             else:
@@ -63,7 +73,7 @@ def batch(session, name, which, edits):
     # A failed QUndoStack macro can discard redo history even if it rolls back.
     # Validate the entire recipe on a copy before touching the real stack.
     with scratch(session, name) as key:
-        apply(session, key, which, edits)
+        apply(session, key, which, edits, original=name)
         warnings = check(session, key)
     document = session._doc(name).document
     before = document.undo_stack.index()

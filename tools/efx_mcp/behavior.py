@@ -69,6 +69,7 @@ def inspect(session, name, kind, which, item, scope):
         if choices := doc.rules.enums.get("via.render.LightPowerUnitType"):
             enums["Unit"] = {e["name"]: e["value"] for e in choices}
     return dict(scope=scope, class_name=class_name, fields=plain(target.fields),
+                property_names=[prop["name"] for prop in target.extras["properties"]],
                 values={path: plain(prop[k], None) for path, (prop, k) in columns.items()},
                 types={path: types[prop["type"]] for path, (prop, _) in columns.items()}, enums=enums)
 
@@ -115,3 +116,46 @@ def edit(session, name, kind, which, values, item="PtBehavior", scope=ROOT):
             entry, field = columns[other]
             entry[field] = murmur3_hash_utf16le(prop[part]) & 0xffffffff
     edits.set_extra(doc, target, "properties", rows, "Edit PtBehavior properties")
+
+
+def copy_properties(session, name, kind, which, source, source_container, properties, item="PtBehavior", scope=ROOT,
+                    source_item="PtBehavior", source_scope=ROOT, source_kind="emitters"):
+    """Insert missing or replace existing whole typed properties, leaving the other target rows intact."""
+    from file_handlers.efx import edits
+
+    if (not isinstance(properties, list) or not properties or not all(isinstance(p, str) and p for p in properties)
+            or len(set(properties)) != len(properties)):
+        raise AgentError("properties needs distinct top-level names from efx_behavior.property_names")
+    session._same_version(source, name)
+    other = session._doc(source).document
+    doc = session._doc(name).document
+    donor = _target(session, other, source_kind, source_container, source_item, source_scope)
+    target = _target(session, doc, kind, which, item, scope)
+    if donor.extras["className"] != target.extras["className"]:
+        raise AgentError("PtBehavior properties require matching script classes")
+    provided = donor.extras["properties"]
+    rows = deepcopy(target.extras["properties"])
+    for group in (provided, rows):
+        if len({p["name"] for p in group}) != len(group):
+            raise AgentError("ambiguous top-level PtBehavior property")
+    missing = set(properties) - {p["name"] for p in provided}
+    if missing:
+        raise AgentError(f"unknown source PtBehavior properties {sorted(missing)}")
+
+    # Insert before the nearest following shared property. This preserves the
+    # target's unrelated rows even when its serialized subset differs.
+    positions = {p["name"]: i for i, p in enumerate(rows)}
+    before = len(rows)
+    for prop in reversed(provided):
+        key = prop["name"]
+        if key in positions:
+            before = positions[key]
+            if key in properties:
+                if any(prop.get(k) != rows[before].get(k) for k in ("type", "typeName")):
+                    raise AgentError(f"incompatible PtBehavior property type for {key!r}")
+                rows[before] = deepcopy(prop)
+        elif key in properties:
+            rows.insert(before, deepcopy(prop))
+            positions = {p["name"]: i for i, p in enumerate(rows)}
+    properties_by_name(rows)
+    edits.set_extra(doc, target, "properties", rows, "Copy PtBehavior properties")

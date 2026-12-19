@@ -190,7 +190,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
     for folder, variant in runs:
         with scratch(session, name) as key:
             edits = variant.get("edits", [])
-            apply(session, key, index, edits)
+            apply(session, key, index, edits, original=name)
             warnings = check(session, key)
             environment = scene | variant.get("scene", {})
             row = dict(id=folder, label=variant.get("label", folder), edits=edits, warnings=warnings, samples=[])

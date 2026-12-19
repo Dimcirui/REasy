@@ -309,13 +309,22 @@ _SCOPE = {"type": "string", "description": "Effect scope, $root or an embedded P
 TOOLS["efx_behavior"] = (
     "behavior", "List PtBehavior scripts in the open file including embedded PlayEmitter scopes. "
     "With container, read the serialized property values, types and available decal and light enums. "
-    "Use the returned keys verbatim in efx_set_behavior. This does not execute managed scripts.",
+    "Use values keys in efx_set_behavior and property_names in efx_copy_behavior. No managed scripts run.",
     _schema({**_AT, "scope": _SCOPE}, ["name"]))
 TOOLS["efx_set_behavior"] = (
     "set_behavior", "Change existing PtBehavior properties by name. Use values such as "
     "{\"Extent.x\":2.5,\"BaseColorMod\":[255,60,20,128],\"ScaleXYZ.s\":1.1}. "
     "Nested objects use dotted names from efx_behavior. One undo step.",
     _schema({**_AT, "scope": _SCOPE, "values": {"type": "object"}}, ["name", "container", "values"]))
+_BEHAVIOR_COPY = {"source": _ADDRESS["name"], "source_kind": _ADDRESS["kind"],
+                  "source_container": _ADDRESS["container"], "source_item": _ITEM, "source_scope": _SCOPE,
+                  "properties": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": True}}
+TOOLS["efx_copy_behavior"] = (
+    "copy_behavior", "Copy whole named PtBehavior properties from an open source document to the target name. "
+    "Requires the same EFX version and script class. Adds or replaces only the selected top-level properties "
+    "including nested members. Example properties [\"Mesh\", \"Material\"]. One undo step.",
+    _schema({**_AT, "scope": _SCOPE, **_BEHAVIOR_COPY},
+            ["name", "container", "source", "source_container", "properties"]))
 TOOLS["efx_material"] = (
     "material", "Inspect a base item's MDF overrides, available parameters, and named formulas and curve bindings. "
     "A null track indicates an unmatched material driver.",
@@ -337,9 +346,9 @@ TOOLS["efx_set_clip"] = (
     _schema({**_AT, **_CLIP, "action": {"enum": ["put", "replace", "delete", "add", "remove"]}},
             ["name", "container", "item", "track"]))
 _EDITS = {"type": "array", "items": {"type": "object", "properties": {
-    **_CLIP, **_MATERIAL, "action": {"type": "string"},
+    **_CLIP, **_MATERIAL, **_BEHAVIOR_COPY, "action": {"type": "string"},
     "op": {"enum": ["set", "set_formula", "set_header", "set_parameter", "add_item", "remove_items", "set_clip",
-                    "set_material", "set_behavior"]}, "scope": _SCOPE,
+                    "set_material", "set_behavior", "copy_behavior"]}, "scope": _SCOPE,
     "item": _ITEM, "items": {"type": "array", "items": _ITEM}, "type": {"type": "string"},
     "values": {"type": "object"}, "slot": {"type": "string"}, "text": {"type": ["string", "null"]},
     "kind": _ADDRESS["kind"], "container": _ADDRESS["container"]}},
