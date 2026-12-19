@@ -65,7 +65,9 @@ class MeshTests(unittest.TestCase):
     def test_long_simulation(self):
         self.stock.load(self.stock.named("11_em0022_00_310"))
         opened = self.session.documents["x"]
-        settings, _ = inputs(VERSION)
+        # The stock free-slot allocator races for each burst. Compare every
+        # position over the chunk boundary with slot selection controlled.
+        settings, _ = inputs(VERSION, {"stable_slots": True})
         first = None
         for packs in (False, True):
             t = timeline(opened.document, self.session._host(opened), 80, 0, packs=packs, **settings)

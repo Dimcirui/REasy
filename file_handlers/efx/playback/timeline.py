@@ -321,7 +321,7 @@ class Timeline:
                  stop=None, motion: dict | None = None, camera: np.ndarray | None = None, device=None, owner=None,
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
-                 mesh_timer="emitter", prepared=None):
+                 mesh_timer="emitter", prepared=None, stable_slots=False):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -333,7 +333,7 @@ class Timeline:
         self.rules, self.source, self.owner = rules, Stream((sample + 1) * 0x9E3779B1, rules["seed"]["bits"]), owner
         self.motion = None if motion is None else Staged(motion, effect, camera, device, resources, mirror,
                                                          None if joints is None else joints.partners, world, solid,
-                                                         uvs, view, mesh, wind)
+                                                         uvs, view, mesh, wind, stable_slots)
         self.joints = joints
         self.uvs, self.found, self.files, self.tables, self.packs = uvs, found, files, tables, packs
         self.player = self.source.next() & 0xFFF

@@ -34,6 +34,8 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                    "description": "Wilds TypeMeshExpression TIMER. Default emitter, particle for experimental A/B."},
     "wind": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
              "description": "Wilds global wind [x,y,z] (default still air). null withholds the wind input."},
+    "stable_slots": {"type": "boolean", "description": "Prefer lower free GPU particle slots for Wilds parameter "
+                     "comparisons. Off by default. This does not fix all sources of randomness."},
     "owner": {"type": "object", "description": "Frame -> translation [x,y,z] or a 4x4 row-vector transform. "
                                                 "The Stage interpolates between keys."},
     "owner_mesh": {"type": "string", "description": "Wilds mesh resource path for MeshEmitter and bind-pose "

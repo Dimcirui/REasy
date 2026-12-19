@@ -25,7 +25,7 @@ lazy from file_handlers.tex.tex_file import TexFile
 lazy from utils.resource_file_utils import resource_version_from_path
 
 from ..playback.generator import truncated
-lazy from . import vortexel
+lazy from . import stable_slots, vortexel
 
 MASK, CHUNK = 0xFFFFFFFF, 64
 WORLD_DEPTH = {"vs_5_0": "cbuffer View : register(b0) { row_major float4x4 view_projection; };\n"
@@ -432,7 +432,14 @@ class Run:
                 program += "MeshContour"
             if self.wind is not None and name in slots:
                 program += "WithVortexel"
-            self.dispatch(program, bound)
+            if (name == rules["emit"][1] and rules.get("stable_slots") and self.screen is None
+                    and stable_slots.eligible(constants, self.capacity)):
+                select, release = stable_slots.selection_steps(self, bound["GpuEmitter"])
+                self.steps.append(select)
+                self.dispatch(program, bound)
+                self.steps.append(release)
+            else:
+                self.dispatch(program, bound)
             for spec in self.coprocessors if name in slots else ():
                 program = (None, coprocess)[slots[name]] if spec is field else spec["programs"][slots[name]]
                 if program is not None:

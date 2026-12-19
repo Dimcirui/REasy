@@ -60,7 +60,7 @@ Wilds 的 TerrainSnap 程序另外读取 `VirtualIndirectMap` 和数组 `GroundL
 
 ## PtVortexelWind 的 GPU 实验
 
-Wilds 的 Stage 有 Wind 按钮，X、Y、Z 是全局风速，单位米每秒。Still air 归零。MCP 可用 `"scene":{"wind":[6,0,0]}`。默认值为 [0,0,0]，保留属性、随机数和合并重力等选项。设为 null 可检查缺少输入时哪些 GPU 发射器无法构建。所有值仅在预览中使用。
+Wilds 的 Stage 有 Scene 按钮，Wind 的 X、Y、Z 是全局风速，单位米每秒。Still air 归零。MCP 可用 `"scene":{"wind":[6,0,0]}`。默认值为 [0,0,0]，保留属性、随机数和合并重力等选项。设为 null 可检查缺少输入时哪些 GPU 发射器无法构建。所有值仅在预览中使用。
 
 依据本机 `vfxincludes.vsdf.250206180` 的 EmitCS_Phase1WithVortexel 和 UpdateCS_Phase1WithVortexel。模拟和绘制重放都使用这组程序。`cbTurbulenceVoxelSize=0` 时程序读取 `cbTurbulenceGlobalVelocity`，不采样局部体素。速度场和场外网格绑定占位资源，不模拟障碍物、气流或气压。`status.approximations` 会列出均匀风。
 
@@ -278,3 +278,13 @@ CPU 返回 `serial`、`world`、寿命、UV 序列状态和运动记录。`field
 - `underWater` 用水下层和相同的深度占位。DD2 在实体模糊前插入这一步。Wilds 离线管线从次表面模糊直接进入 Forward，因此在其间插入，避免等待不存在的阶段。没有模拟水面折射与体积吸收。
 - 着色类型 17 的网格即使启用粒子灯光，也使用主材质提供的 `DirectForwardStaticVfx` 及其变体。`VFX_RoughTransparent_D` 没有单独的粒子光照槽。`11_em0162_00_064` 第 1 轨关闭 `particleLighting`、`enableLighting` 和 `enableFog`，相同机位第 5、12、20、30 帧 RGB 差异均为零。不能根据这一预览断定这些开关在游戏中无效。
 - 这批原先被拒绝的轨道中，`drawGBuffer` 93 条、水下 24 条和 Forward 34 条均能构建绘制命令，前 12 帧分别有 93、14、32 条有粒子。已查像素的例子包括 `11_gm265_000_01` 第 1 和 5 轨、`11_npc_ryunyu_000` 第 1 轨、`11_em0046_00_504` 第 4 轨和 `11_evc0009_50_023` 第 23 轨。
+
+## 控制 GPU 选槽噪声
+
+默认保留 GPU 的原版发射调度。要做参数对照，可在 Wilds 的 Stage → Scene 中启用 Stable GPU slots，或传给 `efx_trace`、`efx_simulate`、`efx_compare`、`efx_render` 相同的 `"scene":{"stable_slots":true}`。预览开关不会写入 EFX。
+
+Wilds 的 `EmitCS_Phase1` 在扫描空槽时，对每个候选槽原子递增 `EmitterInstances` 的 +4 计数，返回值决定谁先拿到本次发射名额。槽号也参与随机数计算。同一 sample 重跑 `11_em0022_00_310` 第 23 轨时，曾在同一帧观察到存活数量相差 15。
+
+启用后，额外的计算着色器按槽号从小到大选择足量空槽，把其余空槽暂时标为不可用。原版发射程序照常执行。随后的计算恢复被跳过的清位和计数，进入原有更新流程。主时间轴和绘制重放都采用此规则。屏幕发射、环形覆盖、尝试全部槽和满容量发射不改变调度。该选项控制的是**哪些槽能发射**，不保证槽内的序号、排序或其他并行程序绝对可重复。做实验仍应保留重复基线。
+
+两个本机样本重复 6 次，逐帧的坐标与存活数一致。`11_em0022_00_310` 第 23 轨测 80 帧，`11_em0071_00_000` 第 1 轨挂 `ch90_071_0000.mesh` 测 18 帧。两例各抽 4 帧固定机位，A/A 像素差均为 0。第一例把挂点提高 4 米后，第 3、8、16、40 帧分别有 787、1,223、1,526、1,892 个像素变化。检查见 `tests/efx/check_stable_slots.py`、`tests/efx/check_gpu_mesh.py`。

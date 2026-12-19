@@ -155,7 +155,7 @@ class StagePanel(QWidget):
             self.depth_button.setCheckable(True)
             self.depth_button.setEnabled(self.grounding.isChecked())
             row.addWidget(self.depth_button)
-            row.addWidget(self._wind_button(strip))
+            row.addWidget(self._scene_button(strip))
         row.addWidget(self.note, 1)
         self.transport = Transport(state.playback, self)
         self.rows = QVBoxLayout(self)
@@ -172,11 +172,11 @@ class StagePanel(QWidget):
         state.playback.frame_changed.connect(self.draw)
         state.playback.frame_changed.connect(self._pose)
 
-    def _wind_button(self, strip):
+    def _scene_button(self, strip):
         button = QToolButton(strip)
         button.setAutoRaise(True)
-        button.setText(self.tr("Wind"))
-        button.setToolTip(self.tr("Uniform world velocity for PtVortexelWind. This preview setting is not saved."))
+        button.setText(self.tr("Scene"))
+        button.setToolTip(self.tr("Preview wind and GPU particle allocation. These settings are not saved."))
         menu = QMenu(button)
         button.setMenu(menu)
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -184,6 +184,7 @@ class StagePanel(QWidget):
         form = QFormLayout(panel)
         action = QWidgetAction(menu)
         action.setDefaultWidget(panel)
+        menu.addSection(self.tr("Wind (m/s)"))
         menu.addAction(action)
         boxes = []
 
@@ -208,7 +209,17 @@ class StagePanel(QWidget):
             form.addRow(axis, box)
             boxes.append(box)
         menu.addAction(self.tr("Still air"), reset)
+        menu.addSection(self.tr("Comparison"))
+        stable = menu.addAction(self.tr("Stable GPU slots"))
+        stable.setCheckable(True)
+        stable.setChecked(self.state.stable_slots)
+        stable.setToolTip(self.tr("Prefer low free slots for GPU bursts. Some effects can still vary between runs."))
+        stable.toggled.connect(self._stable_slots)
         return button
+
+    def _stable_slots(self, on: bool) -> None:
+        self.state.stable_slots = on
+        self.state.staging.emit()
 
     def _mirror(self, on: bool) -> None:
         self.state.mirror = on

@@ -226,7 +226,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         depth = stage.depth_button
         depth_enabled = depth is not None and depth.isChecked()
         state = stage.state
-        previous_timer = state.mesh_timer
+        previous_timer, previous_stable = state.mesh_timer, state.stable_slots
         previous_cast = panel.cast_override
         old = state.wind, state.mirror, state.world, state.owner, stage.only, stage.hide_helpers, panel.action_override
         hidden = stage.view.hidden_keys
@@ -235,7 +235,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             panel.cast_override = owner_inputs(state.library, setup["owner"], setup.get("owner_mesh"), setup.get("joints"))
             if depth is not None:
                 depth.setChecked(ground_depth)
-            state.mesh_timer = setup["mesh_timer"]
+            state.mesh_timer, state.stable_slots = setup["mesh_timer"], setup["stable_slots"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
             stage.marking.setChecked(bool(markers))
@@ -246,7 +246,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         finally:
             if depth is not None:
                 depth.setChecked(depth_enabled)
-            state.mesh_timer = previous_timer
+            state.mesh_timer, state.stable_slots = previous_timer, previous_stable
             panel.cast_override = previous_cast
             stage.marking.setChecked(marking)
             stage.view.set_hidden_keys(hidden)

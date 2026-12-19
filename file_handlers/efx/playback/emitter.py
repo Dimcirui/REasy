@@ -316,6 +316,8 @@ class Emitter:
             elif matches(draw["early_ribbon"], {}, self.motion.words):
                 self.approximations.append("drawGBuffer: blended ribbon drawn early in forward pass")
         if packing and packing.get("borrower") == 5571972:
+            if packing["device"].get("stable_slots") and self.device is not None and self.device.screen is None:
+                self.approximations.append("Stable slots: prefer low indices on partial free-slot GPU bursts")
             if items.get("MeshEmitter", {}).get("syncEmissionWithPartsEnabled"):
                 self.approximations.append("MeshEmitter: all owner parts assumed enabled")
             for name in ("PtVortexelPhysics", "PtVortexelPhysicsSimple", "PtVortexelSnap"):

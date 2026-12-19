@@ -111,9 +111,12 @@ def inputs(version, scene=None):
 
     scene = {} if scene is None else scene
     if not isinstance(scene, dict) or scene.keys() - {
-            "camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints"}:
-        raise ValueError("scene accepts camera, ground, mirror, owner, wind, mesh_timer, owner_mesh and joints")
+            "camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots"}:
+        raise ValueError("scene accepts camera, ground, mirror, owner, wind, mesh_timer, owner_mesh, joints and stable_slots")
     wilds = version == 5571972
+    stable = scene.get("stable_slots", False)
+    if type(stable) is not bool or "stable_slots" in scene and not wilds:
+        raise ValueError("stable_slots requires a Wilds effect and true or false")
     timer = scene.get("mesh_timer", "emitter")
     if timer not in ("emitter", "particle") or "mesh_timer" in scene and not wilds:
         raise ValueError("mesh_timer requires a Wilds effect and 'emitter' or 'particle'")
@@ -139,7 +142,8 @@ def inputs(version, scene=None):
             raise ValueError("wind requires a Wilds effect and [x, y, z]")
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
-                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer, **rig),
+                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
+                 stable_slots=stable, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
-                 **({"mesh_timer": timer} if wilds else {})))
+                 **({"mesh_timer": timer, "stable_slots": stable} if wilds else {})))
