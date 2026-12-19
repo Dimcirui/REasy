@@ -52,6 +52,24 @@ class ClusterTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inputs(version, dict(clusters=value))
 
+    def test_random_choice_lasts_until_death(self):
+        from tools.efx_mcp.metrics import timeline
+        for name, index in (("11_evc0102_50_017", 0), ("11_npc_makamixing_000", 1)):
+            self.load(name)
+            doc = self.session.documents["x"]
+            seen = {}
+
+            def check(_now, play):
+                for run in play.runs:
+                    if run.track.index == index:
+                        for source in run.emitter.cluster_sources:
+                            for row in source.rows.values():
+                                key = source, row.slot, row.serial
+                                self.assertEqual(row.group, seen.setdefault(key, row.group))
+
+            timeline(doc.document, self.session._host(doc), 65, 0, observe=check, clusters=True)
+            self.assertGreater(len(set(seen.values())), 1)
+
     def test_collision_children(self):
         self.load("11_gm555_001_01")
 

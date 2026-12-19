@@ -7,7 +7,7 @@ import math
 lazy import numpy as np
 
 from ..playback.behavior import property_values
-from ..playback.generator import Generator, UNIT
+from ..playback.generator import Generator, Seeds, UNIT
 from ..playback.lightning import owner
 
 MATERIAL = "app.EffectMeshClusterMaterial"
@@ -44,8 +44,9 @@ def transform(record, point):
 
 
 class ClusterSource:
-    def __init__(self, index, mesh, material, groups, p, note):
+    def __init__(self, index, mesh, material, groups, p, note, seed):
         self.item, self.mesh, self.material, self.groups = index, mesh, material, groups
+        self.seed = seed
         self.rows = {}
         self.decals = bool(p.get("IsDecalReceive", 0))
         self.ordered = bool(p.get("PartsInOrder", 0))
@@ -79,8 +80,9 @@ class ClusterSource:
                 continue
             number = particle.serial % self.count
             if self.count > 1 and not self.ordered:
-                # Do not advance the emitter's generator when toggling the preview.
-                rnd = Generator.salted(139, emitter.seeds, particle.serial)
+                # Each birth has a private selection. The emitter advances its
+                # state on later births, which must not change a live piece.
+                rnd = Generator.salted(139, Seeds(self.seed), particle.serial)
                 number = min(int(rnd.next() * UNIT * self.count), self.count - 1)
             group = self.first + number
             world = transform(record, point)
@@ -127,7 +129,7 @@ def cluster_source(item, emitter, index, resource):
         return None
     if model.bones:
         note("bind pose only")
-    return ClusterSource(index, mesh, material, tuple(groups), p, note)
+    return ClusterSource(index, mesh, material, tuple(groups), p, note, emitter.seeds.seed)
 
 
 def _box(mesh, group):
