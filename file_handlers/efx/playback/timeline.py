@@ -35,6 +35,29 @@ STARTS = ("start", "pause_start")
 HELD, COPY = (1 << 20, 1 << 22), 16
 
 
+class Parameters:
+    """One set of external defaults per launch chain. Parent values take precedence by name and type."""
+
+    def __init__(self, effect, rules, motion, parent=None):
+        own = {name_hash(p.name): p for p in effect.extern_parameters}
+        self.names = {key: p.name for key, p in own.items()}
+        self.held = {key: p.values for key, p in own.items()}
+        self.origins = {}
+        if parent is not None:
+            for key, p in own.items():
+                inherit = key in parent.held and parent.held[key]["type"] == p.values["type"]
+                self.origins[p.name] = "parent" if inherit else "file"
+                if inherit:
+                    self.held[key] = parent.held[key]
+            self.names = parent.names | self.names
+            self.held = parent.held | self.held
+        self.externs = {key: row["value"] for key, row in self.held.items() if "value" in row}
+        self.values = self.externs | {key: row["boolValue"] for key, row in self.held.items() if "boolValue" in row}
+        self.lanes = lane_values(self.held, rules["formula"]) if "lanes" in rules["formula"] else {}
+        self.motion = motion if parent is None else (
+            motion.with_parameters(self.held) if motion is not None and own else parent.motion)
+
+
 @dataclass(slots=True, eq=False)
 class Launch:
     item: Item
@@ -76,6 +99,8 @@ class Track:
     draw_checked: bool = False
     approximations: list[str] = field(default_factory=list)
     top_index: int = -1
+    source_path: str | None = None
+    parameters: Parameters | None = field(default=None, repr=False)
     covered: list[tuple[str, str]] = field(default_factory=list)
     setup: dict = field(default_factory=dict)
 
@@ -305,17 +330,14 @@ class Timeline:
         self.joints = joints
         self.uvs, self.found, self.files, self.tables, self.packs = uvs, found, files, tables, packs
         self.player = self.source.next() & 0xFFF
-        self.names = {name_hash(parameter.name): parameter.name for parameter in effect.extern_parameters}
+        root_parameters = Parameters(effect, rules, self.motion)
+        self.parameters = {(): root_parameters}
+        self.names, self.externs = root_parameters.names, root_parameters.externs
+        self.values, self.lanes = root_parameters.values, root_parameters.lanes
         self.tracks = self.describe(effect)
         for root in self.tracks:
             for track in tracked([root]):
                 track.top_index = root.index
-        self.externs = {name_hash(parameter.name): parameter.values["value"] for parameter in effect.extern_parameters
-                        if "value" in parameter.values}
-        self.values = self.externs | {name_hash(parameter.name): parameter.values["boolValue"]
-                                      for parameter in effect.extern_parameters if "boolValue" in parameter.values}
-        held = {name_hash(parameter.name): parameter.values for parameter in effect.extern_parameters}
-        self.lanes = lane_values(held, rules["formula"]) if "lanes" in rules["formula"] else {}
         play = self.effect_run = self.play(self.tracks)
         self.direct(actions)
         waking = (*STARTS, "step") if rules["player"]["step_starts"] else STARTS
@@ -348,15 +370,18 @@ class Timeline:
             if play.state == IDLE and play.request != START and now >= last:
                 break
         self.shots = resolved(self.shots)
-        for run in play.runs if self.motion is not None else ():
+        for run in walk(play) if self.motion is not None else ():
             why = "gpu" if run.emitter.gpu is not None else "lives"
-            run.track.unbuilt = run.emitter.unbuilt or [why] * (run.emitter.motion is None)
-            run.track.unrun = [] if run.emitter.motion is None else run.emitter.motion.unrun
-            run.track.scene = [] if run.emitter.motion is None else run.emitter.motion.scene
-            run.track.unfound = run.emitter.unfound
-            run.track.undrawn = refused.get(id(run.emitter.motion), [])
-            run.track.draw_checked = not run.track.unbuilt and id(run.emitter.motion) in refused
-            run.track.approximations = run.emitter.approximations
+            # A nested Track can be shared by several launched instances, including idle ones.
+            track, emitter = run.track, run.emitter
+            track.unbuilt = emitter.unbuilt or [why] * (emitter.motion is None)
+            track.unrun = [] if emitter.motion is None else emitter.motion.unrun
+            track.scene = [] if emitter.motion is None else emitter.motion.scene
+            track.unfound = emitter.unfound
+            if id(emitter.motion) in refused:
+                track.undrawn = list(dict.fromkeys([*track.undrawn, *refused[id(emitter.motion)]]))
+                track.draw_checked = not track.unbuilt
+            track.approximations = emitter.approximations
         self.viewed = any(run.emitter.motion is not None and run.emitter.motion.viewed for run in walk(play))
         self.cut, self.finishing = play.state != IDLE or play.request == START, self.ending
         for run in walk(play):
@@ -418,6 +443,11 @@ class Timeline:
     def describe(self, effect: Effect, unseen: Container | None = None, chain: tuple[str, ...] = (),
                  launched: str | None = None, starter: str | None = None) -> list[Track]:
         tracks = []
+        if chain not in self.parameters:
+            parent = self.parameters[chain[:-1]]
+            self.parameters[chain] = Parameters(effect, self.rules, self.motion, parent) if (
+                self.rules["formula"].get("effect_version") == 5571972) else parent
+        parameters = self.parameters[chain]
         for index, container in enumerate(effect.emitters):
             if container.header.get("root"):
                 continue
@@ -436,7 +466,8 @@ class Timeline:
                 kind is None) and not unbuilt(
                 fields, self.motion, self.rules, tabled(fields, self.rules["parts"], self.tables)[0])
             held, covered = limits(fields, self.rules, loaded, flat, moved)
-            track = Track(container, index, held, notes(fields, self.rules, self.names, moved), field_kind=loaded,
+            track = Track(container, index, held, notes(fields, self.rules, parameters.names, moved), field_kind=loaded,
+                          parameters=parameters,
                           referenced=referenced, flat=flat, covered=covered, setup={
                               **container.header, "dimension": effect.header["rootDimension"],
                               "launcher": starter, "actions": len(effect.actions),
@@ -547,11 +578,13 @@ class Timeline:
             if (nested := held.extras.get(names["nested"])) is not None:
                 launch.plays.append((nested, self.describe(nested, unseen, chain, item.type, held.type), False))
             if path := held.extras.get(names["file"]):
-                key = path.lstrip("@").casefold()
+                key = path.lstrip("@").replace("\\", "/").casefold()
                 read = self.files(path) if self.files is not None and key not in chain else None
                 if read is not None and read.version == effect.version:
-                    launch.plays.append((read, self.describe(read, unseen, (*chain, key), item.type, held.type),
-                                         True))
+                    children = self.describe(read, unseen, (*chain, key), item.type, held.type)
+                    for child in children:
+                        child.source_path = path
+                    launch.plays.append((read, children, True))
                 else:
                     launch.files.append(("again", path) if key in chain else self.lacked(path, "file", "unplayed"))
         return launch
@@ -613,8 +646,9 @@ class Timeline:
             collider = Collider(2 * count, collide.item.type, lambda: [self.play(
                 tracks, file, REFUSED if refused else collide.item.type) for _, tracks, file in collide.plays])
         unplaced = self.motion is not None and launched in (*self.motion.rules["unplaced"], REFUSED)
-        made = EmitterRun(items, rules, self.source, count, self.player, self.externs, self.values, track,
-                          launcher, brancher, collider, None if unplaced else self.motion, self.lanes,
+        params = track.parameters or self.parameters[()]
+        made = EmitterRun(items, rules, self.source, count, self.player, params.externs, params.values, track,
+                          launcher, brancher, collider, None if unplaced else params.motion, params.lanes,
                           launched is not None and embedded)
         if unplaced:
             made.emitter.unbuilt = [launched]

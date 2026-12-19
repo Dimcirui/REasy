@@ -57,3 +57,10 @@ class Staged:
         staged.rules = self.rules | flat | {"steps": {name: self.rules["steps"][name] for name in flat["shared"]}
                                             | flat["steps"]}
         return staged
+
+    def with_parameters(self, held: dict[int, dict]) -> Staged:
+        staged = copy.copy(self)
+        staged.__dict__.pop("flat", None)
+        staged.parameters = {key: (values.get("value", 0.0), tuple(values.get(f"color.{c}", 0) for c in "rgba"))
+                             for key, values in held.items()}
+        return staged

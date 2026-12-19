@@ -21,7 +21,7 @@ lazy from ui.curve_view import CURVE_COLORS
 lazy from ui.editor_widgets import editor_strip, set_invalid, styled_label, tool_button
 lazy from ui.search_popup import below
 
-from ..borrowed import borrowed, lifted, restored
+from ..borrowed import borrowed, lifted, lifted_files, restored
 from ..errors import EfxFormatError
 from ..motion import motion_rules
 from ..playback import playback_rules
@@ -244,7 +244,10 @@ def spread(values: list) -> str:
 def _timeline(effect, *given, **named) -> Timeline:
     back = None
     if borrowed(effect.version):
+        version = effect.version
         effect, back = lifted(effect)
+        if named.get("files") is not None:
+            named["files"] = lifted_files(version, named["files"], back)
     try:
         timeline = Timeline(effect, *given, **named)
         if back is not None:

@@ -63,13 +63,23 @@ def status(track) -> dict:
     return {"not_built": list(track.unbuilt), "not_drawn": list(track.undrawn), "draw_checked": track.draw_checked,
             "scripts_not_run": list(track.unrun), "scene_missing": list(track.scene),
             "files_not_found": list(track.unfound),
+            "launch_problems": [{"item": launch.item.type, "reason": reason, "path": path}
+                                for launch in track.launches() for reason, path in launch.files],
             "approximations": list(track.approximations),
             "limits": {kind: [list(reason) for reason in rows] for kind, rows in track.limits.items() if rows},
             "notes": [list(n) if isinstance(n, tuple) else n for n in track.notes]}
 
 
+def children(track, path):
+    for launch in track.launches():
+        for number, (_, tracks, _) in enumerate(launch.plays):
+            for child in tracks:
+                yield child, f"{path}/{launch.item.type}[{number}]/{child.index}"
+
+
 def played(document, host, frames: int, sample: int, every: int, only=None, actions=None,
-           scene=None, check_draws=False) -> dict:
+           scene=None, check_draws=False, include_children=False) -> dict:
+    from file_handlers.efx.playback.timeline import walk
     from .scene import inputs
     setup, environment = inputs(document.effect.version, scene)
     wanted = None if not only else {str(one) for one in only}
@@ -79,13 +89,17 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
         return wanted is None or track.container.name in wanted or str(track.index) in wanted
 
     def record(now, play):
-        for run in play.runs:
+        roots = {run.track.index for run in play.runs if selected(run.track)}
+        stats = {}
+        for run in walk(play) if include_children else play.runs:
             emitter = run.emitter
-            if emitter.motion is None or not selected(run.track) or not emitter.drawn:
+            if emitter.motion is None or run.track.top_index not in roots or not emitter.drawn:
                 continue
-            records[now, run.track.index] = _stats([
+            stats.setdefault(run.track, []).extend(
                 emitter.motion.engine.record(slot) | {"life_alpha": particle.alpha}
-                for slot, particle in enumerate(emitter.particles) if particle.alive])
+                for slot, particle in enumerate(emitter.particles) if particle.alive)
+        for track, rows in stats.items():
+            records[now, track] = _stats(rows)
 
     def observe(now, play):
         if now % every == 0:
@@ -98,21 +112,28 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
     by_track = {}
     for frame, shot in enumerate(made.shots):
         for track, _, points in shot:
-            by_track.setdefault(track, []).append((frame, points))
-    emitters = []
-    for track in made.tracks:
-        if not selected(track):
-            continue
-        shots = by_track.get(track, ())
-        live = [(frame, len(points)) for frame, points in shots if len(points)]
+            by_track.setdefault(track, {}).setdefault(frame, []).append(points)
+
+    def summary(track, path):
+        shots = by_track.get(track, {})
+        live = [(frame, n) for frame, groups in shots.items() if (n := sum(map(len, groups)))]
         peak_frame, peak = max(live, key=lambda pair: pair[1], default=(None, 0))
-        samples = [{"frame": frame, **_points(points), **records.get((frame, track.index), {})}
-                   for frame, points in shots if frame % every == 0 or frame == last]
-        emitters.append({
+        samples = [{"frame": frame, **_points(groups[0] if len(groups) == 1 else np.concatenate(groups)),
+                    **records.get((frame, track), {})}
+                   for frame, groups in shots.items() if frame % every == 0 or frame == last]
+        row = {
             "index": track.index, "name": track.container.name, "status": status(track),
             "first_frame": live[0][0] if live else None, "last_frame": live[-1][0] if live else None,
             "peak_count": peak, "peak_frame": peak_frame, "live_frames": len(live),
-            "endless": bool(track.endless), "holding": bool(track.holding), "samples": samples})
+            "endless": bool(track.endless), "holding": bool(track.holding), "samples": samples}
+        if include_children:
+            row.update(path=path, source=track.source_path,
+                       children=[summary(child, key) for child, key in children(track, path)])
+            if track.source_path and track.parameters.origins:
+                row["parameter_sources"] = dict(track.parameters.origins)
+        return row
+
+    emitters = [summary(track, str(track.index)) for track in made.tracks if selected(track)]
     return {"frames_played": len(made.shots), "ends_at": made.end if not made.cut else None,
             "runs_until_told": bool(made.cut), "reached_limit": bool(made.cut), "sample": sample,
             "scene": environment, "draws_requested": check_draws, "emitters": emitters}

@@ -143,3 +143,11 @@ Wilds 的 `TypeMeshExpression` 默认读取发射器 `TIMER`。依据是本机 E
 - 每帧先限制风速矢量的长度，再比较 `transitionThreshold`。严格超过阈值才趋近风速。强度为 `transitionRate × blend²`，帧步长为 t 时权重为 `1 − (1 − 强度)^t`。`isTransitionWaitFramePerParticle` 切换计时起点，`isMergeGravity` 让累计重力速度也按此权重衰减。
 - `PtVortexelWindExpression` 走现有表达式求值器。全库 18 条使用的都是 `ptVortexelWind.transitionRate`，包括 16 条 CPU 和 2 条 GPU。`tests/efx/check_wind.py` 用替换常量验证两条路径。
 - 离线原生参考驱动在 `11_pl_slinger_029_jimen` #11 上未能完成 tick。CPU 路径借用 GPU 语义推断，未确认 CPU 随机数盐值、完整预滚、形变及空间气流。保留 REasy 的 CPU 速度积分顺序。速度系数为 1 的受控样本通过 10 组逐帧比对，系数为 0.5 时 GPU 先衰减，CPU 在位移后衰减。例如满过渡、6 m/s 风，首次位移各为 0.05 和 0.10 m。
+
+## 外部 EFX 和子轨道
+
+`PlayEfx` 的资源先以原来的 Wilds 版本读取，再在本轮回放内借用 DD2 的布局。内嵌 `PlayEmitter` 沿用原来的递归转换。缓存、循环检查和转换都只在一次播放内有效。结束后把时间线上的容器和动作关联还原到编辑器文档或资源库原件。应使用同版本的子文件，缺失、版本不匹配和循环引用见 `status.launch_problems`。
+
+`efx_simulate(include_children=true)` 对 `only` 选中的顶层轨道展开 `children`。例如 `11_it05_021_jimen` #1 的 `1/PtLife[0]/3` 表示第一个子效果里的第 3 条轨道，`source` 指向 `11_it05_ss.efx`，同一条轨道的多个活跃实例按帧合并。`draw_checked` 需要 `check_draws=true` 且对应轨道实际建立过绘制命令。外部文件用自己的参数默认值，父级同名、同类型值优先，见 `parameter_sources`。此继承顺序为离线推断。`11_pl_slinger_025_jimen` 的 `SkillLv` 来自子文件，`11_em1023_00_010` 的 `Length` 从父级传入 5，子文件的默认值 10 保持不变。
+
+检查脚本为 `tests/efx/check_launch.py`。原版 586 个文件有 723 条 PlayEfx 记录，指向 325 个不同路径。多个发射器可以引用同一动作。样本 0 的前 12 帧展开 5,120 条外部子轨道，其中 3,199 条至少有一帧活跃。该轮是接入子文件参数前的记录。

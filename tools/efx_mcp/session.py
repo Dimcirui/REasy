@@ -368,12 +368,12 @@ class Session:
 
     def simulate(self, name: str, frames: int = 60, sample: int = 0, every: int = 5,
                  only: list | None = None, actions: dict | None = None, scene: dict | None = None,
-                 check_draws: bool = False) -> dict:
+                 check_draws: bool = False, include_children: bool = False) -> dict:
         """Plays the effect as the Stage does; per emitter, what ran and how its particles look at sampled frames."""
         from .metrics import played
         held = self._doc(name)
         return played(held.document, self._host(held), int(frames), int(sample), max(1, int(every)), only, actions,
-                      scene, check_draws)
+                      scene, check_draws, include_children)
 
     def render(self, name: str, frames: list, out: str, size=(960, 540), yaw: float | None = None,
                pitch: float | None = None, fit: str = "frame", sample: int = 0, markers: bool = False,

@@ -256,6 +256,24 @@ def lifted(effect: Effect) -> tuple[Effect, dict[int, object]]:
     return copied, back
 
 
+def lifted_files(version: int, load, back: dict[int, object]):
+    """Adapt external PlayEfx documents for this playback, never the library's cached originals."""
+    cache = {}
+
+    def resolve(path: str):
+        key = path.replace("\\", "/").casefold()
+        if key not in cache:
+            original = load(path)
+            if original is None or original.version != version:
+                cache[key] = None
+            else:
+                cache[key], external = lifted(original)
+                back.update(external)
+        return cache[key]
+
+    return resolve
+
+
 def _originals(effect: Effect, memo: dict[int, object]):
     for group in (effect.actions, effect.fields, effect.emitters):
         for container in group:

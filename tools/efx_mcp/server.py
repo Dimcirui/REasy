@@ -109,7 +109,9 @@ TOOLS = {
                      _schema({"name": _ADDRESS["name"], "frames": {"type": "integer"},
                               "sample": {"type": "integer", "description": "random-number sample, 0..999"},
                               "every": {"type": "integer"}, "only": {"type": "array", "items": _ITEM},
-                              "actions": _ACTIONS, "scene": _SCENE, "check_draws": {"type": "boolean"}}, ["name"])),
+                              "actions": _ACTIONS, "scene": _SCENE, "check_draws": {"type": "boolean"},
+                              "include_children": {"type": "boolean", "description":
+                                  "Expand nested launches, combining live instances of each child per frame."}}, ["name"])),
     "efx_render": ("render", "Draw frames as REasy's Stage does, with the game's own shaders, into PNG files under "
                    "out; images come back inline unless inline is false. fit: frame (aim at each frame's "
                    "particles), all (one camera for all frames), none (keep the last camera). yaw / pitch in "
