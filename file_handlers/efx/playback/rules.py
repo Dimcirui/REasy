@@ -6,7 +6,7 @@ import functools
 
 lazy from file_handlers.layout_codec import load_table, merged
 
-from ..borrowed import borrowed, has_cpu_wind, lender, topped_up
+from ..borrowed import borrowed, has_cpu_wind, lender, mesh_emitter_slots, topped_up
 from ..errors import EfxFormatError
 from ..rules import DATA_DIRECTORY
 
@@ -29,6 +29,8 @@ def playback_rules(version: int) -> dict:
         own["parts"] = own["parts"] | {"draw": draw | {
             "primitive": draw["primitive"] | {"expressed": ["110", 11]}}}
         passes = dict(own["formula"]["passes"])
+        passes["MeshEmitterExpression"] = {"owner": "MeshEmitter", "slots": [
+            [kind, slot, key, 0, "item"] for kind, slot, key in mesh_emitter_slots()]}
         passes["TypeRibbonParticleMaterialExpression"] = passes["TypeRibbonFollowMaterialExpression"] | {
             "owner": "TypeRibbonParticleMaterial"}
         for key, prefix in (("TypeRibbonParticleExpression", "ribbonBase"),

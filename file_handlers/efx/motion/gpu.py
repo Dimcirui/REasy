@@ -315,13 +315,28 @@ def contour_refusal(rule: dict, held: dict, animated: list[str], own: str, mirro
         return "a mirror mesh (meshMirrorPath): no shipped holder"
     if own and mesh[0] is None:
         return f"{own} not found"
-    if own and (flagged(mesh[0], rule["skinned"]) or any(held[name] != value for name, value in rule["local"])):
+    if own and (flagged(mesh[0], rule["skinned"]) or not rule.get("local_pose") and any(
+            held[name] != value for name, value in rule["local"])):
         return "an assigned mesh skinned or turned: no shipped holder"
     if mesh is None:
         return "no owner mesh: the game skips the emitter's whole update"
     if held[rule["colour"]] and "color_map" not in rule:
         return "a static colour map: no shipped holder"
     return None
+
+
+def contour_pose(held: dict, final, rule: dict) -> np.ndarray:
+    matrix = np.eye(4, dtype=F)
+    if rule.get("local_pose"):
+        angles = tuple(held["localRotation." + axis] for axis in "xyz")
+        turn = np.asarray(fastparticles.rotation(angles, held["rotationOrder"]), F).reshape(3, 3)
+        matrix[:3, :3] = turn * np.asarray([held["localScale." + axis] for axis in "xyz"], F)[:, None]
+    return transform_product(matrix, np.asarray(final, F).reshape(4, 4)).ravel()
+
+
+def contour_limits(held: dict, rule: dict) -> dict:
+    return {key: F(1.0) if np.isnan(value := F(held[name])) else min(max(value, F(0)), F(1))
+            for key, name in rule["clamped"].items()}
 
 
 class Items:
@@ -429,6 +444,13 @@ class Items:
         path, (own, mirrored) = held[rule["mask"][1]] if held[rule["mask"][0]] else "", (
             held[name] for name in rule["assigned"])
         self.assigned, mesh = bool(own), (resources(own), ()) if own else mesh
+        if (expression := rule.get("expression")) in animated:
+            slots = self.playback["formula"]["passes"][expression]["slots"]
+            supported = {slot for _, slot, key, *_ in slots if own or not key.startswith("local")}
+            unsupported = items[expression]["solvers"].keys() - supported
+            if unsupported:
+                self.unwritten.append(f"{expression}: unsupported {', '.join(sorted(unsupported))}")
+            animated.remove(expression)
         why = contour_refusal(rule, held, animated, own, mirrored, mesh)
         if why is None and (color := held[rule["colour"]]) and (device is None or device.texture(color) is None):
             why = f"static colour map not found: {color}"
@@ -441,9 +463,7 @@ class Items:
         if self.contoured is None:
             del self.fields[rule["item"]]
         else:
-            self.fields[rule["item"]] = held | made.words | {key: F(1.0) if (value := F(held[name])) != value
-                                                             else min(max(value, F(0)), F(1))
-                                                             for key, name in rule["clamped"].items()}
+            self.fields[rule["item"]] = held | made.words | contour_limits(held, rule)
 
     def update(self, motion, life, owner, joints, sequence, starting: bool, delta) -> None:
         final, steps = motion.engine.final(), motion.rules["steps"]
@@ -457,6 +477,10 @@ class Items:
                                                   for name in names]}
         if self.clip is not None:
             current[self.rules["clip"]["owner"]] = self.clipped(current[self.rules["clip"]["owner"]], starting, delta)
+        contour = self.rules["device"]["contour"]
+        if contour["item"] in motion.instances and contour["item"] in current:
+            held = current[contour["item"]]
+            current[contour["item"]] = held | contour_limits(held, contour)
         rule = self.rules["sequence"]
         if rule["item"] in current:
             solved = {} if sequence is None else dict(zip(rule["solved"], map(tuple, sequence.ranges)))
@@ -515,8 +539,9 @@ class Items:
             spec, item = self.rules["device"]["fields"][self.field[0]], self.rules["field"]["item"]
             smooth = struct.unpack_from("<f", self.records[item], spec["smoothing"])[0] > 0
             self.coprocess = spec["programs"][int(member(fields[item], spec["fractal"]))][smooth]
-        self.current, self.final, self.posed = fields, final, (transform_product(np.eye(4, dtype=F), np.asarray(
-            final, F).reshape(4, 4)).ravel() if self.assigned else owner, joints)
+        pose = contour_pose(fields[contour["item"]], final, contour) if (
+            self.assigned and self.contoured is not None) else owner
+        self.current, self.final, self.posed = fields, final, (pose, joints)
 
     def clipped(self, fields: dict, first: bool, delta) -> dict:
         (loop, last, tracks), rule = self.clip, self.rules["clip"]

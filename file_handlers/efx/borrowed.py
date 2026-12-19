@@ -168,8 +168,8 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
                                 "blend": "transitionBlendFrame", "per_particle": "isTransitionWaitFramePerParticle",
                                 "merge": "isMergeGravity"}}
                 rules["order"].insert(next(i for i, row in enumerate(rules["order"]) if row[0] == "mechanics"), [item])
-            # A few stock Wilds effects have a one-point trail. The CPU ribbon
-            # builders require a pair. Report only that track as unavailable.
+            # CPU ribbon builders require a pair. Motion promotes the known
+            # one-segment stretched case before applying these guards.
             for name, spec in rules["types"].items():
                 if spec["model"] in ("ribbon_follow", "ribbon_chain", "ribbon_fixend"):
                     rules["unbuilt"].append([name, {spec["members"]["count"]: [0, 1]}])
@@ -206,7 +206,9 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
             rules["mesh"]["streamed"] = True
             contour = device["contour"]
             contour.update(streamed=True, cluster_buffers=True, color_map="MeshContourSampleColorMap",
+                           local_pose=True, expression="MeshEmitterExpression",
                            follow="useMeshLocal")
+            rules["members"]["MeshEmitter"] = {name: name for _, _, name in mesh_emitter_slots()}
             contour["skinning"]["source_uv3"] = False
             contour["views"]["MeshContourSampleColorUVs"] = ["primary", "secondary"]
             writer = rules["writers"][contour["item"]]
@@ -274,6 +276,21 @@ def _wilds_ribbons(draw: dict) -> None:
     for entry in subs["refused"]:
         if entry[1] == ["all", ["bit", "10c", 6], ["not", ["kind", [1, 10, 11]]]]:
             entry[1] = ["all", entry[1], ["not", plain]]
+
+
+def mesh_emitter_slots() -> list[tuple[str, str, str]]:
+    # Properties that only affect the current mesh transform or dispatch
+    # record. Changing the mesh, parts or UV buffers would require rebinding.
+    slots = [("float", "yNormalRange", "yNormalRange")]
+    for axis in "xyz":
+        slots += [("float", "localScale" + axis.upper(), "localScale." + axis),
+                  ("rotation", "localRotation" + axis.upper(), "localRotation." + axis)]
+    for key in ("color", "mask"):
+        for uv, axis in zip("UV", "xy"):
+            tile = key + uv + "TilingCount"
+            slots += [("count", tile, tile), ("float", key + uv + "Offset", key + "UVOffset." + axis)]
+    slots += [("float", name, name) for name in ("emissionThreshold", "emissionVertexColorThreshold")]
+    return [(kind, "meshEmitter." + slot, field) for kind, slot, field in slots]
 
 
 def _wilds_ribbon_updates(rules: dict) -> None:

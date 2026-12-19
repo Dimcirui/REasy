@@ -88,6 +88,50 @@ class OwnerTests(unittest.TestCase):
         extras["staticColorMapPath"] = "art/missing.tex"
         self.assertIn("static colour map not found", str(self.result(owner_mesh=path)["status"]["not_built"]))
 
+    def test_assigned_mesh_snap(self):
+        items = self.solo("11_em5210_000", 5)
+        self.assertEqual(items["MeshEmitter"]["localScale.x"], 1.5)
+        horizontal = self.result()
+        self.assertFalse(horizontal["status"]["not_built"])
+        self.assertEqual(horizontal["peak_count"], 0)
+        # Axis +Z points along the floor by default. Face it down from 1.5 m.
+        owner = {0: [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 1.5, 0, 1]]}
+        down = self.result(owner=owner)
+        self.assertTrue(down["status"]["draw_checked"])
+        self.assertEqual(down["samples"][0]["count"], 600)
+        for key in ("min", "max"):
+            self.assertAlmostEqual(down["samples"][0][key][1], .1, delta=.001)
+
+    def test_assigned_formula(self):
+        items = self.solo("11_em5210_000", 5)
+        emitter = self.session.documents["x"].document.effect.emitters[0]
+        emitter.items.remove(self.session.item(emitter, "PtVortexelSnap"))
+        items["Transform3D"].update(localPosition=(0., 0., 0.), localRotation=(0., 0., 0.))
+        expression = self.session.item(emitter, "MeshEmitterExpression")
+
+        def solve(slot, value):
+            slot = "meshEmitter." + slot
+            expression.extras["solvers"][slot] = dict(variables=[], tokens=[{"type": 0, "value": value}])
+            expression.fields[slot] = 4
+
+        def positions():
+            trace = self.session.trace("x", 0, [0], limit=32)
+            self.assertFalse(trace["status"]["not_built"])
+            self.assertEqual(len(trace["samples"][0]["particles"]), 32)
+            return np.array([p["world"] for p in trace["samples"][0]["particles"]])
+
+        original = positions()
+        items["MeshEmitter"].update({"localScale.x": 1., "localScale.y": 1.})
+        unit = positions()
+        np.testing.assert_allclose(original, unit * [1.5, 1.5, 1], atol=2e-6)
+        solve("localScaleX", 1.5)
+        scaled = positions()
+        np.testing.assert_allclose(scaled, unit * [1.5, 1, 1], atol=2e-6)
+        solve("localRotationZ", 90.)
+        np.testing.assert_allclose(positions(), scaled[:, [1, 0, 2]] * [-1, 1, 1], atol=2e-6)
+        solve("meshPartNumber", 1.)
+        self.assertIn("meshEmitter.meshPartNumber", str(self.result()["status"]["not_built"]))
+
     def test_paths(self):
         args, _ = inputs(VERSION, {"owner": {"0": [1, 2, 3]}, "joints": {"hand": {"0": [0, 2, 0],
                                                                                      "2": [0, 4, 0]}}})

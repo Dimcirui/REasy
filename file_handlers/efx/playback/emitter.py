@@ -344,6 +344,13 @@ class Emitter:
                 self.approximations.append("Stable slots: prefer low indices on partial free-slot GPU bursts")
             if items.get("MeshEmitter", {}).get("syncEmissionWithPartsEnabled"):
                 self.approximations.append("MeshEmitter: all owner parts assumed enabled")
+            if self.device is not None and "MeshEmitter" in items:
+                contour = packing["device"]["contour"]
+                if self.item_buffer.assigned and any(items["MeshEmitter"][key] != value
+                                                     for key, value in contour["local"]):
+                    self.approximations.append("MeshEmitter: assigned mesh scaled and rotated before emitter transform")
+                if items.get("MeshEmitterExpression", {}).get("solvers"):
+                    self.approximations.append("MeshEmitterExpression: dispatch values estimated from field names")
             for name in ("PtVortexelPhysics", "PtVortexelPhysicsSimple", "PtVortexelSnap"):
                 if name in items:
                     surface = "flat ground" if motion.world is not None and items[name]["collideBrickTree"] else "no ground"
