@@ -121,6 +121,7 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         self._last: dict[int, int] = {}
         self._now: tuple | None = None
         self._masters: dict[str, object] = {}
+        self._mesh_buffers: dict[tuple, MeshBuffer] = {}
         self._reaches: dict[tuple, list[tuple]] = {}
         self._passes: dict[tuple, list[int] | None] = {}
         self._computes: dict[tuple, tuple[dict, int, int]] = {}
@@ -163,6 +164,7 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         self._steps = {kind: steps for kind, steps in self._steps.items() if steps is not None}
         self._passes = {kind: steps for kind, steps in self._passes.items() if steps is not None}
         self.effects, self._now, self._shown = effects, None, {}
+        self._mesh_buffers.clear()
         self._temporal = [any(draw.temporal is not None for frame in effect.source.meshes for draw in frame)
                           for effect in effects]
         self._last, self._born, self._feeds = {}, set(), {}
@@ -371,7 +373,10 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         for ring in {ring for ring, _previous in computes}:
             drawn[ring] = []
             for at, submesh in enumerate(groups[draw.part].submeshes[:1] if trailed else groups[draw.part].submeshes):
-                held = MeshBuffer.from_payload(mesh.mesh_buffer.buffer_payloads[submesh.buffer_index])
+                key = kind[0], draw.mesh, submesh.buffer_index
+                if key not in self._mesh_buffers:
+                    self._mesh_buffers[key] = MeshBuffer.from_payload(mesh.mesh_buffer.buffer_payloads[submesh.buffer_index])
+                held = self._mesh_buffers[key]
                 geometry = self._trailed(draw, name, held, program, contracts) if trailed else submesh_geometry(
                     program, contracts["vertex"], held, SubmeshRange.from_submesh(submesh) if arguments is None else
                     SubmeshRange(0, len(held.indices) // (4 if held.wide else 2), 0),

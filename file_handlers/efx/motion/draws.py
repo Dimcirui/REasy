@@ -346,6 +346,9 @@ def mesh_drawn(run, rule: dict, light: dict, timed: dict, emitters: dict, frame:
             motion.computed = [False] * normals["ring"]
         ring = frame % normals["ring"]
         motion.computed[ring], previous = True, not motion.computed[(frame - 1) % normals["ring"]]
+    # Slot-independent tables are immutable snapshots for the entire draw batch.
+    placed_bytes = placed.tobytes() if recomputed else None
+    row_bytes = table.tobytes() if rows else b""
     out = []
     for at, slot in enumerate(slots):
         value = parts.state.get(slot)[0] if choice == "part" else choice
@@ -353,8 +356,8 @@ def mesh_drawn(run, rule: dict, light: dict, timed: dict, emitters: dict, frame:
             number = truncated(value)
             part = number if number < parts.groups else part
         out.append(MeshDraw(run.track.index, fields[rule["mesh"]], fields[rule["material"]], phase, program, part,
-                            (placed if recomputed else worlds[at]).tobytes(), blocks[at].tobytes(),
-                            users[at * size:at * size + size], table.tobytes() if rows else b"", textures,
+                            placed_bytes if recomputed else worlds[at].tobytes(), blocks[at].tobytes(),
+                            users[at * size:at * size + size], row_bytes, textures,
                             lights=lighted, temporal=feed, stage=stage, prepass=prepass, precalc=precalc,
                             template=template, slot=slot, ring=ring, previous=previous,
                             place=tuple(lanes[at, :3].view(np.float32).tolist())))
@@ -373,8 +376,11 @@ def mesh_instanced(run, rule: dict, held: tuple, drawn: tuple) -> list[MeshDraw]
     ends = np.frombuffer(offsets, np.uint32).astype(np.int64)
     counts = np.diff(ends, prepend=0)
     constant = bytes(motion.constant.data[rule["constant"]:])
+    # The instancing offsets select rows for each part of this emitter. Copying
+    # the same three full-capacity buffers per part can cost gigabytes per second.
+    world_bytes, user_bytes, row_bytes = placed.tobytes(), user.tobytes(), table.tobytes()
     return [MeshDraw(run.track.index, fields[rule["mesh"]], fields[rule["material"]], drawn[0], drawn[1], part,
-                     placed.tobytes(), constant, user.tobytes(), table.tobytes(), drawn[2], offsets, part, int(count),
+                     world_bytes, constant, user_bytes, row_bytes, drawn[2], offsets, part, int(count),
                      stage=drawn[3], prepass=drawn[4])
             for part, count in enumerate(counts) if count]
 
