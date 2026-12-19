@@ -275,9 +275,15 @@ def add_curve(document: EfxDocument, effect: Effect, container: Container, base:
                  "propertyType": editor_table()["materialCurves"][kind_name(rules, row)]["propertyType"]}
         key = {"frame": 0.0, "interpolatorType": curves.interpolations(rules)["Linear"],
                "value": row["value"][part.index] if kind_name(rules, row) == "Float" else 0.0}
-        curves.store(document, holder, [*holder.extras.get("clip", ()), {"type": kind, "keys": [key]}],
+        # Some Wilds assets have unmatched trailing drivers. Insert the pair
+        # before the unpaired suffix so old rows keep their original meaning.
+        clip, drivers = holder.extras.get("clip", ()), holder.extras.get(extra["name"], ())
+        named = [prop for prop in clip if "name" in prop]
+        unnamed = [prop for prop in clip if "name" not in prop]
+        at = min(len(unnamed), len(drivers))
+        curves.store(document, holder, [*named, *unnamed[:at], {"type": kind, "keys": [key]}, *unnamed[at:]],
                      translate("EfxMaterials", "Add curve"), structural=True,
-                     rows={extra["name"]: [*holder.extras.get(extra["name"], ()), entry]})
+                     rows={extra["name"]: [*drivers[:at], entry, *drivers[at:]]})
 
 
 def remove_curve(document: EfxDocument, container: Container, holder: Item, at: int) -> None:

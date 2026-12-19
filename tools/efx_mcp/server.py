@@ -179,11 +179,47 @@ TOOLS = {
 }
 
 
+_AT = {**_ADDRESS, "item": _ITEM}
+_FRAMES = {"type": "array", "items": {"type": "number"}}
+_KEYS = {"type": "array", "items": _schema({
+    "frame": {"type": "number"}, "value": {"type": "number"},
+    "mode": {"enum": ["Discrete", "Linear", "Hermite"]},
+    "interpolatorType": {"type": "integer"},
+    **{k: {"type": "number"} for k in ("startX", "startY", "endX", "endY")}}, ["frame"])}
+_TRACK = {"type": ["integer", "string"], "description": "Track index or exact named property."}
+_PARAMETER = {"type": ["integer", "string"], "description": "Override row index or material parameter name."}
+_MATERIAL = {"parameter": _PARAMETER, "storage": {"enum": ["Float", "Range", "Texture"]},
+             "value": {"type": ["number", "string", "array"], "items": {"type": "number"}},
+             "saturate": {"type": "boolean"}, "part": {"type": "string"}, "text": {"type": "string"},
+             "operator": {"enum": ["Assign", "Addition", "Subtraction", "Multiplication", "Division"]}, "keys": _KEYS}
+_CLIP = {"track": _TRACK, "keys": _KEYS, "frames": _FRAMES}
+TOOLS["efx_material"] = (
+    "material", "Inspect a base item's MDF overrides, available parameters, and named formulas and curve bindings. "
+    "A null track indicates an unmatched material driver.",
+    _schema({**_AT, "parameter": _PARAMETER}, ["name", "container", "item"]))
+TOOLS["efx_set_material"] = (
+    "set_material", "Edit an MDF override on a base item. Set a number, vector, min/max pair or texture path. "
+    "Use a part from efx_material for formula (text and optional operator) or curve (keys). Removing an override "
+    "also removes its drivers. One undo step.",
+    _schema({**_AT, **_MATERIAL, "action": {"enum": ["set", "add", "remove", "formula", "curve",
+                                                     "remove_formula", "remove_curve"]}},
+            ["name", "container", "item", "parameter"]))
+TOOLS["efx_clip"] = (
+    "clip", "Read full curve keys, available named properties and optional samples at clip-local frame numbers. "
+    "Accepts the base item or Clip companion. Use efx_material to identify unnamed tracks.",
+    _schema({**_AT, "track": _TRACK, "frames": _FRAMES}, ["name", "container", "item"]))
+TOOLS["efx_set_clip"] = (
+    "set_clip", "Put keys (insert or update), replace a curve, delete keys by frames, or add or remove a named "
+    "property. Keys are {frame,value,mode?}, with optional Hermite startX/startY/endX/endY. One undo step.",
+    _schema({**_AT, **_CLIP, "action": {"enum": ["put", "replace", "delete", "add", "remove"]}},
+            ["name", "container", "item", "track"]))
 _EDITS = {"type": "array", "items": {"type": "object", "properties": {
-    "op": {"enum": ["set", "set_formula", "set_header", "set_parameter", "add_item", "remove_items"]},
+    **_CLIP, **_MATERIAL, "action": {"type": "string"},
+    "op": {"enum": ["set", "set_formula", "set_header", "set_parameter", "add_item", "remove_items", "set_clip",
+                    "set_material"]},
     "item": _ITEM, "items": {"type": "array", "items": _ITEM}, "type": {"type": "string"},
     "values": {"type": "object"}, "slot": {"type": "string"}, "text": {"type": ["string", "null"]},
-    "parameter": {"type": "string"}, "kind": _ADDRESS["kind"], "container": _ADDRESS["container"]}},
+    "kind": _ADDRESS["kind"], "container": _ADDRESS["container"]}},
     "description": "Steps use the matching efx_<op> arguments without name. Defaults to op=set, kind=emitters "
                    "and the selected container. Example [{item: 'FlowMap', values: {'strength.s': 0}}]."}
 

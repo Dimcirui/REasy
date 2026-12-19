@@ -350,6 +350,20 @@ class Session:
             stack.redo()
         return {"index": stack.index(), "can_redo": stack.canRedo()}
 
+    def clip(self, name: str, which, item, kind="emitters", **options) -> dict:
+        from .clip import describe
+        return describe(self, name, kind, which, item, **options)
+
+    def material(self, name: str, which, item, parameter=None, kind="emitters") -> dict:
+        from .material import Material
+        return Material(self, name, kind, which, item).describe(parameter)
+
+    def set_clip(self, name: str, which, item, track, **options) -> dict:
+        return self.batch(name, which, [dict(op="set_clip", item=item, track=track, **options)])
+
+    def set_material(self, name: str, which, item, parameter, **options) -> dict:
+        return self.batch(name, which, [dict(op="set_material", item=item, parameter=parameter, **options)])
+
     def batch(self, name: str, which, edits: list) -> dict:
         from .experiment import batch
         return batch(self, name, which, edits)

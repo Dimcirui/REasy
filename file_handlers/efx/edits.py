@@ -81,6 +81,9 @@ def blank_item(rules, kind: str, item_id: int) -> Item:
     for extra in extras_of(codec):
         if "if" not in extra:
             _blank_extra(rules, codec, item.fields, item.extras, extra)
+        if rules.version == 5571972 and extra["kind"] == "clip" and "loop" in item.fields:
+            # A zero clock never advances. Most shipped Wilds clips play once.
+            item.fields["loop"] = 2
     item.fields.update((name, NOWHERE) for name, _ in references(item))
     return item
 

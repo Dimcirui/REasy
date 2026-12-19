@@ -231,3 +231,19 @@ CPU 返回 `serial`、`world`、寿命、UV 序列状态和运动记录。`field
 - 该例的基线重复均为 0 个像素变化。强度归零导致 `record.flowStrength` 和画面变化，未改变绘制元数据。换贴图的粒子记录不变，元数据不同，两帧分别相差 2,348、1,625 个像素。高容量 `11_em0071_00_000` 第 1 号的重复基线则能观测到第 3、7、11 帧的均值和包围盒波动。
 
 确定要采用哪组设置后，把该组的 `edits` 数组连同 `name`、`container` 交给 `efx_batch`。它先在副本上试做和校验，成功后作为一个撤销步骤应用到内存。每步 `op` 缺省为 `set`，其他可选 `set_formula`、`set_header`、`set_parameter`、`add_item`、`remove_items`，参数沿用对应的 `efx_` 工具。测试见 `tests/efx/check_compare.py`。
+
+## 直接编辑曲线和 MDF 覆盖
+
+- `efx_clip` 接受基础项或 Clip 项，返回可添加的属性名、完整关键帧和可选的 `frames` 采样值。这里的帧是曲线自身的时间。发射器延迟、循环和绑定寿命可能使它与播放帧不同。`efx_set_clip` 的 `track` 可以是名称或索引。`action` 可用 `add`、`put`、`replace`、`delete` 和 `remove`。`put` 按帧更新或插入，`delete` 删除 `frames` 中的键，`remove` 删除整条命名曲线。新键支持 Linear、Hermite 和 Discrete。
+- `efx_material` 接受基础项，例如 `TypeMesh`。`overrides` 给出已有覆盖行的名称、值及可驱动通道。`available` 来自 MDF。`drivers` 列出公式与材质曲线的对应关系。`track=null` 代表有驱动行却没有配对曲线。`efx_set_material` 可按名称或覆盖行号 `set`、`add`、`remove`。`value` 可传标量、向量、范围两端或贴图路径。`action="formula"` 写入指定 `part` 的 `text`，`operator` 可显式选 `Assign` 等。`action="curve"` 添加或替换键。`remove_formula`、`remove_curve` 删除对应驱动。删除覆盖行也会删除它的驱动。
+- 两种写操作都能作为 `efx_batch` 或 `efx_compare` 的 `op="set_clip"`、`op="set_material"`。要求的索引均从 0 开始。`11_em0157_00_100` 第 3 号的 `WaveControl X` 原本缺少曲线，添加其他曲线会保留它。只有显式指定这个参数和通道并提供键时才会补配。
+- 本机原版 1,555 个有 clip 数据的条目中，`loop` 为 2 的有 1,448 个，−1 的有 104 个，0 的有 3 个。REasy 的时钟在 0 或 1 时不前进。Wilds 新建含时钟的曲线项默认 2，播放一次后停在结尾。已存在的值不改。
+
+例如用 `efx_open` 打开 `pak://11_em0046_00_200` 为 `mat`，再对 `efx_batch` 传入下列对象。`efx_trace` 取 `container=4`、`frames=[4,8,12]`、`materials=true`，覆盖第 0 行的 X、Y 应依次得到 `[0.5,1]`、`[2.5,3]`、`[4.5,5]`。见 `tests/efx/check_author.py`。
+
+```json
+{"name":"mat","container":4,"edits":[
+  {"op":"set_material","item":"TypeRibbonLengthMaterial","parameter":"EmissiveParam","action":"curve","part":"X","keys":[{"frame":0,"value":0},{"frame":12,"value":6}]},
+  {"op":"set_material","item":"TypeRibbonLengthMaterial","parameter":"EmissiveParam","action":"formula","part":"Y","operator":"Assign","text":"TIMER * 0.5"}
+]}
+```

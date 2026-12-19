@@ -6,7 +6,8 @@ from contextlib import contextmanager
 
 from .session import AgentError, Open
 
-OPERATIONS = ("set", "set_formula", "set_header", "set_parameter", "add_item", "remove_items")
+OPERATIONS = ("set", "set_formula", "set_header", "set_parameter", "add_item", "remove_items", "set_clip",
+              "set_material")
 
 
 @contextmanager
@@ -40,7 +41,11 @@ def apply(session, name, which, edits):
         if op == "add_item" and "type" in args:
             args["type_name"] = args.pop("type")
         try:
-            getattr(session, op)(name, **args)
+            if op in ("set_material", "set_clip"):
+                from . import clip, material
+                (material if op == "set_material" else clip).edit(session, name, **args)
+            else:
+                getattr(session, op)(name, **args)
         except Exception as error:
             raise AgentError(f"edit {i} ({op}): {error}") from error
 
