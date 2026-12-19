@@ -2004,6 +2004,9 @@ class MeshScene(MeshSceneGBufferOrder, MeshSceneShells, MeshSceneWater, MeshScen
             if DEPTH_PLANES[self.depth_format][1]:
                 steps.append(scene.copy(texture, self.depth, 1, 1))
             tested = job["depth_stencil"][3:] if bound else (0, *job["depth_stencil"][4:])
+            if "stream_output" in job:
+                # A private coverage pass must not append a second copy of the vertices.
+                job = {key: value for key, value in job.items() if key != "stream_output"}
             steps.append(self._step(job | {"depth_stencil": (1, 1, function, *tested)},
                                     self.scratch(form for form, _texture in targets), texture))
         return steps
@@ -2044,6 +2047,9 @@ class MeshScene(MeshSceneGBufferOrder, MeshSceneShells, MeshSceneWater, MeshScen
         if self._wrinkles is not None:
             self._wrinkles.handed(True)
         self.device.pending[:] = self._seen_steps(self._forward_sorted(self._transparent_ordered(self.device.pending)))
+        # Optional readbacks may be registered before lighting and visibility
+        # decide which cached draw steps survive to this frame.
+        self.submitted_steps = frozenset(self.device.pending) if read else ()
         try:
             return self.device.flush(read)
         except RuntimeError as exc:

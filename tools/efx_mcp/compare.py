@@ -12,7 +12,7 @@ from .session import AgentError, plain
 from .trace import frame_numbers
 
 RENDER = ("width", "height", "yaw", "pitch", "position", "zoom", "background", "exposure", "global4_x",
-          "lighting", "ground_depth", "checkerboard", "only", "lighting_samples")
+          "lighting", "ground_depth", "checkerboard", "only", "lighting_samples", "vertex_samples", "vertex_fields")
 
 
 def _rgb(path):
@@ -114,7 +114,7 @@ def _changes(before, after, epsilon):
                 "surface", "cpu_events", "point_list", "gpu_items", "gpu_emitter", "gpu_unavailable", "bolt_impacts",
                 "subscene_draws", "parameters", "terminal_joint", "expressions", "instances", "wind_field",
                 "collision_influence", "vortexel_colliders", "vortexel_pairs", "particle_lighting", "radial_pass",
-                "shaken_camera", "children", "seeds"):
+                "shaken_camera", "children", "seeds", "vertex_output"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -231,6 +231,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 at = current["frame"]
                 if "particle_lighting" in images.get(at, {}):
                     current = current | {"particle_lighting": images[at]["particle_lighting"]}
+                if "vertex_output" in images.get(at, {}):
+                    current = current | {"vertex_output": images[at]["vertex_output"]}
                 if "radial_blur" in images.get(at, {}):
                     current = current | {"radial_pass": images[at]["radial_blur"]}
                 if "camera_shake" in images.get(at, {}):
@@ -240,7 +242,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                                                  "gpu_emitter", "gpu_unavailable", "bolt_impacts", "subscene_draws",
                                                  "parameters", "terminal_joint", "expressions", "instances", "wind_field",
                                                  "collision_influence", "vortexel_colliders", "vortexel_pairs",
-                                                 "particle_lighting", "children", "seeds")
+                                                 "particle_lighting", "children", "seeds", "vertex_output")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
                 if "constant_source" in current:

@@ -168,6 +168,7 @@ class GpuEffectDraws(EffectPhase, DeviceReplays):
                 if self._steps[kind] is not None and self._replayed(
                         draw, partial(self._lighted, draw.lighting) if draw.lighting else None):
                     self._probe_lighting(kind[0], draw)
+                    self._sample_vertices(kind[0], draw, self._steps[kind])
                     made.append((draw, self._steps[kind]))
             except MaterialPreviewError as exc:
                 self._steps[kind] = None
@@ -238,7 +239,7 @@ class GpuEffectDraws(EffectPhase, DeviceReplays):
                "pixel_shader": bytes(program.shader("pixel").payload), "vertex_buffers": [],
                "elements": [], "indices": None, "indirect": (buffers["arguments"], 0),
                "tables": tables, "heap": [], **program_states(program, len(targets), 0)}
-        return [*before, *lit.scene.drawn_steps(program, job, targets)]
+        return [*before, *self._draw_steps(kind[0], "gpu", program, job, targets)]
 
     def _tables(self, draw, contracts, buffers: dict, before: list[int]) -> list:
         replay = self._replays[id(draw.run)][0]

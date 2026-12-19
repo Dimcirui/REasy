@@ -152,6 +152,7 @@ class StagePanel(QWidget):
         self.depth_button = None
         self.checkerboard = False
         self.lighting_probe = None
+        self.vertex_probe = None
         self.radial_trace = None
         self.shake_trace = None
         self.indirect_trace = None
@@ -708,7 +709,7 @@ class StagePanel(QWidget):
                                  self.lighting_probe, self.state.indirect, self.indirect_trace,
                                  clusters=timeline.clusters, handler=host,
                                  radial_draws=timeline.radial_draws, radial_trace=self.radial_trace,
-                                 shakes=timeline.shakes, shake_trace=self.shake_trace),
+                                 shakes=timeline.shakes, shake_trace=self.shake_trace, vertex_probe=self.vertex_probe),
 
     def _played(self) -> None:
         timeline, shots = self.shown(), self.shots()

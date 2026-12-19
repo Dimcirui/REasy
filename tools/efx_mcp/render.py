@@ -204,7 +204,8 @@ def _near_distance(timeline, frames) -> float:
 def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch, fit: str, sample: int,
              markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None,
              global4_x: float | None = None, lighting: str | None = None, only=None, scene=None,
-             actions=None, position=None, ground_depth=False, checkerboard=False, lighting_samples=0) -> dict:
+             actions=None, position=None, ground_depth=False, checkerboard=False, lighting_samples=0,
+             vertex_samples=0, vertex_fields=None) -> dict:
     """``background``: [r, g, b] 0..255 behind the effect. ``exposure``: the scene's EV, whose exp2 effects multiply
     their colour by (EvPow2); the Stage's own is 0."""
     from file_handlers.mmtr import frame_clock, light_passes
@@ -248,6 +249,16 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
     if lighting_samples:
         from .lighting import LightingProbe
         probe = LightingProbe(frames, lighting_samples)
+    if type(vertex_samples) is not int or not 0 <= vertex_samples <= 64 or (
+            vertex_samples and held.document.effect.version != 5571972):
+        raise ValueError("vertex_samples accepts 0..64 for Wilds")
+    if vertex_fields is not None and (not vertex_samples or not isinstance(vertex_fields, list)
+                                     or not all(isinstance(k, str) and k for k in vertex_fields)):
+        raise ValueError("vertex_fields expects a list of output semantics and positive vertex_samples")
+    vertices = None
+    if vertex_samples:
+        from .vertices import VertexProbe
+        vertices = VertexProbe(frames, vertex_samples, vertex_fields)
     overrides = player_actions(actions)
     wanted = ((max(frames) // _RATE) + 1) * _RATE
     if lighting not in (None, "day_sample", "night_sample"):
@@ -284,6 +295,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         depth_enabled = depth is not None and depth.isChecked()
         previous_checker = stage.checkerboard
         previous_probe = stage.lighting_probe
+        previous_vertices = stage.vertex_probe
         previous_trace = stage.indirect_trace
         state = stage.state
         previous_radial = state.radial_blur, stage.radial_trace
@@ -319,6 +331,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
                 depth.setChecked(ground_depth)
             stage.checkerboard = checkerboard
             stage.lighting_probe = probe
+            stage.vertex_probe = vertices
             state.radial_blur = setup["radial_blur"]
             stage.radial_trace = {} if state.radial_blur else None
             state.camera_shake = setup["camera_shake"]
@@ -361,6 +374,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
                 depth.setChecked(depth_enabled)
             stage.checkerboard = previous_checker
             stage.lighting_probe = previous_probe
+            stage.vertex_probe = previous_vertices
             state.radial_blur, stage.radial_trace = previous_radial
             state.camera_shake, stage.shake_trace = previous_shake
             stage.indirect_trace = previous_trace
@@ -518,6 +532,7 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
                       "particles": int(len(_points(timeline, [frame]))),
                       "pixels": pixels(box[0], stage.checkerboard, source),
                       **({"particle_lighting": stage.lighting_probe.at(frame)} if stage.lighting_probe else {}),
+                      **({"vertex_output": stage.vertex_probe.at(frame)} if stage.vertex_probe else {}),
                       **({"radial_blur": stage.radial_trace.get(frame)} if stage.radial_trace is not None else {}),
                       **({"camera_shake": stage.shake_trace.get(frame)} if stage.shake_trace is not None else {}),
                       "draws": {key: len(getattr(timeline, key)[frame])

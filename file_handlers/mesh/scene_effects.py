@@ -63,6 +63,7 @@ class SceneEffectSource:
     radial_trace: dict | None = None
     shakes: Sequence[Sequence] = ()
     shake_trace: dict | None = None
+    vertex_probe: object | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -273,6 +274,18 @@ class EffectPhase:
                       if row.purpose == rule["phase"] and row.blending]
         self._steps: dict[tuple, list[int] | None] = {}
         self._size: tuple | None = None
+
+    def _draw_steps(self, number, family, program, job, targets, depth=None):
+        probe = self.effects[number].source.vertex_probe
+        if probe is None:
+            return self.lit.scene.drawn_steps(program, job, targets, depth)
+        return probe.draw(self.lit, family, job, lambda current: self.lit.scene.drawn_steps(
+            program, current, targets, depth))
+
+    def _sample_vertices(self, number, draw, steps):
+        source = self.effects[number].source
+        if source.vertex_probe is not None:
+            source.vertex_probe.sample(self.lit, self.values.now.get(source.key, -1), draw, steps)
 
     def _down_target(self) -> tuple[int, int]:
         held, lit = self.rule["flat"]["down"], self.lit
@@ -539,6 +552,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         if len(effects) != len(old) or any(
                 new.source.game != held.source.game or new.source.rule != held.source.rule
                 or new.subscene != held.subscene or new.source.lighting_probe is not held.source.lighting_probe
+                or new.source.vertex_probe is not held.source.vertex_probe
                 or new.source.indirect != held.source.indirect
                 or new.source.indirect_trace is not held.source.indirect_trace
                 or new.source.ground_depth != held.source.ground_depth or new.source.checkerboard != held.source.checkerboard
@@ -616,6 +630,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                     self._steps[kind] = None
                     self.refuse(str(exc))
             if sub in (None, draw.sub) and self._passes.get(kind, ()) is not None:
+                self._sample_vertices(kind[0], draw, self._steps[kind] or ())
                 made.append((draw, self._steps[kind] or []))
         drawn = [draw for draw, _ in made]
         steps = [(flat_priority(self.rule, draw) if draw.flat else priority, held) for draw, priority, (_, held)
@@ -862,7 +877,9 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         order = rule["order"]
         depth = lit.depth_copy(self.number, order["depth"]) if not (draw.layer or material) and (
             draw.over or order["over"][0] <= draw.sub <= order["over"][1]) else None
-        return [*before, *lit.scene.drawn_steps(program, job, targets, depth)]
+        if prepass:
+            return [*before, *lit.scene.drawn_steps(program, job, targets, depth)]
+        return [*before, *self._draw_steps(number, "particles", program, job, targets, depth)]
 
     def _flat(self, kind: tuple, layout) -> bytes:
         draw, held = self._current().get(kind), self.rule["flat"]["stretch"]

@@ -976,3 +976,30 @@ Wilds 的 `PtVortexelPhysics.interactParticle` 会在同一条 GPU 轨道上启�
 在 Stage 的 Comparison 菜单勾选 **Independent emitter seeds**，或在 MCP 的 `scene` 传 `{"independent_seeds":true,"stable_slots":true}`。两个开关互相独立。前者把随机数流按样本、父动作路径、作用域、轨道编号和实例创建次序分开，后者约束 GPU 空闲槽位和刚体邻居顺序。两个开关都默认关闭。独立流会改变基准画面，比较两边要用相同设置。重新编号轨道、修改同一轨内部的随机数消耗、改变该轨触发顺序或直接影响它的风、碰撞、照明，仍然会影响结果。它保留 `FixRandomGenerator` 的取种规则，池位复用时继续消费已有流。Wilds 的 `efx_trace` 和 `efx_compare` 现在都返回 `seeds.seed` 和 `seeds.state`。子轨见 `children[].instances[].seeds`。
 
 对照上一节 `11_it12_103_hit` 的 `EmitMask` 实验。选全场景 `render.only=[]`，640×360，yaw 和 pitch 都为 0，位置 [0,0,5]，背景 [80,80,80]，固定样本 0 和 `stable_slots=true`。在原始共享随机流下只开子轨、保持镜头震动关闭，仍会有 10120、12497、17655、12406 个像素变化，其他轨的种子也跟着改变。打开独立流后，父轨和其余 8 条子轨在第 0 帧的种子与状态都不变。只开子轨、关闭震动时四帧像素完全一致。开启震动时，第 0、2、8、15 帧分别有 10679、12823、15047、7800 个像素变化。这是控制变量的预览模式，不能拿此种子分配推断游戏调度。
+
+## 直接检查绘制前的顶点
+
+粒子存活、draw 已提交，画面却完全空白时，在 `efx_render` 或 `efx_compare.render` 加 `"vertex_samples":6`。比较时要给 `out` 目录。需要本机重编 `fastmatpreview`，可用 `fastmatpreview.STREAM_OUTPUT` 检查。默认关闭。下面是已打开 `11_it01_902` 后的 `efx_compare` 参数，替换文档名和输出目录即可。
+
+```json
+{"name":"x","container":7,"frames":[0,3,8],"out":"E:/Temp/it01-depth",
+ "scene":{"stable_slots":true},
+ "render":{"only":[7],"width":640,"height":360,"position":[0,0,1.8],"pitch":0,"yaw":0,
+           "background":[80,80,80],"vertex_samples":6,"vertex_fields":["Color0","AlphaCorrection0","TexCoord0"]},
+ "variants":[{"edits":[{"item":"FadeByDepth","values":{"nearStart":0.1,"nearEnd":0.5}}]},
+             {"edits":[{"item":"FadeByDepth","values":{"nearStart":1,"nearEnd":3}}]}]}
+```
+
+- 读 `images[].vertex_output` 或比较中的 `samples[].vertex_output`。它在 Stage 的 D3D12 主绘制上使用 Stream Output，读的是光栅化前实际输出。`available` 给出签名。默认选上例三个字段并始终附带 `SV_Position0`，空数组只看坐标，`["TexCoord"]` 选全部同名索引，`["*"]` 选所有可读字段。省略程序没有的字段。覆盖 CPU 粒子、GPU 粒子和两边的网格，暂不含独立的贴花、脚本网格群、子场景、预计算及额外深度 pass。
+- 每个 draw 最多取前 3072 个输出顶点，`at_limit` 提示可能截断。`vertices` 含重复索引和 GPU 空槽。`records` 按 `vertex_samples` 展示 1 到 64 条，优先展示有限且 w 正的顶点。`vertex` 为流内序号，不能当粒子槽位。`pixel` 原点在左上。部分 Wilds 程序会把零透明度顶点的裁剪坐标写为无穷，仍保留颜色。`positive_w` 与 `inside` 分别统计有效正 w 和落在 D3D 裁剪体内的顶点，`positive_alpha`、`inside_positive_alpha` 只用浮点四通道 Color0 的第四分量。穿过屏幕的大三角形、深度测试、纹理和像素着色器均可能改变最终覆盖。总分配预算 64 MiB，超出或无法挂接时保留正常绘制并报告 `unavailable`。
+- 8 个原文件、22 帧、73 次主绘制，CPU 粒子 30、GPU 粒子 10、CPU 网格 13、GPU 网格 20。选全字段共读 69744 个顶点，13 次达到上限，7 次输出为空。与关闭读回时逐一比较，22 张 PNG 字节一致。
+
+同一机位、样本 0、只看目标轨，三组基线重跑像素差均为零。几种空白原因可以这样分开验证。
+
+| 文件和轨道 | 编辑 | 观察 |
+| --- | --- | --- |
+| `11_it01_902` #7，z=1.8 | 上例 `FadeByDepth` | 原始近端区间 3 到 6，三帧均为 0/300 个正 w。改为 0.1 到 0.5，第 3、8 帧变成 300/300，第 0 帧仍全透明。改为 1 到 3，第 3 帧首个样本 w=1.857984，alpha 从 0.274510 降到 0.117762，符合乘以 (w−1)/2。 |
+| `11_guide_102` #2，z=7 | `FadeByAngle.inverse=0` 或单改 `alphaRate=0.5` | 原始全透明，前者第 0、3、8 帧正 w 为 18、72、162，alpha 峰值 1，后者峰值 0.5。 |
+| `11_hit_blow_000` #7，z=7 | `FadeByEmitterAngle.alphaRate=1` 或 `cone=0.01, spread=0.1` | 第 8 帧正 w 从 90/144 分别变为 144/144 和 0/144，与基线相差 12559 和 18540 个像素。 |
+
+见 `tests/efx/check_vertices.py`。这些数据来自本地 Stage 使用的原着色器和 REasy 提供的输入，游戏场景的照明、遮挡和粒子输入仍需另行验证。

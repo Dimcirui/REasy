@@ -131,6 +131,7 @@ std::vector<std::vector<size_t>> root_tables(const std::vector<Table> &tables) {
 struct HeapEntry { UINT kind = 0, dimension = 0; Entry entry; bool null = false; };
 
 struct Element { std::string semantic; UINT index, format, slot, offset, per_instance, step_rate; };
+struct StreamField { std::string semantic; UINT index, first, count; };
 struct VertexBuffer { Data data; UINT stride; UINT offset; };
 struct Target { UINT format; Data data; bool clear = false; };
 struct Indirect { UINT buffer = NONE, offset = 0; };
@@ -140,6 +141,8 @@ struct Job {
     Data indices;
     std::vector<VertexBuffer> vertex_buffers;
     std::vector<Element> elements;
+    UINT stream_buffer = NONE;
+    std::vector<StreamField> stream;
     // In D3D_PRIMITIVE_TOPOLOGY numbering.
     UINT topology = 0;
     UINT index_format = 0, index_count = 0, instance_count = 0, first_index = 0, first_instance = 0;
@@ -338,6 +341,38 @@ bool parse_element(PyObject *object, Element &element) {
     });
 }
 
+bool parse_stream(PyObject *object, Job &job) {
+    UINT components = 0;
+    if (!items(object, 2, "stream output", [&](Py_ssize_t i, PyObject *value) {
+        if (!i) return unsigned_value(value, job.stream_buffer);
+        return each(value, [&](PyObject *entry) {
+            StreamField field{};
+            if (!items(entry, 4, "output field", [&](Py_ssize_t j, PyObject *part) {
+                if (!j) {
+                    PyObject *encoded = PyUnicode_AsASCIIString(part);
+                    if (!encoded) return false;
+                    field.semantic.assign(PyBytes_AsString(encoded), PyBytes_Size(encoded));
+                    Py_DECREF(encoded);
+                    return true;
+                }
+                UINT *fields[] = {nullptr, &field.index, &field.first, &field.count};
+                return unsigned_value(part, *fields[j]);
+            })) return false;
+            if (field.semantic.empty() || field.semantic.find('\0') != std::string::npos || field.first > 3
+                || !field.count || field.count > 4 - field.first || components + field.count > 128) {
+                PyErr_SetString(PyExc_ValueError, "invalid stream output field or more than 128 components");
+                return false;
+            }
+            components += field.count;
+            job.stream.push_back(std::move(field));
+            return true;
+        });
+    })) return false;
+    if (job.stream_buffer != NONE && components) return true;
+    PyErr_SetString(PyExc_ValueError, "stream output requires a buffer and output fields");
+    return false;
+}
+
 bool parse_target(PyObject *object, Target &target) {
     return items(object, 2, "target", [&](Py_ssize_t i, PyObject *item) {
         if (i == 0) return unsigned_value(item, target.format);
@@ -458,6 +493,7 @@ bool parse_job(PyObject *object, Job &job) {
     if ((value = PyDict_GetItemString(object, "domain_shader")) && !job.domain_shader.hold(value)) return false;
     if ((value = PyDict_GetItemString(object, "geometry_shader")) && !job.geometry_shader.hold(value)) return false;
     if (!(value = field(object, "pixel_shader")) || !job.pixel_shader.hold(value)) return false;
+    if ((value = PyDict_GetItemString(object, "stream_output")) && !parse_stream(value, job)) return false;
     if (!(value = field(object, "vertex_buffers")) || !each(value, [&](PyObject *item) {
             VertexBuffer buffer{};
             if (!items(item, PySequence_Size(item) == 3 ? 3 : 2, "vertex buffer", [&](Py_ssize_t i, PyObject *part) {
@@ -2039,6 +2075,7 @@ struct Scene {
             SUBOBJECT(hs, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS, D3D12_SHADER_BYTECODE)
             SUBOBJECT(ds, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS, D3D12_SHADER_BYTECODE)
             SUBOBJECT(gs, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS, D3D12_SHADER_BYTECODE)
+            SUBOBJECT(so, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_STREAM_OUTPUT, D3D12_STREAM_OUTPUT_DESC)
             SUBOBJECT(ps, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, D3D12_SHADER_BYTECODE)
             SUBOBJECT(blend, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, D3D12_BLEND_DESC)
             SUBOBJECT(sample_mask, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, UINT)
@@ -2057,6 +2094,7 @@ struct Scene {
         stream.hs.value = desc.HS;
         stream.ds.value = desc.DS;
         stream.gs.value = desc.GS;
+        stream.so.value = desc.StreamOutput;
         stream.ps.value = desc.PS;
         stream.blend.value = desc.BlendState;
         stream.sample_mask.value = desc.SampleMask;
@@ -2079,8 +2117,9 @@ struct Scene {
 
     UINT draw(Job &job) {
         Step step;
-        Binding binding = bind(step, job.tables, job.heap,
-                               D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
+        auto flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        if (!job.stream.empty()) flags |= D3D12_ROOT_SIGNATURE_FLAG_ALLOW_STREAM_OUTPUT;
+        Binding binding = bind(step, job.tables, job.heap, flags);
 
         std::vector<D3D12_INPUT_ELEMENT_DESC> elements;
         for (const Element &element : job.elements) {
@@ -2091,6 +2130,26 @@ struct Scene {
                                 element.per_instance ? element.step_rate : 0u});
         }
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline_desc{};
+        std::vector<D3D12_SO_DECLARATION_ENTRY> outputs;
+        D3D12_STREAM_OUTPUT_BUFFER_VIEW stream{};
+        UINT stride = 0;
+        if (!job.stream.empty()) {
+            for (const StreamField &field : job.stream) {
+                outputs.push_back({0, field.semantic.c_str(), field.index, static_cast<BYTE>(field.first),
+                                   static_cast<BYTE>(field.count), 0});
+                stride += 4 * field.count;
+            }
+            // Reserve a header for the filled byte count. The caller resets
+            // it before each draw, including when reusing recorded steps.
+            const UINT id = job.stream_buffer;
+            auto resource = use(step, id, true, D3D12_RESOURCE_STATE_STREAM_OUT);
+            const UINT64 size = resources[id].size;
+            if (size < 16 + stride || (size - 16) % stride || size > UINT32_MAX)
+                throw Invalid{"stream output needs a 16-byte header and whole records"};
+            const auto gpu = resource->GetGPUVirtualAddress();
+            stream = {gpu + 16, size - 16, gpu};
+            pipeline_desc.StreamOutput = {outputs.data(), static_cast<UINT>(outputs.size()), &stride, 1, 0};
+        }
         pipeline_desc.pRootSignature = binding.root.Get();
         pipeline_desc.VS = {job.vertex_shader.data(), job.vertex_shader.size()};
         // A draw may have no tessellation stages or no pixel shader, which Direct3D takes as null bytecode only.
@@ -2128,6 +2187,12 @@ struct Scene {
         add_part(key, &job.blend, sizeof job.blend);
         add_part(key, &job.rasterizer, sizeof job.rasterizer);
         add_part(key, &job.depth_stencil, sizeof job.depth_stencil);
+        add_part(key, &stride, sizeof stride);
+        for (const StreamField &field : job.stream) {
+            add_part(key, field.semantic.data(), field.semantic.size());
+            const UINT layout[] = {field.index, field.first, field.count};
+            add_part(key, layout, sizeof layout);
+        }
         for (const D3D12_INPUT_ELEMENT_DESC &element : elements) {
             add_part(key, element.SemanticName, strlen(element.SemanticName));
             const UINT rest[] = {element.SemanticIndex, static_cast<UINT>(element.Format), element.InputSlot,
@@ -2227,10 +2292,15 @@ struct Scene {
                 list->IASetVertexBuffers(0, static_cast<UINT>(vertices.size()), vertices.data());
             }
             if (indices && differs(was.indices, *indices)) list->IASetIndexBuffer(&*indices);
+            if (stream.BufferLocation) list->SOSetTargets(0, 1, &stream);
             if (arguments) list->ExecuteIndirect(signature.Get(), 1, arguments, offset, nullptr, 0);
             else if (indices) list->DrawIndexedInstanced(index_count, instance_count, first_index, base_vertex,
                                                          first_instance);
             else list->DrawInstanced(index_count, instance_count, first_index, first_instance);
+            if (stream.BufferLocation) {
+                const D3D12_STREAM_OUTPUT_BUFFER_VIEW empty{};
+                list->SOSetTargets(0, 1, &empty);
+            }
         };
         return add(std::move(step), has_depth ? job.depth.data.resource : NONE);
     }
@@ -3280,6 +3350,10 @@ PyModuleDef module = {PyModuleDef_HEAD_INIT, "fastmatpreview", nullptr, -1, meth
 
 PyMODINIT_FUNC PyInit_fastmatpreview(void) {
     PyObject *made = PyModule_Create(&module);
+    if (made && PyModule_AddIntConstant(made, "STREAM_OUTPUT", 1) < 0) {
+        Py_DECREF(made);
+        return nullptr;
+    }
     PyObject *scene = made ? PyType_FromSpec(&scene_spec) : nullptr;
     if (scene && PyModule_AddObject(made, "Scene", scene) == 0) return made;
     Py_XDECREF(scene);

@@ -233,6 +233,7 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             frame = self._now[0][kind[0]]
             made.append((draw, list((self._steps[kind] or {}).get((draw.ring, draw.ring >= 0 and (
                 draw.previous or self._shown.get(kind) != frame - 1)), ()))))
+            self._sample_vertices(kind[0], draw, made[-1][1])
             if draw.ring >= 0:
                 self._shown[kind] = frame
         steps = list(zip(mesh_priorities(self.rule, self.lit.scene.camera, [draw for draw, _ in made]),
@@ -389,8 +390,13 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
                                        **program_states(program, len(targets), stencil),
                                        "draw": (geometry["draw"][0], draw.count, *geometry["draw"][2:])} | (
                     {} if arguments is None else {"indirect": (arguments[0], arguments[1] + at * arguments[2])}))
-                drawn[ring] += lit.scene.target_steps(job, targets, self._target_size()) if which == "precalc" else \
-                    lit.scene.drawn_steps(program, job, targets, depth)
+                if which == "precalc":
+                    drawn[ring] += lit.scene.target_steps(job, targets, self._target_size())
+                elif which:
+                    drawn[ring] += lit.scene.drawn_steps(program, job, targets, depth)
+                else:
+                    family = "gpu_mesh" if draw.run is not None else "mesh"
+                    drawn[ring] += self._draw_steps(kind[0], family, program, job, targets, depth)
         if not which and surface_pass:
             # Keep the prepass adjacent to its consumer, even for sorted draws.
             # The GPU replay is shared. Wilds Forward does not use the

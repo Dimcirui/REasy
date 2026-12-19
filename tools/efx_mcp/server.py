@@ -310,6 +310,12 @@ TOOLS = {
                             "scene": {**_SCENE, "properties": {k: v for k, v in _SCENE["properties"].items()
                                                               if k != "camera"}},
                             "sample": {"type": "integer"}, "markers": {"type": "boolean"},
+                            "vertex_samples": {"type": "integer", "minimum": 0, "maximum": 64,
+                                               "description": "Wilds. Read original pre-raster shader outputs on "
+                                               "primary particle and mesh draws. Limit shown per draw. Zero disables."},
+                            "vertex_fields": {"type": "array", "items": {"type": "string"},
+                                              "description": "Output semantics with vertex_samples. Defaults to "
+                                              "Color0, AlphaCorrection0, TexCoord0 plus SV_Position0. Use ['*'] for all."},
                             "lighting_samples": {"type": "integer", "minimum": 0, "maximum": 32,
                                                  "description": "Wilds only. Read this many samples per particle "
                                                  "lighting draw after rendering. Atlas samples include filtered RGB, "
