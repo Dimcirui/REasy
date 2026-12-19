@@ -365,6 +365,13 @@ class Items:
             f"{name}: {held}" for name, held in meshes.items() if isinstance(held, str)] + unbuilt(items, rules)
         rule = rules["device"]["depth"]
         self.unwritten += [f"{rule['item']}: no view"] * (rule["item"] in self.fields and view is None)
+        trigger = rules["device"].get("trigger")
+        if trigger and (name := trigger["item"]) in self.fields:
+            values = self.fields[name]
+            if not values["isGpuParticle"] or values["triggerType"] != 0:
+                self.unwritten.append(f"{name}: expected a GPU trigger of type 0")
+            threshold = F(values["speedThreshold"])
+            self.fields[name] = values | {"@threshold2": threshold * threshold}
         wind_item = rules["device"].get("wind")
         self.wind, self.wind_frames = None, 0.0
         if wind_item in self.fields:

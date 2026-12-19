@@ -305,6 +305,11 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
+        if "Trigger" in items and motion is not None and motion.rules.get("borrower") == 5571972:
+            if self.device is not None:
+                self.approximations.append("Trigger: squared speed threshold, raw position limit, no external callbacks")
+            else:
+                self.approximations.append("Trigger: no CPU event collection or external callbacks")
         if self.branched and "positioned" in rules["branch"] and self.motion is not None:
             self.approximations.append("PtLightningBranchAction: estimated arc position, alpha trigger and rotation")
         if getattr(self.motion, "skip_bolt_ground", False):

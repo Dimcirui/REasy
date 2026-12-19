@@ -52,6 +52,10 @@ _TERRAIN = {5571972: {
 # The borrower's GPU item records where they differ from the lender's: Wilds' Noise has no per-frame decay
 # coefficients, so its four frequency pairs are packed one after another.
 _WRITERS = {5571972: {
+    # Item 52. EmitCS_Phase1 copies the low bit to state bit 8.
+    # CollectTrigger compares a squared change of velocity to the last word.
+    "Trigger": {"size": 12, "fields": [[0, "bit", "triggerOnStart", 0], [4, "u32", "maxTriggerNum"],
+                                       [8, "f32", "@threshold2"]]},
     "Noise": {"size": 32, "fields": [
         [at * 4, "half2", f"{name}.s", f"{name}.r"] for at, name in enumerate(
             ("lowFrequency", "lowFrequencyWidth", "highFrequency", "highFrequencyWidth"))]},
@@ -179,6 +183,8 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["device"]["terrain"] |= _TERRAIN.get(version, {})
         if version == 5571972:
             device = rules["device"]
+            device["trigger"] = {"item": "Trigger", "limit": "maxTriggerNum",
+                                 "pack": "natives/stm/systems/shader/vfx/coprocess/triggercoprocess.vsdf.250206180"}
             device["unified"]["tables"]["DestinationCSV"] = ["positionList", "rotationList", "scaleList", "colorList"]
             # Both DepthEmitter and DepthCollision test bit (CollisionStencil.y >> 5)
             # of item 11's word at +20. A single-channel texture always reads y=0.

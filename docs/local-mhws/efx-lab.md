@@ -319,3 +319,11 @@ GPU 能接管 `VanishArea3D` 等存活判断时，先载入 `.efcsv` 供设备�
 | 3 | t²(3−2t) | 0.15625 |
 
 单粒子从原点到 (0.25, −0.5, 0)，固定 2 帧延迟、4 帧插值，四种模式逐帧比对通过。原作 3 条目标表都只用位置且 `interpolateType=2`，旋转、缩放和颜色只核对了表入口，时长随机区间的末端约定仍需原生对照。`11_em0070_11_052` 第 2 轨、`11_em5010_004` 第 3 轨和 `11_em5011_002` 第 3 轨在第 20 帧分别有 523、6、27 颗粒子。检查见 `tests/efx/check_csv.py`。
+
+## Trigger 事件
+
+原作 30 条 GPU Trigger 都在 `TypeGpuMesh` 上并配有 `PtVortexelPhysics`。预览执行 Wilds 自带的 `ResetTrigger` 和 `CollectTrigger`。`efx_trace` 和 `efx_compare` 的 `trigger.count` 是这一帧通过筛选的总数，`stored` 为缓冲区实际存下的位置数，`positions` 最多返回 `limit` 个坐标。原始 xyz 来自 `ParticleStructures` 的位置列，未叠加渲染偏移。并行追加顺序可能不同。游戏端对这些事件的监听和后续回调未运行。
+
+- `triggerOnStart=1` 用出生标志筛事件，`11_em1152_00_000` 第 11 轨将上限设为 2，首帧 16 次、存 2 个位置，下一帧清零。`maxTriggerNum=0` 直接作为位置上限传给程序，仍能读出计数。游戏提交常量前是否再次转换 0 值还需核对。
+- 关闭出生触发时，物理反馈设置状态位 8。程序对比相邻速度差的平方与 item 52 的 +8。预览按速度单位将 `speedThreshold` 平方写入，原生写入方式未独立验证。离线单球从 .35 米以 6 米/秒落下，第 4 帧记录 Y 约 .0405，阈值从 8 提至 12 不再记录。撤掉地面同样没有事件。测试见 `tests/efx/check_trigger.py`。
+- 只支持 GPU `triggerType=0`。CPU 轨的 Trigger 暂无事件收集，静态粒子预览可继续。

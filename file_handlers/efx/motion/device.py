@@ -104,6 +104,8 @@ class Device:
             spec, path = rules["fields"][packed.field[0]], packed.field[1]
             needed += [spec["pack"], spec["default"], *[path] * ("texture" in spec)]
         needed += [spec["pack"] for name, spec in rules.get("coprocessors", {}).items() if name in packed.fields]
+        if (trigger := rules.get("trigger")) and trigger["item"] in packed.fields:
+            needed.append(trigger["pack"])
         return [*packed.unfound, *(path for path in dict.fromkeys(needed) if self.file(path) is None)]
 
     def run(self, packed, shots: bool = True) -> Run:
@@ -175,9 +177,12 @@ class Device:
         rule = rules["screen"]
         screen = rule | {"mask": packed.fields[rule["item"]][rule["by"]]} if rule["item"] in packed.fields else None
         wind = None if packed.wind is None else uniform_wind(resident, packed.wind)
+        limit = None
+        if (trigger := rules.get("trigger")) and trigger["item"] in packed.fields:
+            limit = packed.fields[trigger["item"]][trigger["limit"]] & MASK
         return Run(resident.scene, programs, rules, packed.capacity, extend, particles, packed.unified,
                    skipped, field, collider, shots, ribbon, mesh, coprocessors, depth, self.contour(packed, view),
-                   screen, wind)
+                   screen, wind, limit)
 
     def node(self, chain) -> NodeRun:
         return NodeRun(self.made[0].scene, self.made[1], chain)
@@ -319,7 +324,8 @@ class Run:
                  unified: bytes, skipped: set[str] = frozenset(), field: dict | None = None,
                  collider: str | None = None, shots: bool = True, ribbon: dict | None = None,
                  mesh: dict | None = None, coprocessors: tuple | list = (), depth: tuple | None = None,
-                 contour: dict | None = None, screen: dict | None = None, wind: dict | None = None):
+                 contour: dict | None = None, screen: dict | None = None, wind: dict | None = None,
+                 trigger_limit: int | None = None):
         self.scene, self.programs, self.rules, self.capacity, self.skipped = scene, programs, rules, capacity, skipped
         self.aligned, self.field = (capacity + rules["group"] - 1) // rules["group"] * rules["group"], field
         self.coprocessors, self.depth = coprocessors, depth
@@ -352,6 +358,12 @@ class Run:
             name: size for spec in specs for name, size in spec["sizes"].items()}
         self.steps, self.shots, self.spent, self.done = [], [], [], []
         self.capture = None
+        self.trigger_bytes, self.triggered = 0, {}
+        if trigger_limit is not None:
+            # One append per slot at most. The counter is incremented even
+            # when an effect only requests a count (zero position capacity).
+            self.trigger_bytes = 4 + min(trigger_limit, self.aligned) * 12
+            self.buffers["gTriggeredBufferUAV"] = scene.buffer(bytes(self.trigger_bytes), UNORDERED_ACCESS, 0)
         self.contour, self.drawn, self.stored, self.screen, self.turn = contour, {}, {}, screen, 0
         self.renamed = {rules["emit"][1]: held["emit"] for held in (screen, contour) if held is not None}
         if screen is not None:
@@ -464,18 +476,26 @@ class Run:
             self.dispatch(self.ribbon["construct"], bound, (self.aligned // rules["group"], 1, 1), self.ribbon["pack"])
         if self.depth is not None and mesh is None:
             self.dispatch(self.depth[0], bound | self.depth[1], pack=rules["depth"]["pack"])
+        if self.trigger_bytes:
+            pack = rules["trigger"]["pack"]
+            self.dispatch("ResetTrigger", bound, (1, 1, 1), pack)
+            self.dispatch("CollectTrigger", bound, (self.aligned // rules["group"], 1, 1), pack)
         self.waiting = mesh is not None
         if vs is not None:
             self.construct(vs)
         if not self.taking:
             return
         self.shown = len(self.done) + len(self.shots)
-        shot = scene.buffer(bytes(self.capacity * sum(size for _, size in rules["rows"].values())), UNORDERED_ACCESS, 0)
+        size = self.capacity * sum(size for _, size in rules["rows"].values())
+        extra = self.trigger_bytes if self.capture is not None else 0
+        shot = scene.buffer(bytes(size + extra), UNORDERED_ACCESS, 0)
         at = 0
         for row, size in rules["rows"].values():
             self.steps.append(scene.copy_bytes(shot, at, self.buffers["ParticleStructures"], self.aligned * row,
                                                self.capacity * size))
             at += self.capacity * size
+        if extra:
+            self.steps.append(scene.copy_bytes(shot, at, self.buffers["gTriggeredBufferUAV"], 0, extra))
         self.shots.append(shot)
         self.spent.append(shot)
         if len(self.shots) == CHUNK and not self.waiting:
@@ -563,6 +583,12 @@ class Run:
                                    capacity * (rows["state"][1] + rows["position"][1])).reshape(-1, 3)
             live = state & mask == alive
             if self.capture is not None:
+                if self.trigger_bytes:
+                    at = capacity * sum(size for _, size in rows.values())
+                    count, = struct.unpack_from("<I", data, at)
+                    stored = min(count, (self.trigger_bytes - 4) // 12)
+                    self.triggered[len(self.done)] = count, np.frombuffer(
+                        data, np.float32, 3 * stored, at + 4).reshape(-1, 3).copy()
                 self.capture(len(self.done), live, state, position, offset)
             self.done.append((position + offset)[live])
         self.scene.release(sorted(set(self.spent)))

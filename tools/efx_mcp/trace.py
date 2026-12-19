@@ -149,6 +149,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         tick = ticks.get(now)
         if tick is not None:
             row["count"], row["particles"] = readbacks[tick]
+            if tick in emitter.device.triggered:
+                count, points = emitter.device.triggered[tick]
+                row["trigger"] = dict(count=count, stored=len(points), positions=points[:limit].tolist())
         if statistics:
             points = next((p for t, _, p in made.shots[now] if t is track), [])
             row.setdefault("stats", {}).update(_points(points))
