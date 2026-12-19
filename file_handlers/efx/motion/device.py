@@ -38,8 +38,13 @@ DRAWING = threading.Lock()
 
 
 @functools.cache
-def world_program(target: str) -> bytes:
-    return bytes(compile_hlsl_source(WORLD_DEPTH[target], entry_point="main", target=target))
+def world_program(target: str, surface: int | None = None) -> bytes:
+    code = WORLD_DEPTH[target]
+    if surface is not None:
+        code = ("void main(float4 position : SV_Position, out float depth : SV_Target0, "
+                "out uint2 stencil : SV_Target1) "
+                f"{{ depth = position.z; stencil = uint2(0, {int(surface) << 5}u); }}")
+    return bytes(compile_hlsl_source(code, entry_point="main", target=target))
 
 
 def drawn(rule: dict) -> int:
@@ -198,7 +203,8 @@ class Device:
     def seen(self, rule: dict, program: str, packed) -> dict:
         resident, programs, views = self.made
         camera, scene = packed.view, resident.scene
-        key = (rule["item"], packed.world, packed.solid, camera_key(camera))
+        surface = rule.get("surface")
+        key = (rule["item"], packed.world, packed.solid, camera_key(camera), surface)
         if key in views:
             return views[key]
         (name, form, depth_form), (stencil, stencil_form, texel) = rule["depth"], rule["stencil"]
@@ -210,25 +216,31 @@ class Device:
             (a, b), (c, d), h = (x - far, x + far), (z - far, z + far), packed.world
             corners.append(np.array([[a, h, c], [b, h, c], [b, h, d], [a, h, c], [b, h, d], [a, h, d]], np.float32))
         target = resident.texture(form, (width, height), RENDER_TARGET)
+        targets = [(form, target)]
         steps = [scene.clear(form, target)]
+        if surface is not None:
+            ids = resident.texture(stencil_form, (width, height), RENDER_TARGET)
+            targets.append((stencil_form, ids))
+            steps.append(scene.clear(stencil_form, ids))
+        else:
+            ids = resident.zeros(stencil_form, (width, height), 0, width * height * texel)
         if corners:
             whole = np.concatenate(corners)
             zbuffer = resident.texture(depth_form, (width, height), DEPTH_STENCIL)
             placed = scene.buffer(np.asarray(values["viewProjMat"], np.float32).tobytes(), 0, 1)
             steps += [scene.clear(depth_form, zbuffer), scene.draw({
-                "vertex_shader": world_program("vs_5_0"), "pixel_shader": world_program("ps_5_0"),
+                "vertex_shader": world_program("vs_5_0"), "pixel_shader": world_program("ps_5_0", surface),
                 "vertex_buffers": [(scene.buffer(whole.tobytes(), 0, 1), 12)],
                 "elements": [("POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, 0, 0)], "indices": None,
                 "index_format": DXGI_FORMAT_R32_UINT, "topology": _TRIANGLE_LIST, "draw": (len(whole), 1, 0, 0, 0),
-                "rasterizer": _RASTERIZER, "depth_stencil": NEAREST, "blend": (0, 0, [_UNBLENDED]),
+                "rasterizer": _RASTERIZER, "depth_stencil": NEAREST, "blend": (0, 0, [_UNBLENDED] * len(targets)),
                 "tables": [(RANGE_CBV, 0, 0, 1, 0, 0, ((0, placed),))], "heap": [], "size": (width, height),
                 "viewport": (0.0, 0.0, float(width), float(height), 0.0, 1.0), "scissor": (0, 0, width, height),
-                "targets": [(form, target)], "depth": (depth_form, zbuffer)})]
+                "targets": targets, "depth": (depth_form, zbuffer)})]
         scene.run(steps, [])
         layout = programs.get(packed.rules["device"]["target"], rule["pack"], program)[1].buffer(rule["scene"])
         views[key] = {rule["scene"]: scene.buffer(bytes(laid_out(layout, values, True)), 0, 1), name: (form, target),
-                      stencil: (stencil_form, resident.zeros(stencil_form, (width, height), 0,
-                                                             width * height * texel))}
+                      stencil: (stencil_form, ids)}
         return views[key]
 
 

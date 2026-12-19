@@ -35,15 +35,17 @@ def gpu_rules(version: int) -> dict | None:
 class Staged:
     def __init__(self, rules: dict, effect, camera: np.ndarray | None = None, device=None, resources=None,
                  mirror: bool = False, partners: dict | None = None, world: float | None = None, solid=None,
-                 uvs=None, view=None, mesh=None, wind=(0.0, 0.0, 0.0), stable_slots=False):
+                 uvs=None, view=None, mesh=None, wind=(0.0, 0.0, 0.0), stable_slots=False, collision_stencil=0):
         self.rules, self.version, self.device, self.resources, self.uvs = rules, effect.version, device, resources, uvs
         # A borrowed effect plays in the lender's version, with the borrower's shader packs.
         own = rules.get("borrower", effect.version)
         self.gpu = gpu_rules(own)
-        if stable_slots and own == 5571972 and self.gpu is not None:
+        if (stable_slots or collision_stencil) and own == 5571972 and self.gpu is not None:
             # Keep the option with the packed emitter so Stage replay and the
             # timeline use the same allocation policy, without changing cached rules.
-            self.gpu = self.gpu | {"device": self.gpu["device"] | {"stable_slots": True}}
+            device = self.gpu["device"]
+            self.gpu = self.gpu | {"device": device | {"stable_slots": stable_slots,
+                                                      "depth": device["depth"] | {"surface": collision_stencil}}}
         self.view, self.mesh = view, mesh
         self.wind = wind
         self.mirror, self.partners, self.world, self.solid = mirror, {} if partners is None else partners, world, solid

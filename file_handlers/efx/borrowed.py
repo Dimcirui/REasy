@@ -167,6 +167,11 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["device"]["terrain"] |= _TERRAIN.get(version, {})
         if version == 5571972:
             device = rules["device"]
+            # Both DepthEmitter and DepthCollision test bit (CollisionStencil.y >> 5)
+            # of item 11's word at +20. A single-channel texture always reads y=0.
+            device["depth"].update(stencil=["CollisionStencil", 17, 8], surface=0)
+            rules["unbuilt"] = [row for row in rules["unbuilt"]
+                                if not (row[0] == "DepthOperator" and row[1].startswith("ignoreStencilValue"))]
             # Wilds meshvfx dispatches one 32-thread group for every capacity.
             # It takes no MeshBoundingData. LOD 0 can be in a streaming payload.
             rules["mesh"]["streamed"] = True

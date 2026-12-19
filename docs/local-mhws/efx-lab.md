@@ -296,3 +296,11 @@ Wilds 的 `EmitCS_Phase1` 在扫描空槽时，对每个候选槽原子递增 `E
 - GPU `Distortion` 读取前面已绘制的全尺寸颜色。Wilds 的程序表与 DD2 的 SSR 段不同，旧偏移会把 29 / 30 转到光照图集的 33 / 34。`11_em0162_00_021` 第 1 轨用 `BillboardDistortionShader`。在 640×360、第 4、10、18 帧、固定机位开启稳定选槽，将 `influence` 从 50 调到 0 后分别有 1,258、2,402、1,163 个 RGB 像素变化。关掉偏移仍可能有透明混合。
 - `LuminanceBleed` 的 19 条原作轨道都为 `type=1`。使用 Wilds 的 `DownSampleUtility` 将场景颜色的宽高各缩为 1/8。CPU 的五个浮点字段写入从 +96 开始的五个常量，GPU 使用自己的常量表。`efx_trace` 中 `sub=13` 且 `downsample=true` 表示请求该输入。`RibbonLbNoSoft` 和 `RibbonLengthLuminanceBleedShader` 的像素程序读取 `primDownSampleTex`。受光的 `RibbonLiFgLbNoSoft` 与 `RibbonDtLiFgLbNoSoft` 没有这个采样，给着色器填常量并不能保证它会使用该效果。
 - `11_evc0013_50_016` 第 2 / 3 轨为 GPU / CPU Ribbon。把 `bleed`、`slide`、`colorScaler` 一起改为 300、1、20 以放大差异，第 9 帧测得 129 / 46 个像素变化。GPU 第 4 帧还没有粒子，改前、改后和空棋盘一致。调整多个字段只证明这组输入有反应。检查见 `tests/efx/check_post.py`。未对齐游戏完整后处理、场景灯光、动态曝光和其他取样阶段。
+
+## DepthOperator 表面筛选
+
+Wilds 的 `DepthEmitter` 和 `DepthCollision` 都读 `CollisionStencil.y`，右移 5 位后取低 5 位，用于测试 GPU item 11 的 +20 掩码。预览将深度和表面编号同时光栅化到两个目标上，清屏处保持 0。Stage → Scene → Collision stencil 或 MCP `"scene":{"collision_stencil":4}` 指定统一的场景表面编号。0 到 15 对应 `ignoreStencilValue0` 到 `ignoreStencilValue15`，16 对应 `ignoreSkinnedMesh`。16 只测试这一个掩码，不会创建蒙皮几何。默认为 0。默认模拟相机与零高地面同高，做碰撞实验时建议使用 `"camera":{"position":[0,8,8],"pitch":-45}`。
+
+`tests/efx/check_depth.py` 在静止空气下以每秒 6 米向下发射单粒子，开启 `ignoreStencilValue1`，`frontDistance=.2`、`backDistance=.5`。从 1.75 米出发，第 25 帧表面 0 时反弹模式 Y 为 .55，贴附模式为 .05，换为表面 1 均为 -.75。没有 Listener 时，`DepthCollision` 在粒子年龄不超过约 0.15 秒时跳过通常的表面检测。从 .35 米出发会在这个时间窗内穿过地面。发射模式另测 0、1、4、8、15、16 这六个编号。
+
+本机 301 个带该属性的文件，572 条轨道，前 12 帧 226 条有粒子，550 条实际检查了绘制命令。先前因 stencil 标志无法构建的 28 条已可构建。`11_pl_debuf_freeze` 第 10 轨的 `operator=3` 仍需要 HQSS 的对象、顶点和骨骼场景查询，保留未实现提示。

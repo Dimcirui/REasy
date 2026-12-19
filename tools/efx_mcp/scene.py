@@ -110,10 +110,14 @@ def inputs(version, scene=None):
     from file_handlers.engine_math import camera_world
 
     scene = {} if scene is None else scene
-    if not isinstance(scene, dict) or scene.keys() - {
-            "camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots"}:
-        raise ValueError("scene accepts camera, ground, mirror, owner, wind, mesh_timer, owner_mesh, joints and stable_slots")
+    accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
+                "collision_stencil")
+    if not isinstance(scene, dict) or scene.keys() - set(accepted):
+        raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
+    stencil = scene.get("collision_stencil", 0)
+    if type(stencil) is not int or not 0 <= stencil <= 16 or "collision_stencil" in scene and not wilds:
+        raise ValueError("collision_stencil requires a Wilds effect and an integer between 0 and 16")
     stable = scene.get("stable_slots", False)
     if type(stable) is not bool or "stable_slots" in scene and not wilds:
         raise ValueError("stable_slots requires a Wilds effect and true or false")
@@ -143,7 +147,7 @@ def inputs(version, scene=None):
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
-                 stable_slots=stable, **rig),
+                 stable_slots=stable, collision_stencil=stencil, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
-                 **({"mesh_timer": timer, "stable_slots": stable} if wilds else {})))
+                 **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil} if wilds else {})))

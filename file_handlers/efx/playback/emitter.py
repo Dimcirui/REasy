@@ -319,6 +319,9 @@ class Emitter:
             elif matches(draw["early_ribbon"], {}, self.motion.words):
                 self.approximations.append("drawGBuffer: blended ribbon drawn early in forward pass")
         if packing and packing.get("borrower") == 5571972:
+            if self.device is not None and "DepthOperator" in items:
+                value = packing["device"]["depth"]["surface"]
+                self.approximations.append(f"DepthOperator: preview depth with uniform collision stencil {value}")
             if packing["device"].get("stable_slots") and self.device is not None and self.device.screen is None:
                 self.approximations.append("Stable slots: prefer low indices on partial free-slot GPU bursts")
             if items.get("MeshEmitter", {}).get("syncEmissionWithPartsEnabled"):

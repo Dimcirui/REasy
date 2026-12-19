@@ -9,7 +9,7 @@ from weakref import WeakMethod, ref
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShortcut
-from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QMenu, QToolButton, QVBoxLayout, QWidget, QWidgetAction
+from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QMenu, QSpinBox, QToolButton, QVBoxLayout, QWidget, QWidgetAction
 
 lazy import fastparticles
 lazy import numpy as np
@@ -209,6 +209,13 @@ class StagePanel(QWidget):
             box.valueChanged.connect(update)
             form.addRow(axis, box)
             boxes.append(box)
+        stencil = QSpinBox(panel)
+        stencil.setRange(0, 16)
+        stencil.setValue(self.state.collision_stencil)
+        stencil.setKeyboardTracking(False)
+        stencil.setToolTip(self.tr("DepthOperator surface ID. 0-15 test ignoreStencilValue, 16 tests ignoreSkinnedMesh."))
+        stencil.valueChanged.connect(self._collision_stencil)
+        form.addRow(self.tr("Collision stencil"), stencil)
         menu.addAction(self.tr("Still air"), reset)
         menu.addSection(self.tr("Comparison"))
         stable = menu.addAction(self.tr("Stable GPU slots"))
@@ -221,6 +228,10 @@ class StagePanel(QWidget):
         checker.setToolTip(self.tr("Show distortions and scene sampling on a contrasting reference pattern."))
         checker.toggled.connect(self._checkerboard)
         return button
+
+    def _collision_stencil(self, value: int) -> None:
+        self.state.collision_stencil = value
+        self.state.staging.emit()
 
     def _checkerboard(self, on: bool) -> None:
         self.checkerboard = on

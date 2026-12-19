@@ -33,6 +33,7 @@ class EditorState(QObject):
         self.mirror, self.world, self.solid, self.view = False, 0.0, None, None
         self.wind = (0.0, 0.0, 0.0)
         self.stable_slots = False
+        self.collision_stencil = 0
         self.mesh_timer = "emitter"
         self._sections: dict = {}
         self._cache: dict = {}
