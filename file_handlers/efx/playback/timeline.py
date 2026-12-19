@@ -500,7 +500,9 @@ class Timeline:
             if track.shows(LIVES) and not flat and ending(fields, self.rules["parts"]) and (
                     held := unfollowed(fields, self.rules["parts"], self.found)):
                 track.limits[LIVES].append(held)
-            if track.shows(LIVES) and not flat:
+            # A GPU-only lifetime check (e.g. VanishArea3D) can be resolved
+            # by the device, but the device itself needs these tables.
+            if not flat and (track.shows(LIVES) or self._device_covers(track)):
                 track.tables, path = tabled(fields, self.rules["parts"], self.tables)
                 if path and moving(fields, self.rules["parts"]):
                     track.limits[LIVES].append(self.lacked(path, "table", "untabled"))
@@ -632,11 +634,14 @@ class Timeline:
                 run.emitter.reaction.bind(runs[found[target.index]].emitter, target.index < run.track.index)
         return EffectRun(runs, file)
 
+    def _device_covers(self, track: Track) -> bool:
+        return self.motion is not None and self.motion.device is not None and not track.limits[SPAWNS] and set(
+            track.limits[LIVES]) <= set(track.covered)
+
     def run(self, track: Track, launched: str | None = None, embedded: bool = True) -> EmitterRun:
         rules, launch, branch, launcher, brancher, refused = self.rules, track.launch, track.branch, None, None, []
         items = {item.type: item.fields | item.extras for item in track.container.items}
-        drawn = self.motion is not None and self.motion.device is not None and not track.limits[SPAWNS] and set(
-            track.limits[LIVES]) <= set(track.covered)
+        drawn = self._device_covers(track)
         count = slots(items, rules) if track.shows(LIVES) or drawn or rules["options"]["LegacyMode2018"] and gpu_kind(
             items, rules) is None else 0
         if launch is not None and track.shows(LIVES):

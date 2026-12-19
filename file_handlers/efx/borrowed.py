@@ -62,6 +62,18 @@ _WRITERS = {5571972: {
         [16, "floats", "@at"],
         [28, "field", "disableRepeatX", 0, 1], [28, "field", "disableRepeatY", 1, 1],
         [28, "field", "disableRepeatZ", 2, 1]]},
+    # EmitCS_Phase1 item 48. Four offset/count pairs into the same byte
+    # buffer as AssignCSV. Scale replaces velocity in the third pair.
+    "DestinationCSV": {"size": 60, "device": list(range(28, 60, 4)), "fields": [
+        [0, "field", "interpolateType", 0, 3], [0, "bit", "randomizeIndexOrder", 2],
+        [0, "bit", "useTableRange", 3], [0, "bit", "resetRotation", 4], [0, "bit", "resetScale", 5],
+        [4, "u32", "tableRange.s"], [8, "add", "tableRange.s", "tableRange.r"],
+        [12, "u32", "interpolateFrame.s"], [16, "add", "interpolateFrame.s", "interpolateFrame.r"],
+        [20, "u32", "interpolateDelayFrame.s"], [24, "add", "interpolateDelayFrame.s", "interpolateDelayFrame.r"],
+        [28, "u32", "@positionList"], [32, "u32", "@positionList.rows"],
+        [36, "u32", "@rotationList"], [40, "u32", "@rotationList.rows"],
+        [44, "u32", "@scaleList"], [48, "u32", "@scaleList.rows"],
+        [52, "u32", "@colorList"], [56, "u32", "@colorList.rows"]]},
     # EmitCS_Phase1 reads nine relative offsets from +16. Slot 0 (positions)
     # and 1 (times) are always present for a nonempty layout.
     "Layout": {"size": 52, "fields": [
@@ -167,6 +179,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["device"]["terrain"] |= _TERRAIN.get(version, {})
         if version == 5571972:
             device = rules["device"]
+            device["unified"]["tables"]["DestinationCSV"] = ["positionList", "rotationList", "scaleList", "colorList"]
             # Both DepthEmitter and DepthCollision test bit (CollisionStencil.y >> 5)
             # of item 11's word at +20. A single-channel texture always reads y=0.
             device["depth"].update(stencil=["CollisionStencil", 17, 8], surface=0)

@@ -304,3 +304,18 @@ Wilds 的 `DepthEmitter` 和 `DepthCollision` 都读 `CollisionStencil.y`，右�
 `tests/efx/check_depth.py` 在静止空气下以每秒 6 米向下发射单粒子，开启 `ignoreStencilValue1`，`frontDistance=.2`、`backDistance=.5`。从 1.75 米出发，第 25 帧表面 0 时反弹模式 Y 为 .55，贴附模式为 .05，换为表面 1 均为 -.75。没有 Listener 时，`DepthCollision` 在粒子年龄不超过约 0.15 秒时跳过通常的表面检测。从 .35 米出发会在这个时间窗内穿过地面。发射模式另测 0、1、4、8、15、16 这六个编号。
 
 本机 301 个带该属性的文件，572 条轨道，前 12 帧 226 条有粒子，550 条实际检查了绘制命令。先前因 stencil 标志无法构建的 28 条已可构建。`11_pl_debuf_freeze` 第 10 轨的 `operator=3` 仍需要 HQSS 的对象、顶点和骨骼场景查询，保留未实现提示。
+
+## AssignCSV 和 DestinationCSV
+
+GPU 能接管 `VanishArea3D` 等存活判断时，先载入 `.efcsv` 供设备使用。旧流程在 CPU 判断存活性时提前跳过了这一步，造成 23 个 `positionList unread`。`11_evc0105_50_040` 第 5 轨所用表有 3,919 行，首帧 6 颗粒子的世界位置扣除发射器平移后，都能在表里找到。最大分量误差 0.0000122 米。
+
+`DestinationCSV` 对应 Wilds GPU item 48，记录长 60 字节，每粒子另存 116 字节。+28 开始是位置、旋转、缩放和颜色的字节偏移与行数。四张表和 `AssignCSV` 共用一个缓冲区。`EmitCS_Phase1` 选择行与延迟、时长，`UpdateCS_Phase1` 计算饱和到 0～1 的插值时间 t。`interpolateType` 低两位的响应如下。
+
+| 值 | 权重 | t = 0.25 时 |
+|---|---|---|
+| 0 | t | 0.25 |
+| 1 | t² | 0.0625 |
+| 2 | t(2−t) | 0.4375 |
+| 3 | t²(3−2t) | 0.15625 |
+
+单粒子从原点到 (0.25, −0.5, 0)，固定 2 帧延迟、4 帧插值，四种模式逐帧比对通过。原作 3 条目标表都只用位置且 `interpolateType=2`，旋转、缩放和颜色只核对了表入口，时长随机区间的末端约定仍需原生对照。`11_em0070_11_052` 第 2 轨、`11_em5010_004` 第 3 轨和 `11_em5011_002` 第 3 轨在第 20 帧分别有 523、6、27 颗粒子。检查见 `tests/efx/check_csv.py`。
