@@ -171,6 +171,8 @@ TOOLS = {
                             "scene": {**_SCENE, "properties": {k: v for k, v in _SCENE["properties"].items()
                                                               if k != "camera"}},
                             "sample": {"type": "integer"}, "markers": {"type": "boolean"},
+                            "checkerboard": {"type": "boolean", "description": "Wilds only. Draw alternating tiles "
+                                             "behind effects so distortion and other scene sampling are visible."},
                             "ground_depth": {"type": "boolean",
                                              "description": "Wilds only. Write scene.ground to depth before "
                                                             "transparent effects (contact and soft particles)."},

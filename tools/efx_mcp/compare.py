@@ -12,7 +12,7 @@ from .session import AgentError, plain
 from .trace import frame_numbers
 
 RENDER = ("width", "height", "yaw", "pitch", "position", "zoom", "background", "exposure", "global4_x",
-          "lighting", "ground_depth")
+          "lighting", "ground_depth", "checkerboard")
 
 
 def _rgb(path):

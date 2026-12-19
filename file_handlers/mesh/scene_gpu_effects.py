@@ -257,6 +257,10 @@ class GpuEffectDraws(EffectPhase, DeviceReplays):
         run = bound["run"] if isinstance(bound, dict) else None
         if run is not None:
             return 0, 0, lit.stride(resource, contract), replay.buffers[run]
+        if bound == "scene":
+            return 0, *lit.colour_copy(self.number, self.rule["order"]["copy"])
+        if bound == "down":
+            return (0, *self._down_target()) if draw.down else None
         if bound == "depth" or name in textures:
             return self._entry(stage, resource, contract, before,
                                Source("depth") if bound == "depth" else Source("file", textures[name]))

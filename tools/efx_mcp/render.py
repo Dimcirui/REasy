@@ -112,14 +112,44 @@ def _current(app, stage, panel):
     return preview
 
 
-def pixels(image) -> dict:
+def _edges(a):
+    return np.concatenate((a[0], a[-1], a[:, 0], a[:, -1]))
+
+
+def _checker_reference(source, size):
+    """Recreate the background at physical resolution, including Qt's crop and HiDPI resampling."""
+    from PySide6.QtGui import QImage
+    from file_handlers.mesh.scene_effect_ground import TILE
+    w, h = source.width(), source.height()
+    copy = source.convertToFormat(QImage.Format.Format_RGBA8888)
+    tiles = np.frombuffer(copy.bits(), np.uint8).reshape(h, w, 4)
+    x = ((np.arange(w) // TILE) & 1).astype(np.uint8)
+    y = ((np.arange(h) // TILE) & 1).astype(np.uint8)
+    parity = x ^ y[:, None]
+    sides, colors = _edges(parity), _edges(tiles)
+    if not sides.any():
+        border = np.median(colors[:, :3], axis=0)
+        return border, border
+    pair = np.array([np.median(colors[sides == i], axis=0) for i in range(2)], dtype=np.uint8)
+    # The PNG renderer measures RGB and discards alpha.
+    pair[:, 3] = 255
+    np.take(pair, parity, axis=0, out=tiles, mode="clip")
+    ref = _framed(copy, size).convertToFormat(QImage.Format.Format_RGBA8888)
+    rgb = np.frombuffer(ref.constBits(), np.uint8).reshape(ref.height(), ref.width(), 4)
+    return pair[:, :3], rgb[:, :, :3].astype(np.int16)
+
+
+def pixels(image, checkerboard=False, source=None) -> dict:
     """A visible-change diagnostic. Full-screen effects can cover the border as well."""
     from PySide6.QtGui import QImage
     held = image.convertToFormat(QImage.Format.Format_RGB888)
     rgb = np.frombuffer(held.constBits(), np.uint8).reshape(held.height(), held.bytesPerLine())
     rgb = rgb[:, :held.width() * 3].reshape(held.height(), held.width(), 3)
-    border = np.median(np.concatenate((rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1])), axis=0)
-    difference = np.abs(rgb.astype(np.int16) - border.astype(np.int16)).max(axis=2)
+    if checkerboard:
+        border, reference = _checker_reference(source if source is not None else image, (held.width(), held.height()))
+    else:
+        border = reference = np.median(_edges(rgb), axis=0)
+    difference = np.abs(rgb.astype(np.int16) - reference.astype(np.int16, copy=False)).max(axis=2)
     changed = difference > 2
     y, x = np.nonzero(changed)
     return {"border_rgb": border.tolist(), "mean_rgb": rgb.mean(axis=(0, 1)).round(3).tolist(),
@@ -160,7 +190,7 @@ def _near_distance(timeline, frames) -> float:
 def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch, fit: str, sample: int,
              markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None,
              global4_x: float | None = None, lighting: str | None = None, only=None, scene=None,
-             actions=None, position=None, ground_depth=False) -> dict:
+             actions=None, position=None, ground_depth=False, checkerboard=False) -> dict:
     """``background``: [r, g, b] 0..255 behind the effect. ``exposure``: the scene's EV, whose exp2 effects multiply
     their colour by (EvPow2); the Stage's own is 0."""
     from file_handlers.mmtr import frame_clock, light_passes
@@ -191,6 +221,9 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             held.document.effect.version != 5571972 or setup["world"] is None):
         raise ValueError("ground_depth is a boolean. Enabling it requires a Wilds effect and a ground height")
     environment["ground_depth"] = ground_depth
+    if type(checkerboard) is not bool or checkerboard and held.document.effect.version != 5571972:
+        raise ValueError("checkerboard requires a Wilds effect and true or false")
+    environment["checkerboard"] = checkerboard
     overrides = player_actions(actions)
     wanted = max(_RATE, int(math.ceil((max(frames) + 1) / _RATE)) * _RATE)
     if lighting not in (None, "day_sample", "night_sample"):
@@ -225,6 +258,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         marking = stage.marking.isChecked()
         depth = stage.depth_button
         depth_enabled = depth is not None and depth.isChecked()
+        previous_checker = stage.checkerboard
         state = stage.state
         previous_timer, previous_stable = state.mesh_timer, state.stable_slots
         previous_cast = panel.cast_override
@@ -235,6 +269,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             panel.cast_override = owner_inputs(state.library, setup["owner"], setup.get("owner_mesh"), setup.get("joints"))
             if depth is not None:
                 depth.setChecked(ground_depth)
+            stage.checkerboard = checkerboard
             state.mesh_timer, state.stable_slots = setup["mesh_timer"], setup["stable_slots"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
@@ -246,6 +281,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         finally:
             if depth is not None:
                 depth.setChecked(depth_enabled)
+            stage.checkerboard = previous_checker
             state.mesh_timer, state.stable_slots = previous_timer, previous_stable
             panel.cast_override = previous_cast
             stage.marking.setChecked(marking)
@@ -348,13 +384,15 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
             saved.append({"frame": frame, "error": repr(box[0]) if box else "no image came back"})
             continue
         path = os.path.join(out, f"frame_{frame:04d}.png")
-        box[0] = _framed(box[0], size)
+        source = box[0]
+        box[0] = _framed(source, size)
         if not box[0].save(path):
             raise OSError(f"cannot save {path}")
         saved.append({"frame": frame, "path": path, "size": [box[0].width(), box[0].height()],
                       "camera": {"yaw": float(camera.yaw), "pitch": float(camera.pitch),
                                  "position": np.asarray(camera.pos).tolist()},
-                      "particles": int(len(_points(timeline, [frame]))), "pixels": pixels(box[0]),
+                      "particles": int(len(_points(timeline, [frame]))),
+                      "pixels": pixels(box[0], stage.checkerboard, source),
                       "draws": {key: len(getattr(timeline, key)[frame]) for key in ("draws", "gpu_draws", "mesh_draws")
                                 if frame < len(getattr(timeline, key))},
                       "not_drawn": reasons, "missing_textures": list(frame_state.missing_textures),

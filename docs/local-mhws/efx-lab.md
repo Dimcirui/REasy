@@ -288,3 +288,11 @@ Wilds 的 `EmitCS_Phase1` 在扫描空槽时，对每个候选槽原子递增 `E
 启用后，额外的计算着色器按槽号从小到大选择足量空槽，把其余空槽暂时标为不可用。原版发射程序照常执行。随后的计算恢复被跳过的清位和计数，进入原有更新流程。主时间轴和绘制重放都采用此规则。屏幕发射、环形覆盖、尝试全部槽和满容量发射不改变调度。该选项控制的是**哪些槽能发射**，不保证槽内的序号、排序或其他并行程序绝对可重复。做实验仍应保留重复基线。
 
 两个本机样本重复 6 次，逐帧的坐标与存活数一致。`11_em0022_00_310` 第 23 轨测 80 帧，`11_em0071_00_000` 第 1 轨挂 `ch90_071_0000.mesh` 测 18 帧。两例各抽 4 帧固定机位，A/A 像素差均为 0。第一例把挂点提高 4 米后，第 3、8、16、40 帧分别有 787、1,223、1,526、1,892 个像素变化。检查见 `tests/efx/check_stable_slots.py`、`tests/efx/check_gpu_mesh.py`。
+
+## 扭曲和亮度扩散
+
+在 Wilds 的 Stage → Scene 里选 Checkerboard background。MCP 的 `efx_render` 传 `"checkerboard":true`，`efx_compare` 则传 `"render":{"checkerboard":true,"yaw":20,"pitch":-30}` 和新的 `out` 目录。交替色块只覆盖深度还保持为清屏值的像素，参与后面两种场景图的生成。统计时按物理分辨率重建棋盘，再做和 PNG 一样的居中裁切和缩放。颜色从边缘采样，铺满画面的特效仍建议用固定机位的 A/B 比较。
+
+- GPU `Distortion` 读取前面已绘制的全尺寸颜色。Wilds 的程序表与 DD2 的 SSR 段不同，旧偏移会把 29 / 30 转到光照图集的 33 / 34。`11_em0162_00_021` 第 1 轨用 `BillboardDistortionShader`。在 640×360、第 4、10、18 帧、固定机位开启稳定选槽，将 `influence` 从 50 调到 0 后分别有 1,258、2,402、1,163 个 RGB 像素变化。关掉偏移仍可能有透明混合。
+- `LuminanceBleed` 的 19 条原作轨道都为 `type=1`。使用 Wilds 的 `DownSampleUtility` 将场景颜色的宽高各缩为 1/8。CPU 的五个浮点字段写入从 +96 开始的五个常量，GPU 使用自己的常量表。`efx_trace` 中 `sub=13` 且 `downsample=true` 表示请求该输入。`RibbonLbNoSoft` 和 `RibbonLengthLuminanceBleedShader` 的像素程序读取 `primDownSampleTex`。受光的 `RibbonLiFgLbNoSoft` 与 `RibbonDtLiFgLbNoSoft` 没有这个采样，给着色器填常量并不能保证它会使用该效果。
+- `11_evc0013_50_016` 第 2 / 3 轨为 GPU / CPU Ribbon。把 `bleed`、`slide`、`colorScaler` 一起改为 300、1、20 以放大差异，第 9 帧测得 129 / 46 个像素变化。GPU 第 4 帧还没有粒子，改前、改后和空棋盘一致。调整多个字段只证明这组输入有反应。检查见 `tests/efx/check_post.py`。未对齐游戏完整后处理、场景灯光、动态曝光和其他取样阶段。

@@ -51,7 +51,7 @@ def cpu_record(emitter, slot, fields):
 
 def draw_record(draw, family):
     row = dict(family=family, track=draw.track, program=draw.program, textures=draw.textures)
-    for key in ("pack", "vertices", "layer", "mesh", "material", "part", "count", "phase", "stage", "lighting"):
+    for key in ("pack", "vertices", "layer", "mesh", "material", "part", "count", "phase", "stage", "lighting", "sub"):
         value = getattr(draw, key, None)
         if value is not None and value != "":
             row[key] = value
@@ -59,6 +59,8 @@ def draw_record(draw, family):
         row.update(column_bytes=len(draw.columns), instance_bytes=len(draw.instances))
     elif family == "gpu":
         row.update(instances=draw.instances)
+    if getattr(draw, "down", False):
+        row["downsample"] = True
     return row
 
 

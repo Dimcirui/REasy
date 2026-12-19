@@ -147,6 +147,7 @@ class StagePanel(QWidget):
         self.height.valueChanged.connect(self._ground)
         row.addWidget(self.height)
         self.depth_button = None
+        self.checkerboard = False
         if state.rules.version == 5571972:
             self.depth_button = tool_button("grid", self.tr(
                 "Write the ground to scene depth for soft particles and contact effects. "
@@ -215,7 +216,15 @@ class StagePanel(QWidget):
         stable.setChecked(self.state.stable_slots)
         stable.setToolTip(self.tr("Prefer low free slots for GPU bursts. Some effects can still vary between runs."))
         stable.toggled.connect(self._stable_slots)
+        checker = menu.addAction(self.tr("Checkerboard background"))
+        checker.setCheckable(True)
+        checker.setToolTip(self.tr("Show distortions and scene sampling on a contrasting reference pattern."))
+        checker.toggled.connect(self._checkerboard)
         return button
+
+    def _checkerboard(self, on: bool) -> None:
+        self.checkerboard = on
+        self._played()
 
     def _stable_slots(self, on: bool) -> None:
         self.state.stable_slots = on
@@ -317,7 +326,8 @@ class StagePanel(QWidget):
             return ()
         depth = self.state.world if self.depth_button is not None and self.depth_button.isChecked() else None
         return SceneEffectSource(_EFFECT, context.game, timeline.draws, timeline.packs.rule, host.resolve_resource,
-                                 timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource, depth),
+                                 timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource, depth,
+                                 self.checkerboard),
 
     def _played(self) -> None:
         timeline, shots = self.shown(), self.shots()

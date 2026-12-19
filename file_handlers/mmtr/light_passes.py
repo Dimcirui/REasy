@@ -1110,13 +1110,15 @@ class LightPasses:
                                             *self._added_steps((index, number, True)), *blended,
                                             *self._added_steps((index, number, False))]
 
+    def background_color(self, rgb: Sequence[int]) -> bytes:
+        return struct.pack("<4f", *(levels[shade] / self.light.exposure
+                                    for levels, shade in zip(self._response.levels, rgb)), 0.0)
+
     def _behind_step(self) -> int:
         form, texture = self.phase_targets(0)[0]
         if texture not in self._behind:
             width, height = self.scene.size
-            held = self.device.following(("behind",), lambda: struct.pack("<4f", *(
-                levels[shade] / self.light.exposure for levels, shade in zip(self._response.levels, self.light.behind)),
-                0.0))
+            held = self.device.following(("behind",), lambda: self.background_color(self.light.behind))
             self._behind[texture] = self.device.scene.draw({
                 "vertex_shader": _compiled(_BEHIND_VERTEX, "vs_5_0"),
                 "pixel_shader": _compiled(_BEHIND_PIXEL, "ps_5_0"),

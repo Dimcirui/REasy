@@ -47,6 +47,7 @@ class SceneEffectSource:
     meshes: Sequence[Sequence] = ()
     resource: Callable[[str], object] | None = None
     ground_depth: float | None = None
+    checkerboard: bool = False
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -91,6 +92,11 @@ def sized_words(names: Sequence[str] | None, size: tuple[int, int]) -> dict[str,
             for name, values in zip(names, (held, 1 / held))}
 
 
+def needs_downsample(source: SceneEffectSource) -> bool:
+    return (any(draw.flat or draw.down for draws in source.frames for draw in draws) or
+            any(draw.down for draws in source.gpu for draw in draws))
+
+
 def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict) -> tuple[tuple[SceneLitEffect, ...],
                                                                                             str]:
     gathered, other = [], 0
@@ -114,7 +120,7 @@ def gather_effects(sources: Sequence[SceneEffectSource], game: str, files: dict)
             source.rule["temporal"]["feedback"]["pack"]] * timed + [source.rule["events"]["clear"][0]] * any(
             draw.run is not None and draw.run.screen is not None
             for draw in (*meshed, *(draw for draws in source.gpu for draw in draws)))
-        packs += [source.rule["flat"]["down"]["pack"]] * any(draw.flat for draws in source.frames for draw in draws)
+        packs += [source.rule["flat"]["down"]["pack"]] * needs_downsample(source)
         packs += [source.rule["haze"]["pack"]] * any(draw.haze and not draw.layer for draws in source.frames
                                                      for draw in draws)
         gpus = {path for draws in source.gpu for draw in draws for path in (draw.pack, *dict(draw.textures).values())
@@ -209,6 +215,10 @@ class EffectPhase:
                       if row.purpose == rule["phase"] and row.blending]
         self._steps: dict[tuple, list[int] | None] = {}
         self._size: tuple | None = None
+
+    def _down_target(self) -> tuple[int, int]:
+        held, lit = self.rule["flat"]["down"], self.lit
+        return lit.scaled_target(self.number, held["segment"], lit.phase_targets(self.number)[0][0], held["scale"])
 
     def _entry(self, stage: str, resource, contract, before: list[int], source) -> tuple:
         return self.lit.entry(PassRead(stage, resource.name, source, 0), resource, contract, self.at,
@@ -336,7 +346,7 @@ def _passes_of(effects: Sequence[SceneLitEffect]) -> tuple:
     draws = [draw for effect in effects for frame in effect.source.frames for draw in frame]
     return (tuple(effect.source.key for effect in effects), tuple(effect.temporal for effect in effects),
             any(draw.precalc or draw.lit_target for draw in draws), frozenset(draw.layer for draw in draws),
-            any(draw.prepass for draw in draws), any(draw.flat for draw in draws),
+            any(draw.prepass for draw in draws), any(needs_downsample(effect.source) for effect in effects),
             any(draw.haze and not draw.layer for draw in draws),
             any(any(effect.source.gpu) or any(effect.source.meshes) for effect in effects))
 
@@ -345,7 +355,7 @@ def _baked(draw) -> tuple | None:
     """What a kind's steps take from its first draw, as against what they read each frame; None: made anew."""
     if draw is None or draw.fluid is not None:
         return None
-    return (draw.cutouts, draw.material, draw.rows, draw.layer, draw.haze, draw.over, draw.sub, draw.flat,
+    return (draw.cutouts, draw.material, draw.rows, draw.layer, draw.haze, draw.over, draw.sub, draw.flat, draw.down,
             draw.prepass, len(draw.constant), len(draw.vertex_constant), len(draw.user))
 
 
@@ -369,6 +379,9 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         self._kept_bytes = 0
         self._sorted: tuple = (None, {})
         self._keys = [effect.source.key for effect in self.effects]
+        if any(e.source.checkerboard for e in effects):
+            from .scene_effect_ground import Checkerboard
+            lit.add(self.at, Checkerboard(lit, number).steps, inside=True)
         ground = next((e.source.ground_depth for e in effects if e.source.ground_depth is not None), None)
         if ground is not None:
             from .scene_effect_ground import GroundDepth
@@ -404,7 +417,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         if any(draw.prepass for effect in self.effects for frame in effect.source.frames for draw in frame):
             lit.add_prepass(self._prepasses, keyed=True)
         self._down: list[int] = []
-        if any(draw.flat for effect in self.effects for frame in effect.source.frames for draw in frame):
+        if any(needs_downsample(effect.source) for effect in self.effects):
             self._down_target()
             lit.add(self.at, self._sampled, segment=rule["flat"]["down"]["segment"])
         self._haze: dict = {}
@@ -422,7 +435,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         effects, old = tuple(effects), self.effects
         if len(effects) != len(old) or any(
                 new.source.game != held.source.game or new.source.rule != held.source.rule
-                or new.source.ground_depth != held.source.ground_depth for new, held in zip(effects, old)):
+                or new.source.ground_depth != held.source.ground_depth or new.source.checkerboard != held.source.checkerboard
+                for new, held in zip(effects, old)):
             return False
         if sum(effect.lights for effect in effects) > self.capacity or _passes_of(effects) != self._plan:
             return False
@@ -711,10 +725,6 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         at = next(variable.byte_offset for variable in layout.variables if variable.name == held["scale"])
         return bytes(with_words(bytearray(draw.constant), layout, {held["member"]: flat_stretch(
             held, self.lit.scene.size, np.frombuffer(draw.constant, np.float32, 1, at)[0])}))
-
-    def _down_target(self) -> tuple[int, int]:
-        held, lit = self.rule["flat"]["down"], self.lit
-        return lit.scaled_target(self.number, held["segment"], lit.phase_targets(self.number)[0][0], held["scale"])
 
     def _sampled(self) -> list[int]:
         self._sized()

@@ -116,6 +116,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         if version == 5571972:
             _wilds_forward(rules["draw"])
             _wilds_ribbons(rules["draw"])
+            _wilds_post(rules)
             rules["unplaced"] = [name for name in rules["unplaced"] if name != "PtLightningBranchAction"]
             # The SolidExp master family (PrimitiveSolidMaterialExpensive)
             # carries its own GBuffer and forward programs. It has no DD2
@@ -196,6 +197,35 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
                 "programs": [None, None], "overrides": {"TypeGpuRibbonFollow": ["ApplyRibbonLayout", None]}}
             vortexel.register(rules)
     return rules
+
+
+def _wilds_post(rules: dict) -> None:
+    draw, gpu = rules["draw"], rules["draw"]["gpu"]
+    # A regular RGB scene and a reduced scene are distinct inputs. As for
+    # 2D particles, take the smaller image before the refractive draws.
+    draw["flat"]["down"]["pack"] = "natives/stm/systems/shader/system.sdf.250206176"
+    draw["down_item"] = "LuminanceBleed"
+    rules["constant"]["update"]["LuminanceBleed"] = [
+        ["float", "cbLumaBleed", 0, "bleed"], ["float", "cbLumaSlide", 0, "slide"],
+        ["float", "cbLumaScale", 0, "colorScaler"], ["float", "cbLumaBias", 0, "colorBias"],
+        ["float", "cbLumaTexelScale", 0, "texelScaler"]]
+    # Sub 1 is the only LuminanceBleed mode in Wilds stock data. Other
+    # modes still need their own sampling and ordering verified.
+    for entry in draw["subs"]["refused"]:
+        if entry[1] == ["word", "108", "3800000"]:
+            entry[1] = ["word", "108", "3000000"]
+    bleed = ["LuminanceBleed", ["in", "type", [1]], 13]
+    draw["subs"]["order"].insert(0, bleed)
+    gpu["subs"][:0] = [bleed, [None, ["all", ["bit", "f8", 2], ["bit", "f8", 27]], 22],
+                       [None, ["bit", "f8", 2], 13]]
+    gpu["bindings"].update(primSceneTex="scene", primDownSampleTex="down")
+    gpu["unbuilt"] = [row for row in gpu["unbuilt"] if row[-1] not in ("LuminanceBleed", "Distortion")]
+    gpu["refused"].append(["LuminanceBleed", ["any", ["kind", [22]], ["not", ["in", "type", [1]]]],
+                           "LuminanceBleed: no supported program for this GPU primitive or sampling stage"])
+    # The Wilds packs have no SSR set. Applying DD2's offset to Distortion
+    # (29/30) would select the lighting atlas pass (33/34).
+    gpu["ssr"][2:] = [0, 0]
+    next(case for case in gpu["cases"] if case["when"] == [["vfx10", 2]])["blend_suffix"] = "_TextureBlend"
 
 
 def _wilds_ribbons(draw: dict) -> None:

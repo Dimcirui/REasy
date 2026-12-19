@@ -54,6 +54,7 @@ class EffectDraw:
     over: bool = False
     haze: bool = False
     top_index: int = -1
+    down: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +78,7 @@ class GpuDraw:
     front: bool = False
     sub: int = 0
     top_index: int = -1
+    down: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -817,15 +819,15 @@ def ribbon_drawn(run, packs: Packs, emitters: dict, part: str) -> EffectDraw | N
                           textures, b"", lights, temporal_, indices=indices, material=mdf, rows=rows, user=user,
                           layer=solid_layer(motion, rule["material"]), stride=stride, sorting=mode, order=order)
     pack, program, textures, precalc, lit_target = programmed(motion, packs, key)
-    layer = ""
+    options = dissolved(motion, rule)
     if passes(rule["under"]["test"], {}, motion.words):
-        layer = rule["under"]["layer"]
+        options["layer"] = rule["under"]["layer"]
         textures += tuple(rule["under"]["textures"].items())
     elif "early_ribbon" in rule and passes(rule["early_ribbon"], {}, motion.words):
-        layer = "early"
+        options["layer"] = "early"
     return EffectDraw(run.track.index, pack, program, 0, vertices, bytes(motion.constant.data), columns, header,
                       textures, b"", lights, temporal_, precalc, lit_target, indices, stride=stride, sorting=mode,
-                      order=order, layer=layer, **dissolved(motion, rule))
+                      order=order, **options)
 
 
 def programmed(motion, packs: Packs, key: int) -> tuple[str, int, tuple, int, bool]:
@@ -872,7 +874,8 @@ def gpu_drawn(run, packs: Packs) -> GpuDraw:
     cutting = cut is not None and cut["item"] in held and held[cut["item"]][cut["flag"]]
     case = next(case for case in rule["cases"] if all(word(vs, member) >> low & 1 for member, low in case["when"]))
     index = case["depth"] if word(vs, rule["depth"][0]) >> rule["depth"][1] & 1 else case["flat"]
-    index += case["blend"] * (word(vs, rule["blend"][0]) >> rule["blend"][1] & 1)
+    blend = word(vs, rule["blend"][0]) >> rule["blend"][1] & 1
+    index += case["blend"] * blend
     name, early, low, high = rule["ssr"]
     index += (low if index < early else high) * bool(vs.inputs[name])
     held = sequence_texture(vs.uvs, motion.words[texture["word"]] >> texture["low"] & 0xFF)
@@ -881,7 +884,10 @@ def gpu_drawn(run, packs: Packs) -> GpuDraw:
     gate, bit = light["gate"]
     lighting = kind["lighting"][bool(vs.inputs[light["fog"]])] if word(vs, gate) >> bit & 1 else ""
     flag, low = rule["sort"]["flag"]
-    return GpuDraw(run.track.index, cut["pack"] if cutting else kind["pack"], kind["names"][index],
+    program = kind["names"][index]
+    if blend and "blend_suffix" in case:
+        program += case["blend_suffix"]
+    return GpuDraw(run.track.index, cut["pack"] if cutting else kind["pack"], program,
                    cut["vertices"] if cutting else rule["vertices"], min(device.capacity * device.per, kind["most"]),
                    bytes(vs.data[:rule["size"]]), ((texture["slot"], path),),
                    tuple(zip(cut["tables"], packs.cutouts(vs.uvs))) if cutting else (), lighting,
@@ -971,9 +977,10 @@ def frame_draws(runs, packs: Packs, refused: dict, emitters: dict,
             continue
         record = bytes(motion.material.data) if len(out) > counts[0] else b""
         sort = sort_inputs(motion, rule, record, emitter.owner) | {"top_index": run.track.top_index}
+        down = rule.get("down_item") in motion.constant.items
         for held, start, subs in zip((out, gpus), counts, (() if emitter.flat else rule["subs"]["order"],
                                                            rule["gpu"]["subs"])):
-            held[start:] = [replace(made, **sort, **sub_of(motion, subs)) for made in held[start:]]
+            held[start:] = [replace(made, down=down, **sort, **sub_of(motion, subs)) for made in held[start:]]
         if record:
             key = int.from_bytes(record[:8], "little")
             marks = {name: bool(key >> bit & 1) for name, bit in rule["order"]["keys"].items()}

@@ -311,6 +311,9 @@ class Emitter:
             self.approximations.append("TypeLightningExpensive: no Attack_Enemy targets, cast misses")
         if self.motion is not None and "early_ribbon" in motion.rules.get("draw", {}):
             draw = motion.rules["draw"]
+            if draw.get("down_item") in items:
+                self.approximations.append("LuminanceBleed: 1/8 scene sample after opaque draws, "
+                                           "lit CPU variants may skip sampling")
             if matches(draw["under"]["test"], {}, self.motion.words):
                 self.approximations.append("underWater: underwater layer without scene water")
             elif matches(draw["early_ribbon"], {}, self.motion.words):
