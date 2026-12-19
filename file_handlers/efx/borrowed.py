@@ -115,6 +115,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         if version == 5571972:
             _wilds_forward(rules["draw"])
+            _wilds_ribbons(rules["draw"])
             rules["unplaced"] = [name for name in rules["unplaced"] if name != "PtLightningBranchAction"]
             # The SolidExp master family (PrimitiveSolidMaterialExpensive)
             # carries its own GBuffer and forward programs. It has no DD2
@@ -197,6 +198,20 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
     return rules
 
 
+def _wilds_ribbons(draw: dict) -> None:
+    # The Wilds list has real holders for these flags on regular ribbons.
+    # RibbonDefault / RibbonNoSoft write forward colour with blending and no
+    # depth writes. Never feed those outputs into deferred normal/albedo MRTs.
+    plain = ["all", draw["ribbons"]["kinds"], ["not", draw["material"]["ribbons"]], ["not", ["kind", [11]]]]
+    subs = draw["subs"]
+    draw["early_ribbon"] = ["all", plain, subs["plain"][1]]
+    subs["plain"][1] = ["all", subs["plain"][1], ["not", plain]]
+    draw["under"]["test"] = ["any", draw["under"]["test"], ["all", plain, ["bit", "10c", 6]]]
+    for entry in subs["refused"]:
+        if entry[1] == ["all", ["bit", "10c", 6], ["not", ["kind", [1, 10, 11]]]]:
+            entry[1] = ["all", entry[1], ["not", plain]]
+
+
 def _wilds_forward(draw: dict) -> None:
     # MaterialShadingType.Forward (17), e.g. VFX_RoughTransparent_D. The CPU
     # stage table already assigns it to segment 8, just after the colour copy.
@@ -211,6 +226,10 @@ def _wilds_forward(draw: dict) -> None:
               for flags, names in mesh["pipelines"]["16"]["0"].items()}
     mesh["pipelines"]["17"] = dict.fromkeys(("0", "1", "4"), direct)
     forward = ["in", mesh["shading"], [17]]
+    # Forward carries its own scene lighting. These masters expose no
+    # particle-atlas or per-pixel particle-lighting pass (slots 14 / 12).
+    for test in ("lit", "perpixel"):
+        mesh[test][1] = ["all", ["not", forward], mesh[test][1]]
     gpu["layers"].insert(0, [forward, "transparent"])
     gpu["stages"]["transparent"].insert(0, [forward, 8])
     gpu["slots"]["transparent"].insert(0, [forward, 0, 1])

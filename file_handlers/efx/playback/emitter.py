@@ -12,7 +12,7 @@ lazy from file_handlers.uvs.uvs_file import UvsFile
 lazy from ..motion.engine import Motion
 lazy from ..motion.gpu import Items
 lazy from ..motion.node import NodeChain
-lazy from ..motion.words import first_material
+lazy from ..motion.words import first_material, passes as matches
 
 from ..errors import EfxFormatError
 from ..rules import timeline_rules
@@ -309,6 +309,12 @@ class Emitter:
             self.approximations.append("PtLightningBranchAction: estimated arc position, alpha trigger and rotation")
         if getattr(self.motion, "skip_bolt_ground", False):
             self.approximations.append("TypeLightningExpensive: no Attack_Enemy targets, cast misses")
+        if self.motion is not None and "early_ribbon" in motion.rules.get("draw", {}):
+            draw = motion.rules["draw"]
+            if matches(draw["under"]["test"], {}, self.motion.words):
+                self.approximations.append("underWater: underwater layer without scene water")
+            elif matches(draw["early_ribbon"], {}, self.motion.words):
+                self.approximations.append("drawGBuffer: blended ribbon drawn early in forward pass")
         if packing and packing.get("borrower") == 5571972:
             if items.get("MeshEmitter", {}).get("syncEmissionWithPartsEnabled"):
                 self.approximations.append("MeshEmitter: all owner parts assumed enabled")
@@ -324,6 +330,9 @@ class Emitter:
         if self.motion is not None and motion.rules.get("borrower") == 5571972 and self.materials is not None:
             if self.motion.words["10c"] & 0x4000 and any(k in items for k in motion.rules["words"]["material"]["types"]):
                 self.approximations.append("Solid material: forward lighting without scene DPGI")
+            mesh = motion.rules["draw"]["mesh"]
+            if mesh["item"] in items and self.motion.constant.inputs.get(mesh["shading"]) == 17:
+                self.approximations.append("Forward mesh: no DPGI or particle lighting, scene copy without blur")
         if self.motion is not None and motion.rules.get("borrower") == 5571972 and "PtVortexelWind" in items:
             if self.device is not None and self.item_buffer.wind is not None:
                 self.approximations.append("PtVortexelWind: uniform wind")

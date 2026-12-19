@@ -817,9 +817,15 @@ def ribbon_drawn(run, packs: Packs, emitters: dict, part: str) -> EffectDraw | N
                           textures, b"", lights, temporal_, indices=indices, material=mdf, rows=rows, user=user,
                           layer=solid_layer(motion, rule["material"]), stride=stride, sorting=mode, order=order)
     pack, program, textures, precalc, lit_target = programmed(motion, packs, key)
+    layer = ""
+    if passes(rule["under"]["test"], {}, motion.words):
+        layer = rule["under"]["layer"]
+        textures += tuple(rule["under"]["textures"].items())
+    elif "early_ribbon" in rule and passes(rule["early_ribbon"], {}, motion.words):
+        layer = "early"
     return EffectDraw(run.track.index, pack, program, 0, vertices, bytes(motion.constant.data), columns, header,
                       textures, b"", lights, temporal_, precalc, lit_target, indices, stride=stride, sorting=mode,
-                      order=order, **dissolved(motion, rule))
+                      order=order, layer=layer, **dissolved(motion, rule))
 
 
 def programmed(motion, packs: Packs, key: int) -> tuple[str, int, tuple, int, bool]:

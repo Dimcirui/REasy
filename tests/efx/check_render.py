@@ -61,6 +61,17 @@ class RenderTests(unittest.TestCase):
             self.assertGreater(image["pixels"]["pixels_off_border"], 20)
             self.assertEqual(image["draws"], {"draws": 1, "gpu_draws": 0, "mesh_draws": 0})
 
+    def test_wilds_ribbon_layers(self):
+        for stem, index, layer in (("11_gm265_000_01", 1, "early"), ("11_npc_ryunyu_000", 1, "under")):
+            self.stock.load(self.stock.named(stem))
+            sample, = self.session.trace("x", index, [9])["samples"]
+            self.assertEqual(sample["draws"][0]["layer"], layer)
+            result = self.render(index, [9], fit="all", yaw=20, pitch=-30)
+            self.assertGreater(result["images"][0]["pixels"]["pixels_off_border"], 20)
+            self.assertTrue(result["tracks"][0]["status"]["approximations"])
+            self.session.close("x")
+            self.session.app().processEvents()
+
     def test_unbuilt_solo(self):
         self.stock.load(self.stock.named("11_it01_902"))
         result = self.session.render("x", [3], self.temp.name, size=(640, 360), only=[7], scene={"wind": None})

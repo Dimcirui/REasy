@@ -393,10 +393,14 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             lit.add_start(partial(self._frame, None, "gbuffer"), keyed=True)
         if "solid" in layers:
             lit.add(self.at, lambda: keyed_steps([(True, self._frame(None, "solid"))]), inside=True)
+        if "early" in layers:
+            lit.add(self.at, lambda: keyed_steps([(True, self._frame(None, "early"))]), inside=True)
         if "under" in layers:
-            before = next(index for index, item in enumerate(lit.catalog.passes)
-                          if item.role == rule["under"]["before"])
-            lit.add((before - 1, -1), lambda: keyed_steps([(True, self._frame(None, "under"))]))
+            # DD2 runs the underwater layer before solid blur. Wilds goes
+            # straight from subsurface blur into forward, with no solid blur.
+            after = next((index - 1 for index, item in enumerate(lit.catalog.passes)
+                          if item.role == rule["under"]["before"]), self.at[0])
+            lit.add((after, -1), lambda: keyed_steps([(True, self._frame(None, "under"))]))
         if any(draw.prepass for effect in self.effects for frame in effect.source.frames for draw in frame):
             lit.add_prepass(self._prepasses, keyed=True)
         self._down: list[int] = []
@@ -484,7 +488,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         steps = [(flat_priority(self.rule, draw) if draw.flat else priority, held) for draw, priority, (_, held)
                  in zip(drawn, self._priorities(drawn), made)]
         held = {draw.layer for draw in self._now[1].values()}
-        first = next((name for name in ("under", "solid") if name in held), "")
+        first = next((name for name in ("under", "solid", "early") if name in held), "")
         if self._unlit:
             # Without the particle lighting pass the lit draws would read lighting that was never written: they
             # are left out, and the effect's other draws still show.

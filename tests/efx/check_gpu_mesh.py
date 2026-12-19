@@ -121,6 +121,11 @@ class MeshTests(unittest.TestCase):
         self.assertGreater(light["pixels"]["max_border_delta"], dark["pixels"]["max_border_delta"])
         self.assertGreater(light["pixels"]["pixels_off_border"], 0)
 
+    def test_forward_has_own_lighting(self):
+        out = self.visible("11_evc0009_50_023", 23, [3, 8, 15])
+        self.assertTrue(any("DirectForward" in p["name"] for p in out["prepared_programs"]))
+        self.assertTrue(any("no DPGI" in info for info in out["tracks"][0]["status"]["approximations"]))
+
     def test_moving_trails(self):
         for stem, index in (("11_em0082_00_005", 7), ("11_em0151_00_211", 1)):
             self.visible(stem, index, [3, 10, 19], {"owner": {0: [-2, 0, 0], 20: [2, 1, 0]}})

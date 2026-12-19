@@ -271,3 +271,10 @@ CPU 返回 `serial`、`world`、寿命、UV 序列状态和运动记录。`field
 - 复用 DD2 的随机流、分支数量和实例池。Wilds 按弧长在相邻控制点间插值，沿用粒子变换并响应 `ignoreParticleRotation`。明暗过渡根据 `RibbonAcRiDefault` 顶点和像素程序推导。**采样顺序、触发条件与方向继承尚无原生数值对照**。目前触发采用控制点颜色 alpha、过渡、粒子颜色和 Blink 等倍率的乘积。渐隐处可能达不到阈值。例 `11_em0100_51_701` 第 19 轨 sample 0 在 0.74805 处达不到 1.0，前 96 帧未触发。
 - 指定 `Attack_Put`、`Attack_Enemy` 的类型 2 走无敌人时的未命中路径，地板不会冒充敌人。需要重新编译 `fastparticles`（`BOLT_FILTER`），旧二进制仍报告此项受限。其他未实现的碰撞过滤继续报告。
 - `tests/efx/check_lightning.py` 覆盖即时、延迟、槽位复用、旋转、边界和过滤。239 个含 `TypeLightningExpensive` 的原作文件，sample 0 前 24 帧播放无文件异常。737 轨均通过模拟构建，其中 232 轨带分支，181 轨有粒子，177 轨在该窗口内产生至少一个子粒子。此轮仍有 3 个主干被水下绘制条件拒绝。
+
+## Ribbon 绘制阶段与 Forward 网格
+
+- Wilds 的 `RibbonNoSoft` 和 `RibbonDefault` 输出混合颜色，深度写入关闭。普通 Ribbon 勾 `drawGBuffer` 的样本仍引用这类程序。预览把它们放在 Forward 较早时段，保留已有几何和混合状态。`efx_trace` 会显示 `layer="early"`，并标注近似。材质粒子原有的 G-buffer 路径不变。
+- `underWater` 用水下层和相同的深度占位。DD2 在实体模糊前插入这一步。Wilds 离线管线从次表面模糊直接进入 Forward，因此在其间插入，避免等待不存在的阶段。没有模拟水面折射与体积吸收。
+- 着色类型 17 的网格即使启用粒子灯光，也使用主材质提供的 `DirectForwardStaticVfx` 及其变体。`VFX_RoughTransparent_D` 没有单独的粒子光照槽。`11_em0162_00_064` 第 1 轨关闭 `particleLighting`、`enableLighting` 和 `enableFog`，相同机位第 5、12、20、30 帧 RGB 差异均为零。不能根据这一预览断定这些开关在游戏中无效。
+- 这批原先被拒绝的轨道中，`drawGBuffer` 93 条、水下 24 条和 Forward 34 条均能构建绘制命令，前 12 帧分别有 93、14、32 条有粒子。已查像素的例子包括 `11_gm265_000_01` 第 1 和 5 轨、`11_npc_ryunyu_000` 第 1 轨、`11_em0046_00_504` 第 4 轨和 `11_evc0009_50_023` 第 23 轨。
