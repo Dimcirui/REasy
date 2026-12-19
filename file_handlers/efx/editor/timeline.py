@@ -254,6 +254,7 @@ def _timeline(effect, *given, **named) -> Timeline:
         packs.rule = packs.rule | {"perpixel": packs.rule["perpixel"] | {"atlas": False}}
     subscene = named.pop("subscene_sources", ())
     wind = named.pop("wind_sources", ())
+    colliders = named.pop("collider_sources", ())
     if paths := named.pop("fluid_sources", ()):
         streams = {}
         for label, source in source_effects(effect, paths, named["files"]):
@@ -291,6 +292,13 @@ def _timeline(effect, *given, **named) -> Timeline:
                                camera_shake=False, packs=None)
         named["wind_inputs"] = wind_frames(
             (label, _timeline(source, *given, **options)) for label, source in wind_sources(wind, named["files"]))
+    if colliders and named.get("dynamic_colliders", True):
+        from ..motion.linked import collider_frames, collider_sources
+        options = named | dict(early=None, prepared=None, observe=None, decal_source=None, fluid_inputs=None,
+                               subscene_draws=(), light_scale=None, clusters=False, radial_blur=False,
+                               camera_shake=False, wind_inputs=None, colliders=(), packs=None)
+        named["collider_inputs"] = collider_frames(
+            (label, _timeline(source, *given, **options)) for label, source in collider_sources(colliders, named["files"]))
     if parameters:
         from ..playback.parameters import curves
         named["parameter_curves"] = curves(effect, parameters)
@@ -784,6 +792,8 @@ class TimelinePanel(QWidget):
             fluid_sources=self.state.fluid_sources if staged else (),
             subscene_sources=self.state.subscene_sources if staged else (),
             local_wind=self.state.local_wind, wind_sources=self.state.wind_sources if staged else (),
+            dynamic_colliders=staged and self.state.dynamic_colliders,
+            collider_sources=self.state.collider_sources if staged else (), colliders=self.state.colliders if staged else (),
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,
             mesh=mesh, early=early),

@@ -1,4 +1,4 @@
-"""Wilds Vortexel item records and the preview's static, planar collision volume."""
+"""Wilds Vortexel item records and the preview's planar brick tree."""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def bindings(resident, height: float | None) -> dict:
     y = height or 0.0
     constants = struct.pack("<4f3fI4I8i", -half, y - rise, -half, VOXEL, half, y + rise, half, 3,
                             width, ROWS, width, 0, 0, 0, 0, 0, width * 7 - 1, ROWS * 7 - 1, width * 7 - 1, 0)
-    # There are no dynamic primitives or inter-particle pairs on this stage.
+    # A dynamic packet can override the item tree and primitive bindings per tick.
     empty = resident.buffer(bytes(16))
     return {"cbVortexel": resident.buffer(constants, 1),
             "cbVortexelPhysics": resident.buffer(struct.pack("<If2I", 0, VOXEL, 0, 0), 1),

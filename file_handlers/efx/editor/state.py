@@ -47,6 +47,8 @@ class EditorState(QObject):
         self.wind = (0.0, 0.0, 0.0)
         self.local_wind = True
         self.wind_sources = ()
+        self.dynamic_colliders = True
+        self.collider_sources = self.colliders = ()
         self.stable_slots = False
         self.collision_stencil = 0
         self.collision_material = None

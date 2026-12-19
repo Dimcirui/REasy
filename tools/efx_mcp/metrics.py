@@ -45,7 +45,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
              solid=None, fluid_sources=(), enabled_parts=None, point_clouds=None, enemy=None, groups=None, decals=False,
              subscene_sources=(), light_scale=None, parameters=None, local_wind=True, wind_sources=(), indirect=None,
              particle_atlas=True, clusters=False, cluster_origin="authored", radial_blur=False, camera_shake=False,
-             collision_material=None):
+             collision_material=None, dynamic_colliders=True, colliders=(), collider_sources=()):
     """REasy's own Timeline for this document, as the editor's Stage builds it."""
     from file_handlers.efx.editor.library import Library
     from file_handlers.efx.editor.timeline import _timeline
@@ -65,6 +65,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
                      mesh=mesh, joints=cast, prepared=prepared, stable_slots=stable_slots,
                      collision_stencil=collision_stencil, solid=solid, fluid_sources=fluid_sources,
                      collision_material=collision_material,
+                     dynamic_colliders=dynamic_colliders, colliders=colliders, collider_sources=collider_sources,
                      subscene_sources=subscene_sources, local_wind=local_wind, wind_sources=wind_sources,
                      enabled_parts=enabled_parts, point_clouds=point_clouds, enemy=enemy, groups=groups,
                      parameters=parameters, indirect=indirect, particle_atlas=particle_atlas,

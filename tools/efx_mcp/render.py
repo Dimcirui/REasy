@@ -293,6 +293,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_material = state.collision_material
         previous_sources = state.fluid_sources
         previous_wind = state.local_wind, state.wind_sources
+        previous_colliders = state.dynamic_colliders, state.collider_sources, state.colliders
         previous_subscene = state.subscene_sources
         previous_solid = state.solid
         previous_enemy = state.enemy
@@ -326,6 +327,8 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.collision_material = setup["collision_material"]
             state.fluid_sources = setup.get("fluid_sources", ())
             state.local_wind, state.wind_sources = setup["local_wind"], setup.get("wind_sources", ())
+            state.dynamic_colliders = setup["dynamic_colliders"]
+            state.collider_sources, state.colliders = setup.get("collider_sources", ()), setup["colliders"]
             state.subscene_sources = setup.get("subscene_sources", ())
             state.solid = setup["solid"]
             state.enemy = setup["enemy"]
@@ -364,6 +367,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.collision_material = previous_material
             state.fluid_sources = previous_sources
             state.local_wind, state.wind_sources = previous_wind
+            state.dynamic_colliders, state.collider_sources, state.colliders = previous_colliders
             state.subscene_sources = previous_subscene
             state.solid = previous_solid
             state.enemy = previous_enemy

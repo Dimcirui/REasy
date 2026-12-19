@@ -39,6 +39,23 @@ def wind_frames(links):
     return frames
 
 
+def collider_sources(paths, load):
+    from ..playback.selection import payloads
+    for label, source in sources(paths, load, "collider"):
+        if source.version != 5571972 or not any(it.type == "VortexelCollider" for _, effect in payloads(source)
+                                                for row in effect.emitters for it in row.items):
+            raise EfxFormatError(f"collider source {label} needs a Wilds VortexelCollider")
+        yield SourceEffect(label, source)
+
+
+def collider_frames(links):
+    frames = {}
+    for label, timeline in links:
+        for tick, rows in timeline.collider_sources.items():
+            frames.setdefault(tick, []).extend(replace(row, source=label) for row in rows)
+    return frames
+
+
 def subscenes(paths, load):
     for label, source in sources(paths, load, "subscene"):
         if source.version != 5571972 or not any(it.type == "DrawSubscene" for row in source.emitters

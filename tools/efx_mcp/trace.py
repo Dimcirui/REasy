@@ -257,6 +257,10 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if emitter is not None and (bodies := emitter.collider_field) is not None:
+            row["vortexel_colliders"] = dict(sources=[b.summary() for b in bodies.active], skipped=bodies.dropped)
+            if emitter.collider_source is not None:
+                row["vortexel_colliders"]["next"] = [b.summary() for b in bodies.pending if b.top_index == index]
         if emitter is not None and (field := emitter.wind_field or emitter.source_field) is not None:
             wind_packets[now] = field.packet
             row["wind_field"] = dict(sources=[v.summary() for v in field.active], skipped=field.dropped)

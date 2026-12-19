@@ -323,7 +323,16 @@ class Emitter:
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
         self.wind_source = self.wind_field = self.source_field = None
+        self.collider_source = self.collider_field = None
         if self.motion is not None and motion.rules.get("borrower") == 5571972:
+            if "VortexelCollider" in items:
+                if motion.collider_field is None or gpu:
+                    self.approximations.append("VortexelCollider: dynamic colliders disabled or source unsupported")
+                else:
+                    self.collider_source = items["VortexelCollider"]
+                    self.collider_field = motion.collider_field
+                    self.collider_field.producing = True
+                    self.approximations.append("VortexelCollider: estimated primitive transform and velocity next tick")
             if "VortexelWindEmitter" in items:
                 if motion.wind_field is None or gpu:
                     self.approximations.append("VortexelWindEmitter: local wind disabled or source unsupported")
@@ -413,6 +422,7 @@ class Emitter:
                     self.approximations.append("MeshEmitterExpression: dispatch values estimated from field names")
             for name in ("PtVortexelPhysics", "PtVortexelPhysicsSimple", "PtVortexelSnap"):
                 if name in items:
+                    self.collider_field = motion.collider_field
                     surface = "flat ground" if motion.world is not None and items[name]["collideBrickTree"] else "no ground"
                     self.approximations.append(f"{name}: {surface}, no dynamic colliders")
                     if items[name].get("interactParticle"):
@@ -683,7 +693,8 @@ class Emitter:
             self.device.update(self.item_buffer.buffer(), self.item_buffer.constants, seed,
                                0 < count < 1 << 31 and not finishing, self.item_buffer.coprocess,
                                None if self.materials is None else self.materials.block(), self.item_buffer.trail,
-                               self.item_buffer.deformed, None if self.wind_field is None else self.wind_field.packet)
+                               self.item_buffer.deformed, None if self.wind_field is None else self.wind_field.packet,
+                               None if self.collider_field is None else self.collider_field.packet)
         return self.aged(step, first)
 
     def reject_listener(self, reason) -> None:

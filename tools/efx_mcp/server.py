@@ -93,6 +93,22 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
     "wind_sources": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
                      "description": "Extra independent Wilds EFX with VortexelWindEmitter. Resource paths, "
                      "pak:// names or doc:// names. Only the wind volumes are shared."},
+    "dynamic_colliders": {"type": "boolean", "description": "Apply Wilds VortexelCollider volumes and test "
+                          "colliders to rigid, simple and snap GPU particles. On by default."},
+    "collider_sources": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
+                         "description": "Wilds VortexelCollider EFX resource paths, pak:// or doc:// names. "
+                                        "Use the same owner and joints. Only the previous tick's bodies are shared."},
+    "colliders": {"type": "array", "maxItems": 128,
+                  "description": "Fixed Vortexel shapes in world space. Center defaults to the origin. "
+                                 "Optional group 0..3 and xyzw rotation. Box size is full XYZ, sphere needs radius, "
+                                 "capsule uses radius and Y axis length between cap centers.",
+                  "items": {"type": "object", "required": ["shape"], "additionalProperties": False, "properties": {
+                      "shape": {"type": "string", "enum": ["box", "sphere", "capsule"]},
+                      "group": {"type": "integer", "minimum": 0, "maximum": 3},
+                      "center": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                      "rotation": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+                      "size": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                      "radius": {"type": "number"}, "length": {"type": "number"}}}},
     "collision_material": {"type": ["string", "null"],
                            "description": "Wilds PtCollisionInfluence estimate for ground and triangles. Use a group "
                                           "from trace.collision_influence, e.g. Water, Sand, Soil, or #xxxxxxxx. "

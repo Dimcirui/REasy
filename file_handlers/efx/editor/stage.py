@@ -243,6 +243,12 @@ class StagePanel(QWidget):
             local_wind.setToolTip(self.tr("Apply the previous tick's VortexelWindEmitter volumes to wind particles."))
             local_wind.toggled.connect(self._local_wind)
             menu.addAction(self.tr("Wind sources…"), self._wind_sources)
+            dynamic = menu.addAction(self.tr("Dynamic Vortexel collisions"))
+            dynamic.setCheckable(True)
+            dynamic.setChecked(self.state.dynamic_colliders)
+            dynamic.toggled.connect(self._dynamic_colliders)
+            menu.addAction(self.tr("Collider sources…"), self._collider_sources)
+            menu.addAction(self.tr("Test colliders…"), self._colliders)
             menu.addAction(self.tr("Effect groups…"), self._effect_groups)
             menu.addAction(self.tr("External parameters…"), self._parameters)
             menu.addAction(self.tr("Subscene sources…"), self._subscene_sources)
@@ -483,22 +489,51 @@ class StagePanel(QWidget):
         self.state.staging.emit()
 
     def _wind_sources(self):
-        from ..errors import EfxFormatError
         from ..motion.linked import wind_sources
-        text, ok = QInputDialog.getMultiLineText(
-            self, self.tr("Wind sources"),
-            self.tr("Wilds EFX resource paths with VortexelWindEmitter, one per line.\n"
-                    "Enable Local wind emitters to include these volumes. Clear to use this file alone."),
-            "\n".join(self.state.wind_sources))
+        self._volume_sources(self.tr("Wind sources"), self.tr(
+            "Wilds EFX resource paths with VortexelWindEmitter, one per line.\n"
+            "Enable Local wind emitters to include these volumes. Clear to use this file alone."),
+            "wind_sources", wind_sources)
+
+    def _dynamic_colliders(self, enabled):
+        self.state.dynamic_colliders = enabled
+        self.state.staging.emit()
+
+    def _collider_sources(self):
+        from ..motion.linked import collider_sources
+        self._volume_sources(self.tr("Collider sources"), self.tr(
+            "Wilds EFX resource paths with VortexelCollider, one per line.\n"
+            "Enable Dynamic Vortexel collisions to apply them. Clear to use this file alone."),
+            "collider_sources", collider_sources)
+
+    def _volume_sources(self, title, prompt, key, validate):
+        from ..errors import EfxFormatError
+        text, ok = QInputDialog.getMultiLineText(self, title, prompt, "\n".join(getattr(self.state, key)))
         if not ok:
             return
         paths = tuple(dict.fromkeys(p.strip() for p in text.splitlines() if p.strip()))
         try:
-            tuple(wind_sources(paths, self.state.library.effect))
+            tuple(validate(paths, self.state.library.effect))
         except EfxFormatError as error:
             self.state.refused.emit(str(error))
             return
-        self.state.wind_sources = paths
+        setattr(self.state, key, paths)
+        self.state.staging.emit()
+
+    def _colliders(self):
+        from ..motion.vortexel_colliders import static_bodies
+        text, ok = QInputDialog.getMultiLineText(
+            self, self.tr("Test colliders"), self.tr(
+                'World-space JSON array. Example [{"shape":"sphere","center":[0,0,0],"radius":1,"group":0}]\n'
+                'Use size [x,y,z] for box, radius and length for capsule. Optional rotation [x,y,z,w].'),
+            json.dumps([body.config() for body in self.state.colliders], indent=2))
+        if not ok:
+            return
+        try:
+            self.state.colliders = static_bodies(json.loads(text) if text.strip() else [])
+        except ValueError as error:
+            self.state.refused.emit(str(error))
+            return
         self.state.staging.emit()
 
     def _subscene_sources(self):

@@ -62,7 +62,8 @@ def inputs(version, scene=None):
                 "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds",
                 "groups", "parameters", "decals", "lights", "light_scale", "subscene_sources",
                 "local_wind", "wind_sources", "indirect", "particle_atlas", "clusters", "cluster_origin",
-                "radial_blur", "camera_shake", "collision_material")
+                "radial_blur", "camera_shake", "collision_material", "dynamic_colliders", "collider_sources",
+                "colliders")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
@@ -109,7 +110,7 @@ def inputs(version, scene=None):
             raise ValueError("point_clouds requires a Wilds effect")
         clouds = PointClouds(scene["point_clouds"])
     linked, descriptions = {}, {}
-    for key in ("fluid_sources", "subscene_sources", "wind_sources"):
+    for key in ("fluid_sources", "subscene_sources", "wind_sources", "collider_sources"):
         if key not in scene:
             continue
         sources = scene[key]
@@ -128,6 +129,15 @@ def inputs(version, scene=None):
     if "enemy_triangles" in scene and not wilds:
         raise ValueError("enemy_triangles requires a Wilds effect")
     enemy = triangle_solid(scene["enemy_triangles"], "enemy_triangles") if "enemy_triangles" in scene else None
+    dynamic = scene.get("dynamic_colliders", wilds)
+    if type(dynamic) is not bool or "dynamic_colliders" in scene and not wilds:
+        raise ValueError("dynamic_colliders requires a Wilds effect and true or false")
+    colliders = ()
+    if "colliders" in scene:
+        from file_handlers.efx.motion.vortexel_colliders import static_bodies
+        if not wilds:
+            raise ValueError("colliders requires a Wilds effect")
+        colliders = static_bodies(scene["colliders"])
     surface = scene.get("collision_material")
     if "collision_material" in scene:
         from file_handlers.efx.motion.influence import material
@@ -177,12 +187,15 @@ def inputs(version, scene=None):
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
                  stable_slots=stable, collision_stencil=stencil, solid=solid, local_wind=local_wind, **linked,
                  collision_material=surface,
+                 dynamic_colliders=dynamic, colliders=colliders,
                  point_clouds=clouds, enemy=enemy, groups=groups, decals=decals, light_scale=scale if lights else None,
                  parameters=parameters, indirect=indirect, particle_atlas=atlas, clusters=clusters,
                  cluster_origin=origin, radial_blur=radial, camera_shake=shake, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"collision_material": surface} if surface is not None else {}),
+                 **({"colliders": scene["colliders"]} if colliders else {}),
+                 **({"dynamic_colliders": dynamic} if "dynamic_colliders" in scene else {}),
                  **({"enemy_triangles": scene["enemy_triangles"]} if enemy is not None else {}),
                  **({"groups": groups} if groups else {}),
                  **({"parameters": parameters} if parameters else {}),

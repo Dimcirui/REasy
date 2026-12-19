@@ -129,7 +129,7 @@ Wilds 的 `meshvfx` 使用单一的 `UpdateInstanceId`，每次派发一组 32 �
 
 ## Vortexel 静态碰撞与贴地
 
-Wilds 的 `coprocess.vsdf` 在 `EmitCS_Phase1` 和 `UpdateCS_Phase1` 后执行，贴地程序来自 `vortexelsnapcoprocess.vsdf`。`scene.ground` 控制静态地面高度，`null` 提供空场景。`collideBrickTree` 关掉时静态地面无效。没有动态碰撞体、武器或角色体积、粒子间碰撞，`interactParticle` 会在 `approximations` 里单列。`limits.lives` 记录独立时间线的限制，设备可实际回读贴地后的存活粒子。
+Wilds 的 `coprocess.vsdf` 在 `EmitCS_Phase1` 和 `UpdateCS_Phase1` 后执行，贴地程序来自 `vortexelsnapcoprocess.vsdf`。`scene.ground` 控制静态地面高度，`null` 关闭静态平面。`collideBrickTree` 关掉时静态地面无效。动态碰撞体见下文 `VortexelCollider`，`interactParticle` 会在 `approximations` 里单列。`limits.lives` 记录独立时间线的限制，设备可实际回读贴地后的存活粒子。
 
 | 属性 | 项号 | 字节数 | 逐粒子字节数 | 执行方式 |
 | --- | --- | --- | --- | --- |
@@ -904,3 +904,23 @@ Stage 选择 Collision material，或用 `scene.collision_material` 传入组名
 `fastparticles` 为这次实验给地面和三角形统一指定一种材质。从出生位置开始，按初始间隔、后续间隔扫过上次查询点到当前点，间隔为 0 时每次更新查询。球形检测可同步 `PtCollision` 半径。命中下一步对旋转速度和衰减基准、移动速度、重力加速度乘一次系数，保留已累积的下落速度。查询有独立状态，不消耗反弹次数。上述时序和作用位置都是离线估计，尚未验证游戏中的查询调度、`Effect_Water` 遮罩和分层地形。
 
 `tests/efx/check_influence.py` 覆盖表、缺组、无地面、三角形、球半径、重复对照与像素。实测 owner 高 1 m、样本 0，8 条都触发了接触，`11_it12_199` #1 到第 80 帧才生效。`11_it08_199` #3 第 30 帧穿过平面，第 31 帧应用 Water，X 速度约从 0.0616 降到 0.0308。固定相机 [1.925, −0.133, 1.22]，800×450、曝光 2、仅显示 #3，Water 原样重跑 4 帧差异为 0。换 Sand，第 30、31、32、34 帧分别有 0、0、1855、2780 个像素改变。
+
+## VortexelCollider 和移动挂点
+
+Wilds 的 `PtVortexelPhysics`、`PtVortexelPhysicsSimple` 和 `PtVortexelSnap` 可使用静态砖块之外的碰撞体。`scene.dynamic_colliders` 默认开启。`ground=null` 或 `collideBrickTree=0` 可隔离静态地面。Stage 的 Dynamic Vortexel collisions 可单独关掉动态分支。
+
+- 同文件的 `VortexelCollider` 自动参与。Stage 的 Collider sources 或 `scene.collider_sources` 可加独立的 EFX，沿用接收端的 owner 和 joints。MCP 也可传 `doc://body`，编辑打开的碰撞文件后直接重跑。只分享碰撞体，接收端不绘制来源文件。
+- Stage 的 Test colliders 和 `scene.colliders` 可直接指定固定物体。盒子用完整 XYZ 尺寸，球用半径，胶囊的 length 是两端球心沿局部 Y 的间距。可传 xyzw 四元数 rotation。group 的 0 到 3 对应 `collisionGroupMask` 的低四位。
+- `efx_trace` 和 `efx_compare` 的 `vortexel_colliders` 列出活动物体、来源、组、尺寸、姿态和速度。来源轨还返回下一次更新的 `next`。挂点缺失时退到 owner，记录 `missing_joints`。`collapsed_axis` 保留零缩放诊断。
+
+```json
+{"ground":null,"colliders":[{"shape":"box","center":[0,-0.5,0],"size":[2,1,2],"group":0}]}
+```
+
+从 `coprocess.vsdf` 和 `vortexelsnapcoprocess.vsdf` 核对了每个动态基元 32 字节、速度参数 12 字节。头部低 3 位为形状，接下来的 5 位给出组号。EFX 的 Box/Sphere/Capsule 0/1/2 分别写成着色器的 2/3/4。盒子带逆旋转和半尺寸，球带中心和半径，胶囊带两球心和半径。实际过滤、求交、法线、反弹或贴地由各自原始计算程序执行。Stage 回放也保存每次更新的输入。
+
+离线选择包括一个查询格，最多容纳 128 个物体，固定物体、本文件、外部文件依次进入，超出数量见 `skipped`。活动粒子的世界姿态从上一更新取得，线速度和角速度由相邻姿态按 60 Hz 估算，均乘 `velocityBias`。胶囊按局部 Y 对称展开，径向用 X、Z 缩放中较大者，长度为零按球处理。仅一条轴缩放为零时用另两轴恢复方向，厚度保持为零。没有执行游戏地图、角色动作和运行时空间树调度。
+
+本机 PAK 45 文件共 323 条顶层来源，逐文件前 12 帧、稳定槽、移动 owner 检查到 3,874 次存活采样，全部生成了 32+12 字节记录。原文件读写一致。89 条盒、56 条球、178 条胶囊中，3 条零长胶囊按球处理，14 条记录 Z 零缩放。
+
+`tests/efx/check_vortexel_colliders.py` 控制一颗起点 0.35 m、向下 6 m/s 的粒子。第 7 帧组不匹配时 Y 为 −0.35 m，三种形状的顶部都在 0 时简化物理为 0.2691 m。`11_em0001_00_collision` 副本只保留右脚对组 0 生效，移动 `R_Foot2` 使碰撞盒在 5 帧内抬升 0.12 m，读到速度约 1.44 m/s，第 7 帧 Y 为 0.4497 m。用 `11_it01_902` #7 副本将 `FadeByDepth` 近距调为 0.1 到 0.5 m，在 1.8 m 外拍摄。关闭碰撞后，第 1、3、4、6 帧的 480×270 截图分别改变 0、0、438、429 个像素。相同输入重跑、换成顶部同高的球均为零差异。这些是受控输入下的离线结果。

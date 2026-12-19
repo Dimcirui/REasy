@@ -159,7 +159,7 @@ class Device:
                 spec = rules["coprocessors"][name]
                 if spec.get("vortexel"):
                     pair = vortexel.programs(name, packed.fields)
-                    coprocessors.append({"programs": pair, "pack": spec["pack"],
+                    coprocessors.append({"programs": pair, "pack": spec["pack"], "vortexel": True,
                                          "views": vortexel.bindings(resident, height)})
                     continue
                 pair = next((pair for key, pair in spec.get("overrides", {}).items() if key in packed.fields),
@@ -468,10 +468,11 @@ class Run:
 
     def update(self, items: bytes, constants: bytes, seed: int | None, spawning: bool, coprocess: str | None,
                source: bytes | None = None, trail: bytes | None = None, deform: dict | None = None,
-               wind_packet=None, vs: bytes | None = None) -> None:
+               wind_packet=None, collider_packet=None, vs: bytes | None = None) -> None:
         scene, rules, field, mesh = self.scene, self.rules, self.field, self.mesh
         if self.taking:
-            self.inputs.append((items, constants, seed, spawning, coprocess, source, trail, deform, wind_packet))
+            self.inputs.append((items, constants, seed, spawning, coprocess, source, trail, deform, wind_packet,
+                                collider_packet))
         self.trail, self.seeded = trail, seed is not None
         if items != self.items:
             self.spent += [self.item_buffer] if self.item_buffer is not None else []
@@ -479,6 +480,7 @@ class Run:
         bound = self.buffers | {"ItemBuffer": self.item_buffer, "GpuEmitter": scene.buffer(constants, 0, 1)}
         if self.wind is not None:
             bound |= self.wind.views(wind_packet, self.spent)
+        dynamic = collider_packet.views(scene, self.spent) if collider_packet is not None else {}
         bound |= {name: bound[lent] for name, lent in rules.get("renamed", {}).items()}
         if self.contour is not None:
             self.deform(deform)
@@ -532,7 +534,8 @@ class Run:
             for spec in self.coprocessors if name in slots else ():
                 program = (None, coprocess)[slots[name]] if spec is field else spec["programs"][slots[name]]
                 if program is not None:
-                    self.dispatch(program, bound | spec["views"], (self.aligned // rules["group"], 1, 1), spec["pack"])
+                    views = spec["views"] | dynamic if spec.get("vortexel") and dynamic else spec["views"]
+                    self.dispatch(program, bound | views, (self.aligned // rules["group"], 1, 1), spec["pack"])
             if name == rules["update"][0] and self.collider is not None:
                 self.dispatch(self.collider, bound, pack=rules["collider"]["pack"])
         if self.ribbon is not None and self.ribbon["update"] is not None:

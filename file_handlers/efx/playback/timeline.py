@@ -375,7 +375,7 @@ class Timeline:
                  enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None,
                  subscene_draws=(), light_scale=None, parameter_curves=None, local_wind=True, wind_inputs=None,
                  indirect=None, clusters=False, cluster_origin="authored", radial_blur=False, camera_shake=False,
-                 collision_material=None):
+                 collision_material=None, dynamic_colliders=True, colliders=(), collider_inputs=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -408,6 +408,10 @@ class Timeline:
                                                          None if joints is None else joints.partners, world, solid,
                                                          uvs, view, mesh, wind, stable_slots, collision_stencil)
         self.wind_field, self.wind_sources, self.wind_inputs = None, {}, wind_inputs or {}
+        self.collider_field, self.collider_sources, self.collider_inputs = None, {}, collider_inputs or {}
+        if dynamic_colliders and motion is not None and motion.get("borrower") == 5571972:
+            from ..motion.vortexel_colliders import Field as ColliderField
+            self.collider_field = self.motion.collider_field = ColliderField(colliders)
         if local_wind and wind is not None and motion is not None and motion.get("borrower") == 5571972:
             from ..motion.turbulence import Field
             self.wind_field = self.motion.wind_field = Field()
@@ -492,6 +496,12 @@ class Timeline:
                 track.undrawn = list(dict.fromkeys([*track.undrawn, *refused[id(emitter.motion)]]))
                 track.draw_checked = not track.unbuilt
             track.approximations = emitter.approximations
+            if (emitter.collider_field is not None and emitter.device is not None
+                    and (self.collider_sources or self.collider_inputs or emitter.collider_field.fixed)):
+                track.approximations[:] = [s.replace(", no dynamic colliders", ", estimated dynamic colliders")
+                                           for s in track.approximations]
+                if (dropped := emitter.collider_field.max_dropped):
+                    track.approximations.append(f"VortexelCollider: up to {dropped} excess colliders skipped")
             if emitter.wind_field is not None and (self.wind_sources or self.wind_inputs):
                 local = emitter.device is not None or emitter.motion.wind_field is not None
                 if local:
@@ -556,6 +566,14 @@ class Timeline:
         elif asked is not None:
             self.pausing = asked == "pause"
         self.asked, self.length = "pause" if asked == "step" else None, now + 1
+        bodies = self.collider_field
+        if bodies is not None and (bodies.producing or bodies.fixed or self.collider_inputs):
+            if play.request == START:
+                bodies.reset()
+            if not self.pausing or play.request == START:
+                bodies.begin(self.collider_inputs.get(now, ()))
+            if bodies.local:
+                self.collider_sources[now] = bodies.local
         field = self.wind_field
         if field is not None and (field.producing or self.wind_inputs):
             if play.request == START:
@@ -577,6 +595,8 @@ class Timeline:
         live = play.update(tick, True)
         for run in tick.queue:
             run.resume(tick)
+        if bodies is not None and bodies.producing:
+            bodies.collect(walk(play))
         if field is not None and field.producing:
             from ..motion.turbulence import sources
             field.pending = tuple(row for run in walk(play) for row in sources(run))
