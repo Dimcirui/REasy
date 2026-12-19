@@ -220,10 +220,12 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         stage, panel = _editor(session, held, size, wanted)
         marking = stage.marking.isChecked()
         state = stage.state
+        previous_timer = state.mesh_timer
         old = state.wind, state.mirror, state.world, state.owner, stage.only, stage.hide_helpers, panel.action_override
         hidden = stage.view.hidden_keys
         try:
             panel.action_override = overrides
+            state.mesh_timer = setup["mesh_timer"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
             stage.marking.setChecked(bool(markers))
@@ -232,6 +234,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             result = _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers,
                             zoom, background, position)
         finally:
+            state.mesh_timer = previous_timer
             stage.marking.setChecked(marking)
             stage.view.set_hidden_keys(hidden)
             state.wind, state.mirror, state.world, state.owner, previous_only, stage.hide_helpers, panel.action_override = old

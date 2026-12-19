@@ -40,7 +40,8 @@ def _points(points) -> dict:
 
 
 def timeline(document, host, frames: int, sample: int, actions: dict | None = None, packs: bool = False,
-             observe=None, view=None, camera=None, world=None, mirror=False, owner=None, wind=(0.0, 0.0, 0.0)):
+             observe=None, view=None, camera=None, world=None, mirror=False, owner=None, wind=(0.0, 0.0, 0.0),
+             mesh_timer="emitter"):
     """REasy's own Timeline for this document, as the editor's Stage builds it."""
     from file_handlers.efx.editor.library import Library
     from file_handlers.efx.editor.timeline import _timeline
@@ -54,7 +55,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
     return _timeline(document.effect, playback_rules(version), sample, frames, asked, uvs=library.uvs,
                      found=library.found, files=library.effect, tables=library.table, motion=motion,
                      device=library.device(), resources=library.resource, camera=camera, view=view,
-                     observe=observe, world=world, mirror=mirror, owner=owner, wind=wind,
+                     observe=observe, world=world, mirror=mirror, owner=owner, wind=wind, mesh_timer=mesh_timer,
                      packs=library.packs(motion["draw"]) if packs and motion and "draw" in motion else None)
 
 

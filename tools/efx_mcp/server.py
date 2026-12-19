@@ -30,6 +30,8 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                               "Wilds defaults to [0,0,10] facing -Z. false disables the view."},
     "ground": {"type": ["number", "null"], "description": "Ground height (default Wilds 0). null disables it."},
     "mirror": {"type": "boolean"},
+    "mesh_timer": {"enum": ["emitter", "particle"],
+                   "description": "Wilds TypeMeshExpression TIMER. Default emitter, particle for experimental A/B."},
     "wind": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
              "description": "Wilds global wind [x,y,z] (default still air). null withholds the wind input."},
     "owner": {"type": "object", "description": "Frame -> translation [x,y,z] or a 4x4 row-vector transform. "

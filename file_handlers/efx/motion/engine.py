@@ -106,6 +106,15 @@ class Motion:
         self.computed: list[bool] | None = None
         self.unbuilt = unbuilt(items, staged, playback, tables) + [
             f"{name}: {reason}" for name, reason in staged.rules["bound"]["items"].items() if name in setup["bound"]]
+        # fastparticles cannot model shared render targets or the simulation's
+        # velocity texture. Isolate these restrictions to the owning track.
+        for name in items:
+            if (rule := rules["steps"].get(name)) and rule["model"] == "fluid_particles":
+                fields = rule["members"]
+                if items[name][fields["threshold"]] != 0 or items[name][fields["iterations"]] > 1:
+                    self.unbuilt.append(f"{name}: motion blur requires fluid velocity")
+                if any(self.constant.inputs[key] for key in rule["targets"]):
+                    self.unbuilt.append(f"{name}: shared render target")
         self.unbuilt += [rules["launched"]] if flattened and setup["launcher"] is not None else []
         if self.unbuilt:
             return

@@ -3,6 +3,7 @@ import json
 import unittest
 
 from stock import Stock
+from file_handlers.efx.codec import write_effect
 from tools.efx_mcp import metrics
 from tools.efx_mcp.scene import inputs
 
@@ -36,6 +37,25 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual((row["peak_count"], row["peak_frame"]), (5, 6))
         self.assertEqual(row["samples"][0]["count"], 0)
         self.assertIn("life_alpha_mean", row["samples"][-1])
+
+    def test_material_clip_unpaired_tail(self):
+        for stem, index in (("11_em0157_00_100", 3), ("11_em0157_00_102", 15), ("11_em0157_00_109", 13)):
+            data = self.stock.load(self.stock.named(stem))
+            row = self.play(index, check_draws=True)
+            self.assertFalse(row["status"]["not_built"])
+            self.assertIn("TypeMeshClip: 2 curves, 3 parameters, using first 2 pairs", row["status"]["approximations"])
+            self.assertEqual(write_effect(self.session.documents["x"].document.effect), data)
+        with self.assertRaises(ValueError):
+            inputs(5571972, {"mesh_timer": "unknown"})
+        self.assertEqual(inputs(5571972, {"mesh_timer": "particle"})[0]["mesh_timer"], "particle")
+        self.assertEqual(inputs(5571972)[0]["mesh_timer"], "emitter")
+
+    def test_fluid_scope(self):
+        for stem, index, reason in (("11_em0159_00_001", 5, "motion blur requires fluid velocity"),
+                                    ("11_pl_pfluid_000", 1, "shared render target")):
+            self.stock.load(self.stock.named(stem))
+            row = self.play(index, check_draws=True)
+            self.assertIn(f"FluidParticle2DSimulator: {reason}", row["status"]["not_built"])
 
     def test_scene(self):
         self.stock.load(self.stock.named("11_it00_907"))

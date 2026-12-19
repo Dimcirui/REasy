@@ -304,7 +304,7 @@ class Emitter:
         self.unfound = [] if packing is None or programs else [packing["device"]["pack"]] if motion.device is None \
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
-        self.approximations = []
+        self.approximations = [] if self.materials is None else list(self.materials.approximations)
         if packing and packing.get("borrower") == 5571972:
             for name in ("PtVortexelPhysics", "PtVortexelPhysicsSimple", "PtVortexelSnap"):
                 if name in items:

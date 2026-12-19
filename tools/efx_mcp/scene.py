@@ -70,9 +70,12 @@ def inputs(version, scene=None):
     from file_handlers.engine_math import camera_world
 
     scene = {} if scene is None else scene
-    if not isinstance(scene, dict) or scene.keys() - {"camera", "ground", "mirror", "owner", "wind"}:
-        raise ValueError("scene accepts camera, ground, mirror, owner and wind")
+    if not isinstance(scene, dict) or scene.keys() - {"camera", "ground", "mirror", "owner", "wind", "mesh_timer"}:
+        raise ValueError("scene accepts camera, ground, mirror, owner, wind and mesh_timer")
     wilds = version == 5571972
+    timer = scene.get("mesh_timer", "emitter")
+    if timer not in ("emitter", "particle") or "mesh_timer" in scene and not wilds:
+        raise ValueError("mesh_timer requires a Wilds effect and 'emitter' or 'particle'")
     view, description = _camera(scene.get("camera", {} if wilds else None))
     ground = scene.get("ground", 0.0 if wilds else None)
     if ground is not None:
@@ -87,5 +90,6 @@ def inputs(version, scene=None):
             raise ValueError("wind requires a Wilds effect and [x, y, z]")
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
-                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind),
-            dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind))
+                 world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer),
+            dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
+                 **({"mesh_timer": timer} if wilds else {})))

@@ -74,13 +74,14 @@ class Materials:
         base, rows = material_values(material)
         self.rule, self.item = rule, item
         self.per_slot, particle_random, self.clipped, self.expressed, resets = flags
-        # Wilds TypeMesh expressions can share the emitter's other readings, but TIMER
-        # must advance from each birth. Keep emitter-wide clips on their original
-        # timeline when the file explicitly disables per-particle clip playback.
+        # In Wilds, TypeMeshExpression reads the emitter's TIMER even when
+        # enableParticleMaterialClip gives every particle its own material.
+        # Retain the earlier per-birth interpretation for controlled comparisons.
         self.age_entries = {}
         express = rule["expression"]
         self.age_origin = {}
-        if (formula.get("effect_version", version) == 5571972 and rule["item"] == "TypeMesh" and self.expressed
+        if (formula.get("effect_version", version) == 5571972 and formula.get("mesh_timer") == "particle"
+                and rule["item"] == "TypeMesh" and self.expressed
                 and (self.per_slot or rule["clip"]["item"] not in fields)):
             timers = {name_hash(name) for name, kind in formula["variables"].items() if kind == "timer"}
             for at, entry in enumerate(fields.get(express["item"], {}).get(express["rows"], ())):
@@ -113,13 +114,23 @@ class Materials:
                 entry["isRangeResult"])), tuple(updated_rows(listed, held)), legacy["clip"], legacy["range"])
         self.timing = timing = fields.get(clip["item"])
         self.timed = timing is not None
+        self.approximations = []
+        if self.age_entries:
+            self.approximations.append("TypeMeshExpression: experimental per-particle TIMER")
         if self.timed:
             tracks = {str(at): tuple(value for key in track["keys"] for value in (
                 key["frame"], key["interpolatorType"], key["value"],
                 *(key.get(handle, 0.0) for handle in ("startX", "startY", "endX", "endY"))))
                 for at, track in enumerate(timing["clip"])}
-            self.state.clip_setup(tracks, tuple(value for row in timing[clip["rows"]] for value in (
-                first_row(listed, row["hashID"]), row["index"])), tuple(updated_rows(listed, timing[clip["rows"]])),
+            # A few stock 11_em0157 meshes declare a third parameter without a third curve.
+            # Keep the original rows in the document and apply only the matched prefix.
+            entries = timing[clip["rows"]]
+            if len(tracks) != len(entries):
+                self.approximations.append(f"{clip['item']}: {len(tracks)} curves, {len(entries)} parameters, "
+                                           f"using first {min(len(tracks), len(entries))} pairs")
+                entries = entries[:len(tracks)]
+            self.state.clip_setup(tracks, tuple(value for row in entries for value in (
+                first_row(listed, row["hashID"]), row["index"])), tuple(updated_rows(listed, entries)),
                 {"loop": (timing[clip["loop"]],), "last": (timing[clip["last"]],)}, rule["rate"],
                 self.per_slot and clip["bound"] is not None and bool(timing[clip["bound"]]), resets)
 
