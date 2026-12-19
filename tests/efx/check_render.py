@@ -53,6 +53,20 @@ class RenderTests(unittest.TestCase):
         self.assertGreater(far["images"][0]["pixels"]["pixels_off_border"], 0)
         self.assertEqual(tuple(far["scene"]["wind"]), (0, 0, 0))
 
+    def test_gpu_texture_blend(self):
+        from file_handlers.efx.motion.rules import gpu_rules
+        from tools.efx_mcp.compare import image_delta
+        self.assertEqual(gpu_rules(5965310)["device"]["structures"], 384)
+        self.assertEqual(gpu_rules(5571972)["device"]["structures"], 400)
+        self.stock.load(self.stock.named("11_evc0013_50_086"))
+        result = self.render(2, [5, 12, 24], fit="all", scene={"stable_slots": True})
+        # One stationary smoke billboard. Without the tail of ParticleStructures
+        # the sampled UVs stay frozen, even though the particle ages normally.
+        a, b, c = result["images"]
+        self.assertEqual([a["particles"], b["particles"], c["particles"]], [1, 1, 1])
+        self.assertGreater(image_delta(a, b, None, 0)["changed"], 100)
+        self.assertGreater(image_delta(b, c, None, 0)["changed"], 100)
+
     def test_solo_cpu(self):
         self.stock.load(self.stock.named("11_pl_slinger_055_jimen"))
         result = self.render(12, [0, 5], fit="all")

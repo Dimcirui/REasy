@@ -499,3 +499,11 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 - `useSpawnNumFromPointCloud` 用点数代替每次发射的数量，延迟、间隔和池容量仍生效。没有提供对应 ID 时保留 `limits.spawns` 提示。`efx_trace` 和 `efx_compare` 报告 `point_list` 的 ID、是否提供、点数与开关。每次选点允许重复，3 个点发射 3 个粒子时可能有未用的点。
 - Wilds GPU 读第 42 号记录，依次为 local 标记、资源字节偏移、当帧和前帧点数。`EmitCS_Phase1` 将随机数乘以 N−1 后四舍五入，保存索引。`usePointCloudLocal` 打开时使用对应世界矩阵，关闭时把点的位置换到发射器局部坐标。后续跟随还受 `ParentOptions.particleUseLocal` 和继承时间影响。CPU 端用相同思路估算，保留 CPU 随机源，`point_index` 给出选择结果。需要带 `POINT_CLOUD` 的 fastparticles。没有游戏侧的动态点来源或 CPU 逐粒子实测。
 - 本机 4 个燃烧和烟雾文件的 13 条轨在配置点列表后均有粒子且完成绘制检查。两条 `TypeNoDraw` 的脚本贴花仍未执行。上例第 34 帧有 60 个粒子，关闭按点数发射后是 35 个，固定相机 640×360 有 289 像素变化。4 帧原样重复的像素差均为 0。见 `tests/efx/check_cloud.py`。
+
+清空列表会解除跟随。油面燃烧 `11_cm_oilburn_fire` 第 2 轨临时打开 `particleUseLocal`，索引 0 在第 2 帧跟随点从 x=3 移到 13，第 4 帧清空后回落到发射器，GPU 将索引改为 `0xffffffff`、继承率改为 0。第 6 帧恢复同号点 x=23，旧粒子没有跟过去。CPU 预览据此处理解除跟随。
+
+### GPU 序列帧混合
+
+`UVSequence.textureBlend` 占 GPU 第 7 号记录偏移 24 的 bit 10。Wilds 在 `ParticleStructures` 里为下一帧 UV 和混合权重单独留了 12 字节，在偏移 384 乘以对齐粒子数的位置。屏幕发射器还有偏移 396 处的一个字。因此 Wilds 按 400 字节分配，DD2 仍按 384 字节分配。
+
+原版顶层 147 个文件中有 298 条 GPU 轨设了该开关。实际变化取决于图集、播放进度和渲染程序。`11_evc0013_50_086` 第 2 轨只有一张静止的烟雾面片。在同一相机下渲染第 5、12、24、48、64 帧，旧布局各帧逐像素相同，新布局相邻帧分别有 22,750、27,079、34,894、33,085 个像素变化，原样重复 5 帧各自相同。`11_it10_002` 第 6 轨只有一个图案，采样的五帧前后没有像素变化。见 `tests/efx/check_render.py`。

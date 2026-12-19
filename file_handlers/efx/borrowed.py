@@ -194,6 +194,10 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["device"]["terrain"] |= _TERRAIN.get(version, {})
         if version == 5571972:
             device = rules["device"]
+            # SoA offsets are scaled by the padded particle count. Wilds'
+            # UVSequence.textureBlend reads the next UV and weight at 384..395.
+            # EmitCS_Phase1Screen also stores a word at 396.
+            device["structures"] = 400
             rules["fluid"].update(
                 pack="natives/stm/systems/shader/gridfluid2d.sdf.250206176",
                 post_pack="natives/stm/systems/shader/vfx/vfxfluidparticleemitter.sdf.250206176",
