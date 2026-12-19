@@ -101,6 +101,15 @@ class LightTests(unittest.TestCase):
             self.assertAlmostEqual(light["position"][0], 6. * sign)
             np.testing.assert_allclose(light["direction"], [-.965926 * sign, 0., -.258819], atol=1.e-6)
 
+    def test_finish_child(self):
+        self.load("11_em0166_00_193")
+        r = self.session.simulate("x", frames=45, every=44, actions={12: "finish"}, only=[2],
+                                  include_children=True, scene={"lights": True})
+        child = next(c for c in r["emitters"][0]["children"] if c["index"] == 0)
+        self.assertEqual(child["scope"], "$root#1.0")
+        self.assertGreaterEqual(child["lights"]["first_frame"], 12)
+        self.assertGreater(child["lights"]["peak_candela"], 10000)
+
     def test_spot(self):
         from tools.efx_mcp.compare import _rgb
         self.load("11_st104_blizzard_002")

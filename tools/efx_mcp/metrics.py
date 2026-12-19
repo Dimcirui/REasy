@@ -94,7 +94,7 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
     from .scene import inputs
     setup, environment = inputs(document.effect.version, scene)
     wanted = None if not only else {str(one) for one in only}
-    records = {}
+    records, lights = {}, {}
 
     def selected(track):
         return wanted is None or track.container.name in wanted or str(track.index) in wanted
@@ -115,6 +115,19 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
     def observe(now, play):
         if now % every == 0:
             record(now, play)
+        if setup["light_scale"] is not None:
+            for run in walk(play) if include_children else play.runs:
+                for source in run.emitter.point_sources:
+                    for light in source.rows.values():
+                        peak = lights.setdefault(run.track, dict(first_frame=None, last_frame=None,
+                                                                peak_frame=None, peak_candela=0.))
+                        if light.candela <= 0. or light.reach <= 0.:
+                            continue
+                        if peak["first_frame"] is None:
+                            peak["first_frame"] = now
+                        peak["last_frame"] = now
+                        if light.candela > peak["peak_candela"]:
+                            peak.update(peak_frame=now, peak_candela=light.candela, item=light.item, slot=light.slot)
 
     made = timeline(document, host, frames, sample, actions, packs=check_draws, observe=observe, **setup)
     last = len(made.shots) - 1
@@ -137,8 +150,10 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
             "first_frame": live[0][0] if live else None, "last_frame": live[-1][0] if live else None,
             "peak_count": peak, "peak_frame": peak_frame, "live_frames": len(live),
             "endless": bool(track.endless), "holding": bool(track.holding), "samples": samples}
+        if track in lights:
+            row["lights"] = lights[track]
         if include_children:
-            row.update(path=path, source=track.source_path,
+            row.update(path=path, source=track.source_path, scope=track.group_source,
                        children=[summary(child, key) for child, key in children(track, path)])
             if track.source_path and track.parameters.origins:
                 row["parameter_sources"] = dict(track.parameters.origins)

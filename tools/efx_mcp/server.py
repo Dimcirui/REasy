@@ -210,7 +210,8 @@ TOOLS = {
                           ["name", "container", "frames"])),
     "efx_simulate": ("simulate", "Play the effect offline as REasy's Stage does (MH Wilds through DD2's motion "
                      "rules). Per emitter: what was not built / drawn / run and why, first and last frame, peak "
-                     "count, and every `every` frames the particles' count, bounds, mean size, base colour, alpha, "
+                     "count, estimated peak intensity if scene.lights is active, and every `every` frames the "
+                     "particles' count, bounds, mean size, base colour, alpha, "
                      "speed and oldest age. Live counts and timing use every frame. Set check_draws to also "
                      "build draw commands and report refusals. This does not check pixels.",
                      _schema({"name": _ADDRESS["name"], "frames": {"type": "integer"},
