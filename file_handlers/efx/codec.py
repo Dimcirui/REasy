@@ -71,7 +71,8 @@ def _level_text(cursor, what: str) -> str | None:
     return terminated(data, "utf-16-le", what) if data else None
 
 
-def read_effect(data, version: int) -> Effect:
+def read_effect(data, version: int, *, emitter_offsets: list[int] | None = None) -> Effect:
+    """Optionally collect the top-level emitter headers for external playback comparisons."""
     rules = effect_rules(version)
     records = rules.records
     cursor = Cursor(data)
@@ -87,6 +88,8 @@ def read_effect(data, version: int) -> Effect:
     for kind, number in _KINDS:
         codec, rows = records[kind], []
         for _ in range(header[number]):
+            if kind == "emitter" and emitter_offsets is not None:
+                emitter_offsets.append(cursor.at)
             fields = codec.decode(cursor.take(codec.size), 0)
             name = strings.utf8()
             stored = fields.pop("hashID")

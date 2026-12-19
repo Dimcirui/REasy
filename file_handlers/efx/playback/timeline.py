@@ -286,8 +286,12 @@ class Timeline:
                  actions: dict[int, str] | None = None, *, uvs=None, found=None, files=None, tables=None,
                  stop=None, motion: dict | None = None, camera: np.ndarray | None = None, device=None, owner=None,
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
-                 packs=None, view=None, mesh=None, early: tuple | None = None):
-        """``early`` = (frame, call): ``call`` gets the frames drawn so far once ``frame`` is (see ``drawn_so_far``)."""
+                 packs=None, view=None, mesh=None, early: tuple | None = None, observe=None):
+        """``early`` gets the first frames drawn (see ``drawn_so_far``).
+
+        ``observe(frame, play)`` can read the live CPU state at the same instant as the shot.
+        The callback and mutable particle slots belong to this playback only.
+        """
         self.rules, self.source, self.owner = rules, Stream((sample + 1) * 0x9E3779B1, rules["seed"]["bits"]), owner
         self.motion = None if motion is None else Staged(motion, effect, camera, device, resources, mirror,
                                                          None if joints is None else joints.partners, world, solid,
@@ -314,6 +318,8 @@ class Timeline:
                 break
             self.advance(now)
             if self.motion is not None:
+                if observe is not None:
+                    observe(now, play)
                 self.shots.append(shot(walk(play)))
                 if packs is not None:
                     if self.motion.camera is not None:
