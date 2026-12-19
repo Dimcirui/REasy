@@ -68,6 +68,30 @@ class RenderTests(unittest.TestCase):
         self.assertIn("PtVortexelWind: no wind input", result["not_drawn"])
         self.assertNotIn("path", result["images"][0])
 
+    def test_flow_map(self):
+        from PySide6.QtGui import QImage
+
+        def capture(texture, zero):
+            self.stock.load(self.stock.named("11_it10_002"))
+            emitter = self.session.documents["x"].document.effect.emitters[3]
+            flow = next(it for it in emitter.items if it.type == "FlowMap")
+            flow.extras["texture"] = f"Art/VFX/Texture/Common/FlowMap/11_flowmap_{texture}.tex"
+            if zero:
+                flow.fields["strength.s"] = flow.fields["strength.r"] = 0.0
+            result = self.render(3, [5, 17], yaw=20, pitch=-60, fit="all")
+            images = []
+            for image in result["images"]:
+                self.assertGreater(image["pixels"]["pixels_changed"], 0)
+                images.append(QImage(image["path"]).copy())
+            self.session.close("x")
+            self.session.app().processEvents()
+            return images
+
+        # Isolate the texture binding from the flow strength and phase in the particle columns.
+        for zero in (False, True):
+            for a, b in zip(capture("002_MSK2", zero), capture("003_MSK4", zero)):
+                self.assertEqual(a == b, zero)
+
 
 if __name__ == "__main__":
     unittest.main()

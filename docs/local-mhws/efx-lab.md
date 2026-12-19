@@ -151,3 +151,9 @@ Wilds 的 `TypeMeshExpression` 默认读取发射器 `TIMER`。依据是本机 E
 `efx_simulate(include_children=true)` 对 `only` 选中的顶层轨道展开 `children`。例如 `11_it05_021_jimen` #1 的 `1/PtLife[0]/3` 表示第一个子效果里的第 3 条轨道，`source` 指向 `11_it05_ss.efx`，同一条轨道的多个活跃实例按帧合并。`draw_checked` 需要 `check_draws=true` 且对应轨道实际建立过绘制命令。外部文件用自己的参数默认值，父级同名、同类型值优先，见 `parameter_sources`。此继承顺序为离线推断。`11_pl_slinger_025_jimen` 的 `SkillLv` 来自子文件，`11_em1023_00_010` 的 `Length` 从父级传入 5，子文件的默认值 10 保持不变。
 
 检查脚本为 `tests/efx/check_launch.py`。原版 586 个文件有 723 条 PlayEfx 记录，指向 325 个不同路径。多个发射器可以引用同一动作。样本 0 的前 12 帧展开 5,120 条外部子轨道，其中 3,199 条至少有一帧活跃。该轮是接入子文件参数前的记录。
+
+## FlowMap 与可见性
+
+Wilds CPU 粒子沿用 DD2 的 `flowStrength` 和 `flowPhase` 顶点列。现在 `FlowMap.texture` 也会传入实际程序的 `FlowMapTex`。没有贴图时沿用预览空绑定。原版 PAK 的 1,709 个 FlowMap 实例涉及 Billboard3D、RibbonLength、Polygon、RibbonChain、RibbonParticle 和 RibbonFollow。
+
+`tests/efx/check_render.py -v` 的 `test_flow_map` 使用 `11_it10_002` 第 3 号发射器、样本 0、640×360、yaw 20、pitch −60，将 `002_MSK2` 和 `003_MSK4` 互换。第 5、17 帧本地分别有 2,348、1,625 个像素 RGB 变化。强度及随机幅度清零后两组图片应完全一致。仅检查了离线画面的响应。渲染程序加载贴图或提交绘制命令都不能保证画面能看见粒子，做对照前先确认 `images[].pixels.pixels_changed` 大于零。

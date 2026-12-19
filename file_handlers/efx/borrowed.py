@@ -115,6 +115,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         if version == 5571972:
             _wilds_forward(rules["draw"])
+            rules["draw"]["texture"]["flow"] = ("FlowMap", "texture", "FlowMapTex")
             if has_cpu_wind():
                 item = "PtVortexelWind"
                 rules["apart"].remove(item)

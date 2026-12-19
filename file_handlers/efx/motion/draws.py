@@ -845,6 +845,10 @@ def programmed(motion, packs: Packs, key: int) -> tuple[str, int, tuple, int, bo
                          and getattr(held, unit["part"]))
     if key >> unit["key"] & 1:
         textures += tuple((name, unit["default"]) for name in unit["slots"] if name not in dict(textures))
+    if flow := texture.get("flow"):
+        item, field, name = flow
+        if path := items.get(item, {}).get(field):
+            textures += ((name, path),)
     return (packs.paths[shader[rule["shader"]["pack"]]], shader[rule["shader"]["programs"]][slot], textures, precalc,
             drawn and bool(key >> perpixel["lit"] & 1))
 
