@@ -666,11 +666,18 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         before: list[int] = []
         tables = self._tables(kind, names[hashed], contracts, buffers, before, textures, precalc)
         given, spare = lit.phase_targets(self.number), lit.scene.scratch(self.forms)
+        if draw.layer == "solid":
+            # A phase can name a format without making its optional target.
+            # Give those slots a private surface just as mesh effects do.
+            given = given[:next((i for i, (form, _) in enumerate(given) if not form), len(given))]
+            if any(target is None for _, target in given):
+                temporary = lit.scene.scratch(form for form, _ in given)
+                given = [temporary[i] if target is None else (form, target)
+                         for i, (form, target) in enumerate(given)]
         hazed = not (prepass or precalc or draw.layer) and draw.haze
         targets = [] if prepass else [lit.scaled_target(*self._layer)] if precalc else [
             self._hazes()["target"]] if hazed else (
-            lit.scene.gbuffer_targets()) if draw.layer == "gbuffer" else given[:next(
-                (slot for slot, (form, _texture) in enumerate(given) if not form), len(given))] if (
+            lit.scene.gbuffer_targets()) if draw.layer == "gbuffer" else given if (
             draw.layer == "solid") else [given[slot] if slot < len(given) and given[slot][0] == form and given[slot][1] is not None else spare[slot]
                                          for slot, form in enumerate(self.forms)]
         strips = rule["ribbons"]

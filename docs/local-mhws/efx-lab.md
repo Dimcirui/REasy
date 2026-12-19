@@ -11,6 +11,12 @@ REasy 解析和保存 `.efx.5571972`。播放时 `borrowed.lifted` 在副本上�
 .\.venv\Scripts\python.exe -B -X utf8 tests/efx/check_wilds_reference.py --case water --seed 17
 ```
 
+## Wilds 粒子材质 SolidExp
+
+Wilds 的 `via.render.MaterialShadingType` 新增 `PrimitiveSolidMaterialExpensive`，值为 22。沿用 DD2 的 20、21 判断会把它当作透明粒子，尝试选择不存在的 `RibbonPerPixelLighting` 等程序。现在按实体粒子材质处理。`material.enableDrawInGBuffer` 打开时选择实际的 `RibbonGBuffer` 或 `Billboard3DGBuffer`，支持实例变体。关闭时走材质自己的前向程序，补齐可选颜色目标、蓝噪声和 SSSProfiles，外部 DPGI 关闭。`PrimitiveMaterial` 20 的 Chroma 程序仍走透明路径。该修正针对有 MDF 的粒子，不提供通用粒子光照图集。
+
+抽取全部 357 个含上述粒子材质的原版 EFX，1,289 条相关轨道中 1,244 条为 22，45 条为 20。样本 0 前 12 帧中产生粒子的 1,061 条均得到存在于各自 MMTR 中的程序。以前被 `per-pixel material lighting` 拒绝的 158 条中，106 条在该窗口内有粒子。`tests/efx/check_solid.py` 额外检查 6 个材质程序和 `11_em0046_00_200` 第 4 号的实际图像。默认 GBuffer 和关闭后得到的前向图都能看见粒子，将 `EmissiveParam` 改为 `[1,0,0,1]` 后由浅蓝变红。这些结果仅验证离线着色路径。
+
 - `--driver` 或 `EFX_REFERENCE_DRIVER` 指向本机 RE-MotionVfxStudio 的 `tools/Re4Native`。只在隔离子进程中使用该项目已有的离线驱动。需要它支持的本地样本，文件大小 546013600，时间戳 `0x6aceca63`。本机安装版本不同。保留驱动的构建检查，游戏可以全程关闭。
 - `--root` 或 `MHWILDS_EXTRACT` 指向解出的 `natives/STM/Art/VFX`。仅使用本机可信原版样本。`EFX_GAME_DIR` 和 `EFX_FILE_LIST` 分别指向 Wilds 本地目录和资源清单，供 REasy 从 PAK 获取 UVS。测试不复制、分发或修改原始资源。
 - 解析时可传 `emitter_offsets=[]` 收集各顶层记录的真实文件偏移。测试对同一个根层 3D 发射器、同一个初始随机种子运行两边。独立参考程序没有后续玩家随机流，测试只为目标发射器注入相同输入。编辑器的随机逻辑不变。

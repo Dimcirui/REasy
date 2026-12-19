@@ -317,6 +317,9 @@ class Emitter:
         if packing and packing["device"]["unified"].get("layout") in self.item_buffer.fields and any(
                 row is None for row in self.lives):
             self.approximations.append("Layout: unknown saved life states skipped")
+        if self.motion is not None and motion.rules.get("borrower") == 5571972 and self.materials is not None:
+            if self.motion.words["10c"] & 0x4000 and any(k in items for k in motion.rules["words"]["material"]["types"]):
+                self.approximations.append("Solid material: forward lighting without scene DPGI")
         if self.motion is not None and motion.rules.get("borrower") == 5571972 and "PtVortexelWind" in items:
             if self.device is not None and self.item_buffer.wind is not None:
                 self.approximations.append("PtVortexelWind: uniform wind")

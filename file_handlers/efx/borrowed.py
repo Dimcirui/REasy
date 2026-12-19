@@ -115,6 +115,17 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         if version == 5571972:
             _wilds_forward(rules["draw"])
+            # The SolidExp master family (PrimitiveSolidMaterialExpensive)
+            # carries its own GBuffer and forward programs. It has no DD2
+            # transparent PerPixelLighting or IgnoreDepth variants.
+            state, material = rules["words"]["material"], rules["draw"]["material"]
+            state["set_up"].append(22)
+            state["solid_extra"] = 22
+            rules["draw"]["bindings"].update(DPGIForwardCB="zero", DPGIGIDSRV2="none", DPGIGISSRV2="none",
+                                               BlueNoise16="engine", SSSProfiles="catalog")
+            for row in material["refused"]:
+                if row[1] == "per-pixel material lighting":
+                    row[0] = ["all", row[0], ["not", material["solid"]["test"]]]
             rules["draw"]["texture"]["flow"] = ("FlowMap", "texture", "FlowMapTex")
             # A cutout-capable UVS can still use the quad program (e.g. FlowMap).
             # Its vertex shader fetches two extra pairs of half2s after the UV

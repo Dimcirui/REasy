@@ -119,7 +119,7 @@ def material_state(items: dict[str, dict], resources, rule: dict) -> dict[str, i
     material = first_material(items, resources, rule)
     if material is None or material.header.shader_type not in rule["set_up"]:
         return {"material_solid": 0, "material_textures": 0}
-    return {"material_solid": int(material.header.shader_type == rule["solid"]),
+    return {"material_solid": int(material.header.shader_type in (rule["solid"], rule.get("solid_extra"))),
             "material_textures": material_textures(material, rule)}
 
 
