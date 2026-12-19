@@ -14,7 +14,7 @@ from file_handlers.mmtr.meshlets import MeshletBuffer, meshlet_catalog_for, mesh
 from file_handlers.tex.texture_quality import texture_quality_profile
 from ui.scene.mesh_scene import group_submesh_numbers
 from ui.scene.scene_model import SceneDrawBatch
-from ui.scene.scene_view import SceneGeometry, ScenePlacement, SceneShape
+from ui.scene.scene_view import SceneGeometry, ScenePlacement, ScenePose, SceneShape
 
 from .lit_preview import LitPart
 from .material_resolver import surface_profile
@@ -65,7 +65,8 @@ class ScriptMeshes:
             if 0 <= at < len(frames):
                 for slot, particle in frames[at]:
                     world = np.asarray(particle.world, np.float64).reshape(3, 4)
-                    placed[slot] = ScenePlacement(shape, world, None)
+                    pose = ScenePose(particle.pose.bones) if particle.pose is not None else None
+                    placed[slot] = ScenePlacement(shape, world, None, pose)
                     if (target := self.opacity[slot]) is not None:
                         target.alpha = particle.alpha
         hidden = frozenset(key for key, value in zip(self.keys, placed) if value is inactive)
@@ -185,6 +186,11 @@ def gather(preview, content):
             wanted = resource_path_with_version(path, "sdf", version) if path.endswith(".sdf") else path
             if (found := content.effects[0].source.resolve(wanted)) is not None:
                 files[path] = found[1]
+    if any(part.part.material.shading_type == 17 for item in objects[len(content.objects):] for part in item.parts):
+        source = content.effects[0].source
+        path = source.rule["mesh"].get("rough")
+        if path and (found := source.resolve(path)) is not None:
+            files[path] = found[1]
     content.files.add(files)
     layout = ScriptMeshes(tuple(keys), tuple(sources), tuple(opacity)) if keys else None
     return replace(content, masters=masters, meshes=tuple(meshes), objects=tuple(objects),

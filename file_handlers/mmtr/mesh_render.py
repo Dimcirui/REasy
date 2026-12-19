@@ -619,6 +619,7 @@ class MeshScene(MeshSceneGBufferOrder, MeshSceneShells, MeshSceneWater, MeshScen
         self.phases, self.shader_target = frozenset(phases), shader_target
         self.size = camera.size
         self._draws: list[_Draw] = []
+        self.forward_surface = None
         self._named: dict[PhaseKey, list[_Draw]] = defaultdict(list)
         # By texture path: the ids of the parts whose draws miss it, 0 for others.
         self._missing: dict[str, set[int]] = {}
@@ -1795,6 +1796,7 @@ class MeshScene(MeshSceneGBufferOrder, MeshSceneShells, MeshSceneWater, MeshScen
         self.load_file = self._forget_file = self._prefetch = None
         self._reads.clear()
         self._jobs.clear()
+        self.forward_surface = None
 
     def _sampler(self, name: str) -> tuple:
         state = self.samplers.states.get(name)
@@ -2341,6 +2343,10 @@ class MeshScene(MeshSceneGBufferOrder, MeshSceneShells, MeshSceneWater, MeshScen
                 "MaterialPreview", "REasy's catalogs of this game build give blending passes other targets."))
         added = source[0 if listing is None else listing.listed:]
         drawn = [item for item in added if item.purpose == purpose] if purpose in PHASES else added
+        # A refracting EFX mesh runs its colour prepass only after the opaque
+        # background has been captured. Keep both steps together when sorting.
+        surface = self.forward_surface if purpose == "forward" else None
+        refracting = set() if surface is None else {id(item) for item in drawn if surface.accepts(item)}
         count = next((slot for slot, (form, _texture) in enumerate(targets) if not form), len(targets))
         unread = self.scratch(form for form, _texture in targets[:count])
         onto = [given if given[1] is not None else spare for given, spare in zip(targets, unread)]
@@ -2357,7 +2363,7 @@ class MeshScene(MeshSceneGBufferOrder, MeshSceneShells, MeshSceneWater, MeshScen
             else []
         prepasses = []
         for item in drawn:
-            if item.prepass is not None and purpose == "forward" and item.placing is None \
+            if item.prepass is not None and purpose == "forward" and item.placing is None and id(item) not in refracting \
                     and self._drawable((item.part,)):
                 with self._refusing():
                     prepasses += self._steps(item, item.prepass, partial(
@@ -2417,10 +2423,23 @@ class MeshScene(MeshSceneGBufferOrder, MeshSceneShells, MeshSceneWater, MeshScen
                     with self._refusing():
                         if (error := _unbound(item.part.document, item.program, len(targets))) is not None:
                             raise PartError([(item.part, error)])
-                        made = self._steps(item, item.program, partial(
-                            self._job, item, item.program, count, read, constant_buffer), onto, bound,
-                            own_depth=own_depth)
-                        (blended if split and _blends_first(item.program) else steps).extend(made)
+                        if id(item) in refracting:
+                            prepass = surface.program(item)
+                            geom = id(item.part), id(prepass)
+                            if geom not in self._geometry:
+                                obj = self.objects[item.owner]
+                                self._geometry[geom] = _part_geometry(item.part, prepass, None, obj.engine)
+                            made = self._steps(item, prepass, partial(
+                                self._job, item, prepass, 3, self._engine_texture(PREPASS_PURPOSE), constant_buffer),
+                                surface.targets())
+                            made = made + self._steps(item, item.program, partial(
+                                self._job, item, item.program, count, surface.read(read), constant_buffer), onto, bound)
+                            blended.extend(made)
+                        else:
+                            made = self._steps(item, item.program, partial(
+                                self._job, item, item.program, count, read, constant_buffer), onto, bound,
+                                own_depth=own_depth)
+                            (blended if split and _blends_first(item.program) else steps).extend(made)
                         if made:
                             run.append((self._box_of(item.part), item.owner, tuple(made),
                                         _priority_bias(item.part.material, None if order is None else order.bias)))

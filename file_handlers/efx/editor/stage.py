@@ -678,11 +678,13 @@ class StagePanel(QWidget):
         if self.view is None or not shots:
             return
         loci = timeline.loci
+        from ..motion.clusters import animated_tracks
+        animated = animated_tracks(timeline.clusters)
         points = [placed(loci[id(track)], final) for shot in shots[::max(1, len(shots) // 30)]
-                  for track, final, _points in shot]
-        points += [held for shot in shots for _track, _final, held in shot if len(held)]
+                  for track, final, _points in shot if track not in animated]
+        points += [held for shot in shots for track, _final, held in shot if len(held) and track not in animated]
         points.extend(strip_bounds(timeline.draws))
-        points.extend(mesh_bounds(timeline.mesh_draws, self.state.library.resource))
+        points.extend(mesh_bounds(timeline.mesh_draws, self.state.library.resource, animated))
         if timeline.clusters:
             from ..motion.clusters import bounds
             points.extend(bounds(timeline.clusters, self.state.library.resource))

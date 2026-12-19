@@ -18,7 +18,7 @@ from ..schema import name_hash
 lazy from ..motion.capture import NONE, locus, resolved, shot
 lazy from ..motion.decals import projector
 lazy from ..motion.point_lights import point_source
-lazy from ..motion.clusters import cluster_source
+lazy from ..motion.clusters import cluster_sources
 lazy from .behavior import collect
 lazy from ..motion.draws import construct_mesh, frame_draws
 lazy from ..motion.engine import unbuilt
@@ -418,6 +418,7 @@ class Timeline:
         self.decal_source, self.decal_draws = decal_source, []
         self.light_scale, self.point_lights = light_scale, []
         self.cluster_resource, self.clusters = resources if clusters else None, []
+        self.cluster_clips = {}
         self.subscene_draws = subscene_draws
         self.tracks = self.describe(effect)
         for root in self.tracks:
@@ -855,10 +856,13 @@ class Timeline:
                                                    item.fields | item.extras, made.emitter, index,
                                                    self.light_scale)) is not None)
         if self.cluster_resource is not None and self.motion is not None and "PtBehavior" in items:
-            made.emitter.cluster_sources = tuple(d for index, item in enumerate(track.container.items)
-                                                 if item.type == "PtBehavior" and (d := cluster_source(
-                                                     item.fields | item.extras, made.emitter, index,
-                                                     self.cluster_resource)) is not None)
+            made.emitter.cluster_sources = tuple(
+                source for index, item in enumerate(track.container.items) if item.type == "PtBehavior"
+                for source in cluster_sources(item.fields | item.extras, made.emitter, index,
+                                              self.cluster_resource, self.cluster_clips))
+            if made.emitter.cluster_sources and items.get("TypeMesh", {}).get("color.a") == 0:
+                made.emitter.approximations.append(
+                    "EffectMeshCluster: TypeMesh.color.a starts at zero. Zero-alpha particles hide script meshes.")
         if impact is not None and (motion := made.emitter.motion) is not None and motion.impact_ready:
             motion.scene = [name for name in motion.scene if name != impact.item]
             made.emitter.approximations.append("PtLightningColliderAction: endpoint alpha and rotation estimated")

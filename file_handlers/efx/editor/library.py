@@ -12,6 +12,8 @@ lazy from PySide6.QtGui import QPixmap
 lazy from file_handlers.efcsv import EfcsvFile, table_file
 lazy from file_handlers.mdf.mdf_file import MdfFile
 lazy from file_handlers.mesh import MeshFile
+lazy from file_handlers.motion.decode import read_mot
+lazy from file_handlers.motion.model import Motion
 lazy from file_handlers.tex.qt_image_utils import decode_tex_bytes_to_qpixmap
 lazy from file_handlers.tex.texture_quality import mip_for_largest_side
 lazy from file_handlers.uvs.uvs_file import UvsFile
@@ -40,7 +42,7 @@ class Library:
         self._pixmaps: dict[str, QPixmap | None] = {}
         self._previews: dict[str, str] = {}
         self._uvs: dict[str, UvsFile | None] = {}
-        self._resources: dict[str, MeshFile | MdfFile | None] = {}
+        self._resources: dict[str, MeshFile | MdfFile | Motion | None] = {}
         self._effects: dict[str, Effect | None] = {}
         self._decals: dict[str, object] = {}
         self._tables: dict[str, tuple[int, int] | None] = {}
@@ -91,7 +93,7 @@ class Library:
                 self._uvs[key] = None
         return self._uvs[key]
 
-    def resource(self, path: str) -> MeshFile | MdfFile | None:
+    def resource(self, path: str) -> MeshFile | MdfFile | Motion | None:
         key = path.casefold()
         if key not in self._resources:
             found = self.host.resolve_resource(path.lstrip("@"))
@@ -103,6 +105,8 @@ class Library:
                     streamed = None if companion is None else self.host.resolve_resource(companion)
                     held = MeshFile()
                     held.read(found[1], file_version=version, streaming_data=None if streamed is None else streamed[1])
+                elif found and resource_version_from_path(found[0], "mot") is not None:
+                    held = read_mot(found[1])
                 else:
                     held = MdfFile() if found else None
                     held = held if held is not None and held.read(found[1], found[0]) else None

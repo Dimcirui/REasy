@@ -172,12 +172,12 @@ def pixels(image, checkerboard=False, source=None) -> dict:
             "bounds": [int(x.min()), int(y.min()), int(x.max()), int(y.max())] if len(x) else None}
 
 
-def _points(timeline, frames: list[int]) -> np.ndarray:
+def _points(timeline, frames: list[int], exclude=()) -> np.ndarray:
     rows = []
     for frame in frames:
         if 0 <= frame < len(timeline.shots):
-            for _track, _final, points in timeline.shots[frame]:
-                if len(points):
+            for track, _final, points in timeline.shots[frame]:
+                if len(points) and track not in exclude:
                     rows.append(np.asarray(points, np.float64).reshape(-1, 3))
     return np.concatenate(rows) if rows else np.zeros((0, 3))
 
@@ -421,10 +421,12 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
 
     def aim(chosen) -> None:
         from file_handlers.efx.motion.capture import mesh_bounds, strip_bounds
-        points = _points(timeline, chosen)
+        from file_handlers.efx.motion.clusters import animated_tracks
+        animated = animated_tracks(timeline.clusters[i] for i in chosen if i < len(timeline.clusters))
+        points = _points(timeline, chosen, animated)
         boxes = list(strip_bounds(timeline.draws[i] for i in chosen if i < len(timeline.draws)))
         boxes.extend(mesh_bounds((timeline.mesh_draws[i] for i in chosen if i < len(timeline.mesh_draws)),
-                                 state.library.resource))
+                                 state.library.resource, animated))
         if timeline.clusters:
             from file_handlers.efx.motion.clusters import bounds
             boxes.extend(bounds((timeline.clusters[i] for i in chosen if i < len(timeline.clusters)),

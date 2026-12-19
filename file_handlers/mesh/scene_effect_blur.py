@@ -8,6 +8,7 @@ from PySide6.QtCore import QT_TRANSLATE_NOOP
 from file_handlers.efx.motion.device import bound_tables
 from file_handlers.mmtr.light_passes import image_size
 from file_handlers.mmtr.material_preview import MaterialPreviewError
+from file_handlers.mmtr.mesh_render import DEPTH_VIEWS
 from file_handlers.mmtr.pretransform import SystemProgram
 from file_handlers.mmtr.resident import UNORDERED_ACCESS
 
@@ -62,3 +63,72 @@ class RoughScene:
         self.levels = count
         self.texture = form, lit.mip_chain(("rough", phase.number), form, (*size, 1),
                                           [handle for _, handle in levels[:count]], self.steps)
+
+
+class ScriptSurfaces:
+    """Wilds rough transparency on regular Stage objects created by a mesh script."""
+    def __init__(self, phase):
+        self.lit, self.number, self.rule = phase.lit, phase.number, phase.rule
+        self.programs = phase.programs
+        self.current = None
+        self.readers = {}
+
+    @classmethod
+    def install(cls, phase):
+        if "rough" not in phase.rule["mesh"]:
+            return
+        surface = cls(phase)
+        scene = phase.lit.scene
+        if any(surface.accepts(item) for item in scene._draws):
+            scene.forward_surface = surface
+            # After the opaque scene and checkerboard, before transparent scene
+            # objects and the later EFX draw phases.
+            phase.lit.add(phase.at, surface.prepare, inside=True)
+
+    def accepts(self, item):
+        return (item.purpose == "forward" and item.part.material.shading_type == 17 and
+                "PrimitiveMeshEmitterCB" in self.lit.scene.objects[item.owner].engine and
+                item.program.name in ("ForwardStatic", "ForwardSkinning"))
+
+    def program(self, item):
+        from .scene_mesh_effects import master_program
+        name = item.program.name.replace("Forward", "PrePass", 1)
+        return master_program(item.part.document, self.lit.scene.shader_target, name, "script mesh")[0]
+
+    def targets(self):
+        scene = self.lit.scene
+        return scene.scratch(scene.target_formats[i] for i in (1, 2, 3))
+
+    _surface_targets = targets
+
+    def _chain(self):
+        size = tuple(self.lit.scene.size)
+        if self.current is None or self.current[0] != size:
+            self.readers.clear()
+            rough = RoughScene(self, self.rule["mesh"]["rough"])
+            _, dst = self.lit.colour_copy(self.number, self.rule["order"]["copy"])
+            _, src = self.lit.phase_targets(self.number)[0]
+            # The default per-draw depth copy would include our own prepass.
+            # That makes the apparent thickness zero and erases the tint.
+            depth = self.lit.depth_copy(self.number, self.rule["order"]["depth"])
+            self.current = size, rough, [self.lit.device.copy(dst, src),
+                                         self.lit.device.copy(depth, self.lit.scene.depth), *rough.steps], depth
+        return self.current
+
+    def prepare(self):
+        return self._chain()[2]
+
+    def read(self, original):
+        rough = self._chain()[1]
+        if original not in self.readers:
+            def texture(contract, resource):
+                if resource.name == "BlurredSolid":
+                    return 0, *rough.texture
+                if resource.name == "SolidGBufferNormalRoughnessSRV":
+                    return 0, *self.targets()[1]
+                if resource.name == "ReadonlyDepth":
+                    return 0, DEPTH_VIEWS[self.lit.scene.depth_format][1], self.current[3]
+                return original(contract, resource)
+
+            self.readers[original] = texture
+        return self.readers[original]

@@ -29,12 +29,16 @@ def mesh_worlds(data):
     return np.ndarray((len(data) // 128, 3, 4), "<f4", data, strides=(128, 16, 4))
 
 
-def mesh_bounds(draws, resource):
+def mesh_bounds(draws, resource, animated=()):
     """Use the mesh's own bounds and transforms. Each GPU part shares one set of instances."""
     models = {}
+    placeholders = {(t.top_index, t.index) for t in animated}
     for frame in draws:
         seen = set()
         for draw in frame:
+            if ((draw.top_index, draw.track) in placeholders
+                    and draw.mesh.casefold().endswith("/11_cm_null_00.mesh")):
+                continue
             if draw.run is not None:
                 key = id(draw.run), draw.updates
                 if key not in seen:

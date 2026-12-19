@@ -1282,6 +1282,9 @@ class SceneLitDrawer(LitDrawer):
                     shared = (passes, content.effects, SystemPrograms(profile, partial(scene_file, content)),
                               content.effect_values, self._refuse_effects)
                     self._effect_phases = [EffectDraws(*shared)]
+                    if content.script_meshes is not None:
+                        from .scene_effect_blur import ScriptSurfaces
+                        ScriptSurfaces.install(self._effect_phases[0])
                     if any(any(effect.source.gpu) for effect in content.effects):
                         self._effect_phases.append(GpuEffectDraws(*shared))
                     if any(any(effect.source.meshes) for effect in content.effects):
