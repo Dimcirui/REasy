@@ -23,6 +23,21 @@ def playback_rules(version: int) -> dict:
         own = topped_up(own, merged(table["families"], table["versions"][str(lender(version))], _PARTS))
     if version == 5571972:
         own["branch"] = own["branch"] | {"positioned": "ignoreParticleRotation"}
+        # Primitive master expressions set bit 11, while mesh expressions
+        # set bit 7. Keep the borrowed DD2 tables untouched.
+        draw = own["parts"]["draw"]
+        own["parts"] = own["parts"] | {"draw": draw | {
+            "primitive": draw["primitive"] | {"expressed": ["110", 11]}}}
+        passes = dict(own["formula"]["passes"])
+        passes["TypeRibbonParticleMaterialExpression"] = passes["TypeRibbonFollowMaterialExpression"] | {
+            "owner": "TypeRibbonParticleMaterial"}
+        for key, prefix in (("TypeRibbonParticleExpression", "ribbonBase"),
+                            ("TypeRibbonLightweightExpression", "typeRibbonLightweight")):
+            blend = [[kind, prefix + ".alphaRate" if prop == "alpha" else slot, prop, *rest]
+                     for kind, slot, prop, *rest in passes["TypeRibbonFollowExpression"]["slots"]
+                     if kind == "float" and prop in ("rate", "alpha", "intensity")]
+            passes[key] = passes[key] | {"slots": passes[key]["slots"] + blend}
+        own["formula"] = own["formula"] | {"passes": passes}
         # EmitCS_Phase1WithVortexel stores one random scalar and two zero counters
         # after Noise, before the RGB life envelopes, even for a zero rate range.
         own["chain"] = own["chain"] | {

@@ -367,3 +367,10 @@ Stage 的 Fit 和 `efx_render` 的 `fit=all/frame` 使用原网格的包围盒�
 - `offset` 是相对本次提交常量块的字节偏移，`u32` 和 `f32` 为同一组位的无符号整数和浮点解读。按字段含义使用。比较常量时按位判等并给 `xor`，不受粒子数值的 `epsilon` 过滤。`["*"]` 的比较只展开变化项，完整值可查各组的 `trace.json`。
 - `TypePolygonClip` 的 `colorRate`、`alphaRate`、`intensity` 对应 `cbEmissiveRate`、`cbAlphaRate`、`cbIntensity3D`，支持基础属性、曲线和表达式更新。现有 7 个带曲线的多边形使用 `colorRate`，另有一条由表达式更新该值。`11_evc0019_50_084` 第 2 轨第 5 帧开始绘制，`cbEmissiveRate` 为 1.5，第 70 帧为 1。`11_gm504_000_03_01` 第 1 轨使用 TIMER 表达式，第 40 帧为 1.7，第 120 帧约 1.2712。
 - `11_evc2030_50_015` 第 27 轨运行 `efx_compare`，选 `frames=[1,15,32]`，`constants=["*"]`，640×360，yaw 20、pitch -30。单个变体编辑 `{"op":"set_clip","item":"TypePolygonClip","track":"colorRate","action":"replace","keys":[{"frame":0,"value":0},{"frame":31,"value":0}]}`。重复组的前后读数和像素都一致，变体仅 `constants.cbEmissiveRate` 变化，首帧偏移 268 的值从 5 到 0，三帧差异像素分别为 2,444、4,040、3,817。烟团变黑但轮廓还在。适用范围取决于具体混合模式和着色器。见 `tests/efx/check_constants.py`。
+
+## 拖尾、颜色和材质表达式
+
+- `efx_trace` 与 `efx_compare` 开启 `ribbons=true`。`TypeRibbonParticle` 的 `ribbon` 给出 `group/head/active/count`，`joints` 依次为位置、切线、U、打包 RGBA（R 在低位）、缩放。同组不同粒子返回同一条带。比较时 `ribbon.joints` 报告变化节点最多的样本槽、节点数和第一处差异，受 `epsilon` 影响。
+- `11_it02_001` 第 1 轨用 `{"op":"set_parameter","parameter":"Color","values":{"color.r":0,"color.g":255,"color.b":10}}`。第 6 帧 26 个节点都改色。静止时各点重合，图像差分为 0。设 `"scene":{"owner":{"0":[-1.5,0,0],"12":[1.5,0,0]}}`，640×360，yaw 20、pitch -20，第 3、6、11 帧分别有 108、151、203 个差异像素。
+- `TypeRibbonParticleMaterialExpression` 按 primitive 标志位 11 启用，和网格的位 7 分开。`11_em0008_00_021` 第 6 轨第 5、15、20、37 帧 `EmissiveIntensityParam` 第 4 行 `lanes[1]` 为 45、45、43.9067、22.5。发射后要有足够节点才能画出带子，第 5 帧已有粒子但还没有绘制命令。
+- `RepeatArea` 回绕时平移 `TypeRibbonFollow` 和对应材质类型的历史控制点，分别使用世界和局部位移。`tests/efx/check_ribbon.py` 固定速度测试 5 种组合，26 帧多次回绕，对齐头部后和无限制轨迹的偏差不超过 0.000003 米。这是几何连续性测试。原生回绕处理与逐粒子表达式标志仍待验证。重编 `fastparticles` 后应有 `RIBBON_UPDATES=1`，旧模块继续报告回绕和节点颜色表达式未支持。

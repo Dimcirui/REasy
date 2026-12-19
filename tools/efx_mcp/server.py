@@ -253,6 +253,7 @@ TOOLS["efx_compare"] = (
              "scene": _SCENE, "sample": {"type": "integer"}, "actions": _ACTIONS,
              "repeat": {"type": "boolean"}, "epsilon": {"type": "number", "minimum": 0},
              "constants": TOOLS["efx_trace"][2]["properties"]["constants"],
+             "ribbons": TOOLS["efx_trace"][2]["properties"]["ribbons"],
              "pixel_tolerance": {"type": "integer", "minimum": 0, "maximum": 255},
              "slots": {"type": "array", "items": {"type": "integer", "minimum": 0}},
              "limit": {"type": "integer", "minimum": 1}, "out": {"type": "string"},

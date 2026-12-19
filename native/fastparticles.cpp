@@ -907,6 +907,7 @@ struct Step {
     virtual void link(Engine&) {}
     virtual void update(Engine&, Context&, PyObject*) {}
     virtual void particle(Engine&, Record&, size_t, Context&) {}
+    virtual void wrapped(size_t, const Vec&, const Vec&) {}
     virtual void after(Engine&, Record&, size_t, Context&) {}
     virtual void rest(Engine&, Record&, size_t, Context&) {}
     virtual std::vector<uint32_t> held(size_t) const { return {}; }
@@ -3531,6 +3532,7 @@ struct Repeat : Step {
             const Vec p = record.local({w[0], w[1], w[2]}, engine.constants.epsilon, false);
             b = {{dx, dy, dz}, {p[0] - record.position[0], p[1] - record.position[1], p[2] - record.position[2]}};
             record.position = p;
+            if (engine.type && !record.start) engine.type->wrapped(slot, b.moved, b.shift);
         }
         record.alphaRate = w[3] * record.alphaRate;
     }
@@ -5354,6 +5356,16 @@ struct Follow : Tinted {
     }
     Joint& control(Slot& s, uint32_t at) const { return s.joints[(size_t)controls + at]; }
     Vec& lane(Joint& joint) const { return local ? joint.local : joint.position; }
+    void wrapped(size_t slot, const Vec& moved, const Vec& shift) override {
+        // RepeatArea runs before the next head sample. Shift the retained
+        // controls, including the fill point used when resampling a stretch.
+        Slot& s = slots[slot];
+        for (uint32_t i = 0; i < count; ++i) {
+            Joint& joint = control(s, i);
+            joint.position = added(joint.position, moved);
+            if (local) joint.local = added(joint.local, shift);
+        }
+    }
     static Vec at(const Record& record) {
         return record.usePositionOffset ? added(record.position, record.positionOffset) : record.position;
     }
@@ -5610,6 +5622,7 @@ struct Grouped : Tinted {
     void read(const Values& values) {
         scalar = values.span("scalar");
         width = values.span("width");
+        colors = {values.tone("color_head"), values.tone("color_1"), values.tone("color_2")};
     }
     void link(Engine& engine) override { engine.grouped = this; }
     void update(Engine& engine, Context& context, PyObject* held) override {
@@ -11616,6 +11629,25 @@ PyObject* lightened(const Lightweight::Slot& s) {
 PyObject* motion_ribbon(Motion* self, PyObject* args) {
     Py_ssize_t slot;
     if (!PyArg_ParseTuple(args, "n", &slot) || !slot_of(self, slot)) return nullptr;
+    if (const Grouped* ribbon = dynamic_cast<const Grouped*>(self->engine->type))
+        return guarded(self->error, [&]() -> PyObject* {
+            // This API takes an actual particle slot, even for headed draws
+            // whose submitted instance index is already the group number.
+            if (!ribbon->size) Py_RETURN_NONE;
+            const size_t group = (size_t)slot / ribbon->size;
+            if (group >= ribbon->slots.size()) Py_RETURN_NONE;
+            const Grouped::Slot& s = ribbon->slots[group];
+            const Ref joints(PyList_New(0));
+            for (size_t at = 0; at < s.active && at < s.joints.size(); ++at) {
+                const Grouped::Joint& j = s.joints[at];
+                const Ref row(Py_BuildValue("(fff)(fff)fkf", j.position[0], j.position[1], j.position[2], j.tangent[0],
+                                            j.tangent[1], j.tangent[2], j.u, (unsigned long)j.color, j.scale));
+                if (PyList_Append(joints.object, row.object) < 0) throw Raised{};
+            }
+            return Py_BuildValue("{sksksksksO}", "group", (unsigned long)group, "head",
+                                 (unsigned long)(group * ribbon->size), "active", (unsigned long)s.active,
+                                 "count", (unsigned long)s.count, "joints", joints.object);
+        });
     if (const Lightweight* light = dynamic_cast<const Lightweight*>(self->engine->type))
         return guarded(self->error, [&]() -> PyObject* { return lightened(light->slots[(size_t)slot]); });
     if (const Follow* follow = dynamic_cast<const Follow*>(self->engine->type))
@@ -14770,7 +14802,8 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     PyObject* module = PyModule_Create(&module_def);
     if (!module) return nullptr;
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
-        PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0) {
+        PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
+        PyModule_AddIntConstant(module, "RIBBON_UPDATES", 1) < 0) {
         Py_DECREF(module);
         return nullptr;
     }

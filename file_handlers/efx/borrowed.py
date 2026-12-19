@@ -136,6 +136,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
             _wilds_normals(rules["draw"]["mesh"])
             _wilds_flat(rules)
             _wilds_polygon(rules)
+            _wilds_ribbon_updates(rules)
             _wilds_ribbons(rules["draw"])
             _wilds_post(rules)
             rules["apart"].append("Listener")
@@ -273,6 +274,31 @@ def _wilds_ribbons(draw: dict) -> None:
     for entry in subs["refused"]:
         if entry[1] == ["all", ["bit", "10c", 6], ["not", ["kind", [1, 10, 11]]]]:
             entry[1] = ["all", entry[1], ["not", plain]]
+
+
+def _wilds_ribbon_updates(rules: dict) -> None:
+    try:
+        import fastparticles
+    except ImportError:
+        fastparticles = None
+    updated = getattr(fastparticles, "RIBBON_UPDATES", False)
+    if updated:
+        rules["unbuilt"] = [row for row in rules["unbuilt"] if not (
+            row[0] == "RepeatArea" and row[2:] in (["TypeRibbonFollow"], ["TypeRibbonFollowMaterial"]))]
+    rules["apart"].append("TypeRibbonParticleMaterialExpression")
+    for owner in ("TypeRibbonParticle", "TypeRibbonLightweight", "TypeRibbonFollow", "TypeRibbonLength",
+                  "TypeRibbonFixEnd", "TypeRibbonChain", "TypeStrainRibbon"):
+        name = owner + "Expression"
+        members = rules["types"][owner]["members"]
+        members.update(rate="blendTypeParams.colorRate", alpha="blendTypeParams.alphaRate",
+                       intensity="blendTypeParams.intensity")
+        rules["constant"]["update"][name] = [["when", ["mode", [1]], [
+            ["of", owner, [["float", "cbAlphaRate", 0, "@alpha"], ["float", "cbEmissiveRate", 0, "@rate"],
+                           ["float", "cbIntensity3D", 0, "@intensity"]]]]]]
+    for name in ("TypeRibbonParticleExpression", "TypeRibbonLightweightExpression"):
+        slots = rules["unread_slots"].pop(name, ())
+        if not updated and (colors := [slot for slot in slots if slot.startswith("colorPlace.")]):
+            rules["unread_slots"][name] = colors
 
 
 def _wilds_polygon(rules: dict) -> None:

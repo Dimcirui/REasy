@@ -51,12 +51,31 @@ def _changes(before, after, epsilon):
     """Report the largest observed change per field, retaining an example slot and the actual values."""
     signals = {}
 
+    def close(a, b):
+        if a == b:
+            return True
+        if isinstance(a, (float, int)) and isinstance(b, (float, int)):
+            return abs(a - b) <= epsilon
+        return (isinstance(a, list) and isinstance(b, list) and len(a) == len(b)
+                and all(close(x, y) for x, y in zip(a, b)))
+
     def collect(key, left, right, slot=None):
         if left == right:
             return
         if isinstance(left, dict) and isinstance(right, dict):
             for k in sorted(left.keys() | right.keys()):
                 collect(f"{key}.{k}" if key else k, left.get(k), right.get(k), slot)
+            return
+        if key.startswith("ribbon.") and isinstance(left, list) and isinstance(right, list) and (
+                left and isinstance(left[0], list) or right and isinstance(right[0], list)):
+            # One representative changed joint instead of thousands of control points.
+            changed = [i for i in range(max(len(left), len(right)))
+                       if i >= min(len(left), len(right)) or not close(left[i], right[i])]
+            if len(changed) > signals.get(key, {}).get("changed_points", 0):
+                i = changed[0]
+                signals[key] = dict(slot=slot, index=i, changed_points=len(changed),
+                                    before=left[i] if i < len(left) else None,
+                                    after=right[i] if i < len(right) else None)
             return
         if isinstance(left, list) and isinstance(right, list) and left and isinstance(left[0], dict):
             for i in range(max(len(left), len(right))):
@@ -106,7 +125,8 @@ def _save(directory, filename, data):
 
 
 def compared(session, name, which, frames, variants, sample=0, scene=None, actions=None, repeat=True,
-             out=None, render=None, slots=None, limit=4, epsilon=1e-6, pixel_tolerance=0, constants=None):
+             out=None, render=None, slots=None, limit=4, epsilon=1e-6, pixel_tolerance=0, constants=None,
+             ribbons=False):
     frames = frame_numbers(frames)
     if not variants or not isinstance(variants, list):
         raise AgentError("provide at least one variant")
@@ -135,6 +155,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                   render=dict(**render, width=size[0], height=size[1]) if directory else None, variants=[])
     if constants:
         report["constants"] = constants
+    if ribbons:
+        report["ribbons"] = True
     baseline, original_images, noise, control = {}, {}, {}, {}
     for folder, variant in runs:
         with scratch(session, name) as key:
@@ -160,7 +182,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 row["not_drawn"] = result["not_drawn"]
             trace = session.trace(key, index, frames, sample=sample, scene=environment, actions=actions,
                                   slots=slots, limit=limit, fields=["*"], materials=True, statistics=True,
-                                  constants=constants)
+                                  constants=constants, ribbons=ribbons)
             if directory:
                 row["trace"] = _save(destination, "trace.json", trace)
             row.update(status=trace["status"], scene=trace["scene"])
