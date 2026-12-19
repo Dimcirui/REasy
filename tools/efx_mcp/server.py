@@ -42,6 +42,11 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                "Try ground=-1, pitch=-45 for lights near the origin. No C# execution."},
     "light_scale": {"type": "number", "minimum": 0, "description": "Preview multiplier when lights=true and "
                     "EnableIntensityScale is set. Defaults to 1."},
+    "parameters": {"type": "object", "description":
+                   "Wilds preview only. Map a declared or inferred extern name to a value or frame keys such as "
+                   "{ChargeRate: {'0': 0, '20': 1}}. Linear float and RGBA bytes, stepped bool or joint name "
+                   "from scene.joints or the owner mesh. File defaults "
+                   "before the first key. See efx_parameters for names, defaults and readers."},
     "groups": {"type": ["string", "array", "object"], "description":
                "Wilds group names to play with ungrouped emitters. String or array for the root alone, "
                "or source -> name or array, e.g. {\"11_em_stab_000\":\"Water\"}. "
@@ -87,6 +92,9 @@ def _schema(properties: dict, required: list[str]) -> dict:
 
 
 TOOLS = {
+    "efx_parameters": ("parameters", "List Wilds external parameters and the formulas reading them, including "
+                       "embedded emitters and unresolved hashes. Use scene.parameters for temporary playback inputs.",
+                       _schema({"name": _ADDRESS["name"]}, ["name"])),
     "efx_groups": ("groups", "List Wilds effect groups and emitter indices by source for scene.groups. "
                    "Includes the open effect ($root), embedded PlayEmitter (#action.item) and grouped PlayEfx files. "
                    "Compound names such as Group_1&&&Water are literal. Conflicts are also flagged ungrouped.",

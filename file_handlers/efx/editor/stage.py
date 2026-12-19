@@ -224,6 +224,7 @@ class StagePanel(QWidget):
         effect = self.state.document.effect
         if effect.version == 5571972:
             menu.addAction(self.tr("Effect groups…"), self._effect_groups)
+            menu.addAction(self.tr("External parameters…"), self._parameters)
             menu.addAction(self.tr("Subscene sources…"), self._subscene_sources)
             decals = menu.addAction(self.tr("Preview script decals"))
             decals.setCheckable(True)
@@ -260,6 +261,21 @@ class StagePanel(QWidget):
     def _lights(self, enabled):
         self.state.light_scale = 1. if enabled else None
         self.state.staging.emit()
+
+    def _parameters(self):
+        from .scene_parameters import ParameterDialog
+        dialog = ParameterDialog(self, self.state.document.effect, self.state.parameters)
+        try:
+            if not dialog.tree.topLevelItemCount():
+                if self.state.parameters:
+                    self.state.parameters = {}
+                    self.state.staging.emit()
+                self.state.refused.emit(self.tr("This file has no external parameters."))
+            elif dialog.exec() and self.state.parameters != dialog.selected:
+                self.state.parameters = dialog.selected
+                self.state.staging.emit()
+        finally:
+            dialog.deleteLater()
 
     def _effect_groups(self):
         from ..playback.selection import sources

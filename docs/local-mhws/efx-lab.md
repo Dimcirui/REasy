@@ -641,3 +641,38 @@ Wilds 的延迟与前向程序直接读取 112 字节的 `LightParameterSRV`。�
 * `11_em0153_00_130` 用 `ground=0.3` 播放 30 帧，父级 #1 至 #6 触发 `$root#1.0` 下的 #1、条目 #10，最高约 93.69 cd。关闭地面没有这个触发。
 * `11_em0164_50_107` 用 `ground=null` 和 `triangles=[[[-30,-30,55],[0,30,55],[30,-30,55]]]` 提供前方碰撞面。
 * `11_gm577_000_02` 将 `Charge` 设为 1 可走满蓄力分支。
+
+## 用外参关键帧驱动原文件
+
+Stage → Scene → External parameters… 列出文件值、范围、临时预览值。展开可查看引用公式、容器和条目号。每行可直接填一个 JSON 值或按帧编号的对象。留空用文件值，Reset 清除临时输入。仅本次预览生效，不影响保存和撤销。`efx_parameters` 可取得相同信息，`readers` 含 `$root#动作.条目` 中的引用。它给出公式引用关系，当前模式可能不读取该槽。跨文件 `PlayEfx` 的引用请在文件自身查。
+
+```json
+{"name":"x","container":1,"frames":[0,3,5,8,10,12],
+ "scene":{"lights":true,"ground":-0.4,"parameters":{"ChargeRate":{"0":0,"10":1}}},
+ "variants":[{"label":"empty","scene":{"parameters":{"ChargeRate":0}}},
+             {"label":"full","scene":{"parameters":{"ChargeRate":1}}}],
+ "render":{"width":640,"height":360,"yaw":5,"pitch":-54},"out":"charge-test"}
+```
+
+将 `pak://11_it07_101` 打开为 `x` 后，上例可传给 `efx_compare`。默认采样号 0 下 #1 在第 5、8、10 帧的 alpha 分别是 31、130、255。原样重跑六帧都无像素差。与恒为 0 相比，第 8 帧变化 31,310 像素。第 10 帧与恒为 1 的对照相同。脚本灯光和地面受体均为预览估计。
+
+* `scene.parameters` 适用于 `efx_simulate`、`efx_trace`、`efx_compare` 和 `efx_render`。`samples[].parameters` 记录 trace 和 compare 的实际采样输入。变体给出的 `parameters` 整体替换基线该项。`efx_set_parameter` 仍用于编辑文件本身。
+* 浮点数及四个 0–255 的 RGBA 字节线性插值，颜色四舍五入。布尔值填 `true` 或 `false`，到指定帧切换。按 Stage 的绝对帧号计，暂停保持，恢复时使用恢复帧的插值。首键之前用文件值，末键之后保持最后值。范围作为参考，方便测试边界。类型 4 的骨骼名也按键切换。
+* 动作内嵌和 `PlayEfx` 同名同类型子参数随父级更新。异名或不同类型保留各自默认值。独立的流体和子场景来源使用自己的根参数。`Spawn.ignoreParentExternParameters` 的精确作用未确认，当前不按此位切断继承。
+* 库存 697 份声明外参，628 份有 14,415 次数值及颜色公式引用。8 次未声明，`efx_parameters.undeclared` 单列哈希和推定名称。`11_guide_005` 的吸引偏移对应 `11_guide_002` 的 `Route_posX/Y/Z`，`11_ch03_085_0001` 的 `blendType.colorRange` 对应 12 个其他文件的 `SColor_A`。可按这些名字试值，前提是文件有对应哈希。没有指定的未声明输入保留求值器原有的 0 回退。
+* `11_guide_005` #2 用 `Route_posX={"47":0,"55":4}`，原 `Attractor.attractPosType=2` 只读位置。改成 0 则偏移参与求值，第 48 帧出现速度和位置差异。`11_gm577_000_02` #28 的 `Charge={"0":0,"8":1}` 在第 8 帧开始发射。`11_st101_sandstorm_001` #17 的 `Progress={"0":0.5,"10":1}` 第 4 帧过阈值，受发射间隔影响，第 43 帧有首个粒子。见 `tests/efx/check_parameters.py`。
+
+### 末端骨骼参数
+
+4 份藤蔓文件有 19 个类型 4 参数，共 27 处字符串引用。库存均为 `TypeStrainRibbonMaterialExpression.expression.terminalJointName` 的单变量字符串求值器。可指定骨骼名绑定 `owner_mesh` 或 `scene.joints`，也可在播放过程中换目标。未给名字保留条目原有末端，指定但没有对应姿势时使用发射器坐标系。`efx_trace` 的 `terminal_joint` 报告所选名字和 `bound`，`ribbons=true` 可检查 `particles[].ribbon.terminal` 和 `shape`。任意拼接表达式尚未实现。
+
+```json
+{"parameters":{"Chest":{"0":"A","9":"B"}},
+ "joints":{"A":{"0":[-1,1,0],"7":[-2,2,0]},"B":{"0":[2,3,0.25]}}}
+```
+
+用此 `scene` 播放 `11_em_ivytrap_00` #1。第 7 帧与固定 A 完全相同，第 9 帧与固定 B 相同，固定相机比固定 A 差 6,281 像素。原样重复五帧像素差均为 0。浅色背景更便于观察深色藤条。另给 `11_em_fallivy_01`、`_03`、`_05` 以及 `11_em_ivytrap_00` 各参数独立的平移骨骼，播放 85 帧，27 条轨道均有绑定。每条首帧存活粒子的末端对比骨骼平移、末端偏移和形状偏移之和，最大绝对误差 1.67×10⁻⁷ 米。此项为预览内部一致性检查。
+
+`status.joint_names` 列出本轨道 Motion 登记的姿势名，`missing_joints` 表示播放期间遇到过缺失。没有实际执行的骨骼查询可能不会报告缺失。Wilds 吸引器若缺目标骨骼，按无骨架预览处理，以发射器变换为基础。原先仅提供部分姿势时会把未提供的骨骼作为空目标传给底层，导致 6 份带外参的文件中断。
+
+回归覆盖了本机所有 697 份有外参的文件。每份用临时外参键及一个测试骨骼播放 6 帧，读取 14,415 处数值和颜色引用、27 处骨骼名引用，9,719 条顶层轨道中 6,979 条在窗口内出现粒子，697 份均无文件级异常，未保存的序列化结果均保持原始字节。该测试不衡量原生还原度。

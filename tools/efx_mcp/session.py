@@ -88,6 +88,10 @@ class Session:
     def find_examples(self, **query) -> dict:
         return self.catalog.find(**query)
 
+    def parameters(self, name) -> dict:
+        from file_handlers.efx.playback.parameters import describe
+        return describe(self._doc(name).document.effect)
+
     def groups(self, name, linked=True) -> dict:
         from file_handlers.efx.editor.library import Library
         from file_handlers.efx.playback.selection import sources

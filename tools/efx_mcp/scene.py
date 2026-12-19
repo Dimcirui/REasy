@@ -60,13 +60,16 @@ def inputs(version, scene=None):
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
                 "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds",
-                "groups", "decals", "lights", "light_scale", "subscene_sources")
+                "groups", "parameters", "decals", "lights", "light_scale", "subscene_sources")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
     if "groups" in scene and not wilds:
         raise ValueError("groups requires a Wilds effect")
     groups = choices(scene.get("groups", {}))
+    parameters = scene.get("parameters", {})
+    if not isinstance(parameters, dict) or "parameters" in scene and not wilds:
+        raise ValueError("parameters requires a Wilds effect and a mapping from name to value or frame keys")
     decals = scene.get("decals", False)
     if type(decals) is not bool or "decals" in scene and not wilds:
         raise ValueError("decals requires a Wilds effect and true or false")
@@ -139,11 +142,12 @@ def inputs(version, scene=None):
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
                  stable_slots=stable, collision_stencil=stencil, solid=solid, **linked,
                  point_clouds=clouds, enemy=enemy, groups=groups, decals=decals, light_scale=scale if lights else None,
-                 **rig),
+                 parameters=parameters, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"enemy_triangles": scene["enemy_triangles"]} if enemy is not None else {}),
                  **({"groups": groups} if groups else {}),
+                 **({"parameters": parameters} if parameters else {}),
                  **({"decals": True} if decals else {}),
                  **({"lights": True, "light_scale": scale} if lights else {}),
                  **descriptions,

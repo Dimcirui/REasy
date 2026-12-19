@@ -44,10 +44,17 @@ HELD, COPY = (1 << 20, 1 << 22), 16
 class Parameters:
     """One set of external defaults per launch chain. Parent values take precedence by name and type."""
 
-    def __init__(self, effect, rules, motion, parent=None):
+    def __init__(self, effect, rules, motion, parent=None, curves=None):
         own = {name_hash(p.name): p for p in effect.extern_parameters}
         self.names = {key: p.name for key, p in own.items()}
         self.held = {key: p.values for key, p in own.items()}
+        # Only the root writes preview values. Linked effects inherit its row
+        # by identity when both the name and type agree.
+        for key in curves or ():
+            curve = curves[key]
+            self.names[key] = curve.name
+            self.held[key] = dict(self.held.get(key, {"type": curve.code}))
+            curve.write(self.held[key], 0)
         self.origins = {}
         if parent is not None:
             for key, p in own.items():
@@ -62,6 +69,25 @@ class Parameters:
         self.lanes = lane_values(self.held, rules["formula"]) if "lanes" in rules["formula"] else {}
         self.motion = motion if parent is None else (
             motion.with_parameters(self.held) if motion is not None and own else parent.motion)
+        if self.motion is not None:
+            self.motion.joint_inputs = {k: row for k, row in self.held.items() if row.get("type") == 4}
+
+    def refresh(self, changes, rules):
+        # Readings, Spawn and materials retain these dictionaries throughout playback.
+        shared = {k: row for k, row in changes.items() if self.held.get(k) is row}
+        for key, row in shared.items():
+            if "value" in row:
+                self.externs[key] = self.values[key] = row["value"]
+            elif "boolValue" in row:
+                self.values[key] = row["boolValue"]
+            if self.motion is not None:
+                self.motion.parameters[key] = (row.get("value", 0.), tuple(row.get(f"color.{c}", 0) for c in "rgba"))
+        if shared and "lanes" in rules:
+            self.lanes.update(lane_values(shared, rules))
+
+    def snapshot(self):
+        from .parameters import value
+        return {self.names[k]: value(v) for k, v in self.held.items()}
 
 
 @dataclass(slots=True, eq=False)
@@ -105,6 +131,8 @@ class Track:
     undrawn: list[str] = field(default_factory=list)
     draw_checked: bool = False
     approximations: list[str] = field(default_factory=list)
+    joint_names: set[str] = field(default_factory=set)
+    missing_joints: set[str] = field(default_factory=set)
     top_index: int = -1
     source_path: str | None = None
     group_enabled: bool | None = None
@@ -340,7 +368,7 @@ class Timeline:
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
                  enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None,
-                 subscene_draws=(), light_scale=None):
+                 subscene_draws=(), light_scale=None, parameter_curves=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -367,7 +395,8 @@ class Timeline:
         self.joints = joints
         self.uvs, self.found, self.files, self.tables, self.packs = uvs, found, files, tables, packs
         self.player = self.source.next() & 0xFFF
-        root_parameters = Parameters(effect, rules, self.motion)
+        self.parameter_curves = parameter_curves
+        root_parameters = Parameters(effect, rules, self.motion, curves=parameter_curves)
         self.parameters = {(): root_parameters}
         self.names, self.externs = root_parameters.names, root_parameters.externs
         self.values, self.lanes = root_parameters.values, root_parameters.lanes
@@ -380,6 +409,8 @@ class Timeline:
             for track in tracked([root]):
                 track.top_index = root.index
         self.fluid_inputs = fluid_inputs or {}
+        if self.parameter_curves:
+            self.apply_parameters(0)
         play = self.effect_run = self.play(self.tracks)
         if prepared is not None:
             prepared(play)
@@ -431,6 +462,9 @@ class Timeline:
                 track.undrawn = list(dict.fromkeys([*track.undrawn, *refused[id(emitter.motion)]]))
                 track.draw_checked = not track.unbuilt
             track.approximations = emitter.approximations
+            if emitter.motion is not None:
+                track.joint_names.update(emitter.motion.joint_names)
+                track.missing_joints.update(emitter.motion.missing_joints)
         self.viewed = any(run.emitter.motion is not None and run.emitter.motion.viewed for run in walk(play))
         self.cut, self.finishing = play.state != IDLE or play.request == START, self.ending
         for run in walk(play):
@@ -458,6 +492,15 @@ class Timeline:
         self.actions, self.length, self.paused = actions or {}, 0, []
         self.asked, self.pausing, self.ending, self.enabled = "start", False, False, False
 
+    def apply_parameters(self, now):
+        root = self.parameters[()].held
+        changed = {}
+        for key, curve in self.parameter_curves.items():
+            row = changed[key] = root[key]
+            curve.write(row, now)
+        for parameters in set(self.parameters.values()):
+            parameters.refresh(changed, self.rules["formula"])
+
     def advance(self, now: int) -> bool:
         play, asked = self.effect_run, self.actions.get(now, self.asked)
         still, told = asked in STARTS and self.rules["player"]["still_start"], asked == "finish"
@@ -476,6 +519,8 @@ class Timeline:
             for track in tracked(self.tracks):
                 track.hold(now)
             return True
+        if self.parameter_curves:
+            self.apply_parameters(now)
         tick = Tick(now, int(not still), self.ending, told, joints=None if self.joints is None else self.joints(now))
         if self.owner is not None:
             play.owner = self.owner(now)

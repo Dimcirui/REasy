@@ -119,7 +119,7 @@ def _why(code: str, name: str) -> str:
         "parent": translate("EfxTimeline", "It starts with the particles of {0}, whose lifetimes are not shown."),
         "mask": translate("EfxTimeline", "The game can switch it off through its emit mask. It is shown switched on."),
         "extern": translate(
-            "EfxTimeline", "The game can set {0} while the effect plays. The preview uses the file's parameter list."),
+            "EfxTimeline", "The game can set {0} while the effect plays. Scene overrides take precedence over file defaults."),
         "off": translate(
             "EfxTimeline", "The maskBit of its {0} item is 0, which no emit mask switches on, so the game never "
                            "starts it."),
@@ -246,6 +246,7 @@ def _timeline(effect, *given, **named) -> Timeline:
     # Resolve choices against the original Wilds documents before lifting.
     # Linked fluid producers play their own effects outside this hierarchy.
     groups = named.pop("groups", None)
+    parameters = named.pop("parameters", None)
     subscene = named.pop("subscene_sources", ())
     if paths := named.pop("fluid_sources", ()):
         streams = {}
@@ -277,6 +278,9 @@ def _timeline(effect, *given, **named) -> Timeline:
                                    light_scale=None)
             named["subscene_draws"] = subscene_frames(
                 (label, _timeline(source, *given, **options)) for label, source in sources)
+    if parameters:
+        from ..playback.parameters import curves
+        named["parameter_curves"] = curves(effect, parameters)
     if groups:
         from ..playback.selection import masks
         named["group_masks"] = masks(effect, groups, named.get("files"))
@@ -746,6 +750,7 @@ class TimelinePanel(QWidget):
             point_clouds=self.state.point_clouds if staged else None,
             enemy=self.state.enemy if staged else None,
             groups=self.state.effect_groups if staged else None,
+            parameters=self.state.parameters if staged else None,
             decal_source=library.decal if staged and self.state.decals else None,
             light_scale=self.state.light_scale if staged else None,
             fluid_sources=self.state.fluid_sources if staged else (),

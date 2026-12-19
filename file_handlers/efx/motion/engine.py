@@ -110,6 +110,9 @@ class Motion:
         self.camera, self.prioritized = staged.camera, staged.prioritized
         self.tables, self.readings, self.formulas, self.units = tables, readings, {}, []
         self.fluid = self.source = self.rect = None
+        self.terminal_input = None
+        self.terminal_name, self.terminal_bound = None, False
+        self.joint_names, self.missing_joints = set(), set()
         self.degrees = tuple(playback["formula"]["degrees"])
         skipped = {*rules["apart"], *rules["unrun"], *rules["scene"], *playback["draws"]["gpu"],
                    *(name for name, holder in rules["shadowed"].items() if holder in items)}
@@ -185,6 +188,21 @@ class Motion:
         self.named |= {(at, point): staged.partners.get(name, name) if staged.mirror else name
                        for at, (rule, _, fields) in enumerate(steps.values())
                        for point, name in enumerate(self.points_of(rule, fields)) if name}
+        self.joint_names.update(self.named.values())
+        self.attractor_step = None
+        if rules.get("borrower") == 5571972 and "Attractor" in steps:
+            self.attractor_step = self.keys.index("Attractor")
+        if rules.get("borrower") == 5571972 and "TypeStrainRibbonMaterialExpression" in items:
+            expression = items["TypeStrainRibbonMaterialExpression"]
+            solver = expression["solvers"].get("expression.terminalJointName")
+            if solver and solver.get("solverType") == 1 and len(solver["tokens"]) == 1:
+                token, = solver["tokens"]
+                row = getattr(staged, "joint_inputs", {}).get(token["value"])
+                if row is not None and token["type"] == 1:
+                    for at, (rule, _, _) in enumerate(steps.values()):
+                        if rule["model"] == "ribbon_strain":
+                            self.terminal_input = at, row
+                            break
         self.owned = {entry["owner"]: name for name, entry in passes(playback["formula"]).items() if name in items}
         driven = set(self.owned)
         plans = [self.planned(key, *step, steps, staged, self.flags | options, driven) for key, step in steps.items()]
@@ -510,7 +528,28 @@ class Motion:
         return [point[held["name"]] for point in fields[rule["points"]]]
 
     def found(self, joints) -> dict:
-        return {} if joints is None else {at: joints.get(name) for at, name in self.named.items()}
+        result = {} if joints is None else {at: joints.get(name) for at, name in self.named.items()}
+        if self.named:
+            self.missing_joints.update(name for at, name in self.named.items() if result.get(at) is None)
+            # A partial preview rig can provide just the relevant bones. Treat
+            # absent Wilds attractor joints exactly as in a preview with no rig.
+            # Passing a named null target is a different, invalid engine state.
+            if self.attractor_step is not None and result.get(self.attractor_step) is None:
+                result.pop(self.attractor_step, None)
+        if self.terminal_input is not None:
+            at, row = self.terminal_input
+            name = row.get("joint")
+            if name:
+                self.terminal_name = self.partners.get(name, name)
+                result[at] = joints.get(self.terminal_name) if joints is not None else None
+            else:
+                self.terminal_name = self.named.get(at)
+            self.terminal_bound = result.get(at) is not None
+            if self.terminal_name:
+                self.joint_names.add(self.terminal_name)
+                if not self.terminal_bound:
+                    self.missing_joints.add(self.terminal_name)
+        return result
 
     def update(self) -> None:
         self.yielded()

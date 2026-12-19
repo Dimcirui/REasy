@@ -239,9 +239,14 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if document.effect.version == 5571972 and (document.effect.extern_parameters or setup["parameters"]):
+            if (run := next((r for r in play.runs if r.track.index == index), None)) is not None:
+                row["parameters"] = run.track.parameters.snapshot()
         if impact is not None:
             hits = [entry for entry in impact.fired if entry["frame"] == now]
             row["bolt_impacts"] = dict(count=len(hits), fired=hits[:limit])
+        if emitter is not None and emitter.motion is not None and emitter.motion.terminal_input is not None:
+            row["terminal_joint"] = dict(name=emitter.motion.terminal_name, bound=emitter.motion.terminal_bound)
         if point_item is not None:
             from file_handlers.efx.playback.cloud import list_id
             clouds = setup["point_clouds"]

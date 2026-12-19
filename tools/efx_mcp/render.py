@@ -216,6 +216,9 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
     if scene and "camera" in scene:
         raise ValueError("use position, yaw, pitch, width and height for the render camera")
     setup, environment = inputs(held.document.effect.version, {"ground": 0.0, **(scene or {}), "camera": False})
+    if setup["parameters"]:
+        from file_handlers.efx.playback.parameters import curves
+        curves(held.document.effect, setup["parameters"])
     environment.pop("camera")
     if not isinstance(ground_depth, bool) or ground_depth and (
             held.document.effect.version != 5571972 or setup["world"] is None):
@@ -267,6 +270,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_solid = state.solid
         previous_enemy = state.enemy
         previous_groups = state.effect_groups
+        previous_parameters = state.parameters
         previous_decals = state.decals
         previous_scale = state.light_scale
         previous_cast = panel.cast_override
@@ -289,6 +293,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.solid = setup["solid"]
             state.enemy = setup["enemy"]
             state.effect_groups = setup["groups"]
+            state.parameters = setup["parameters"]
             state.decals = setup["decals"]
             state.light_scale = setup["light_scale"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
@@ -309,6 +314,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.solid = previous_solid
             state.enemy = previous_enemy
             state.effect_groups = previous_groups
+            state.parameters = previous_parameters
             state.decals = previous_decals
             state.light_scale = previous_scale
             panel.cast_override = previous_cast
