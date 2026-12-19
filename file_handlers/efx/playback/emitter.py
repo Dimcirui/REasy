@@ -305,6 +305,9 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = []
+        if packing and packing["device"]["unified"].get("layout") in self.item_buffer.fields and any(
+                row is None for row in self.lives):
+            self.approximations.append("Layout: unknown saved life states skipped")
         if self.motion is not None and motion.rules.get("borrower") == 5571972 and "PtVortexelWind" in items:
             if self.device is not None and self.item_buffer.wind is not None:
                 self.approximations.append("PtVortexelWind: uniform wind")

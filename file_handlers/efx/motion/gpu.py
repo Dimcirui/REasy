@@ -238,6 +238,39 @@ def layout(items: dict[str, dict], rules: dict) -> tuple[bytes, dict[str, tuple[
     return struct.pack("<22I", *table) + bytes(particles), offsets, unit, at
 
 
+def saved_layout(fields: dict, unified: bytearray) -> dict | str:
+    """Append the captured particle arrays to the shared table buffer without editing the source asset."""
+    count, width = fields["particleLength"], fields["ribbonControlPointMaxNum"]
+    base, offsets = len(unified), []
+    # Offsets are relative to the first position. GPU life fields are three
+    # full 32-bit words. Velocities stay in m/frame (the shader multiplies by 60).
+    for flag, key, names, code in (
+            ("", "positions", "xyz", "f"), ("", "particleTimes", ("value",), "f"),
+            ("saveRotation", "rotations", "xyz", "f"), ("saveScale", "scales", "xyzw", "f"),
+            ("saveLife", "lifes", ("life", "lifeMax", "lifeState"), "I"),
+            ("saveVelocity", "velocities", "xyz", "f"), ("saveGravity", "gravities", ("value",), "f"),
+            ("saveRibbon", "ribbonControlPointCounts", ("value",), "I"),
+            ("saveRibbon", "ribbonControlPoints", "xyz", "f")):
+        offsets.append(len(unified) - base)
+        if not count or flag and not fields[flag]:
+            continue
+        rows = fields.get(key) or ()
+        expected = count * width if key == "ribbonControlPoints" else count
+        if len(rows) != expected:
+            return f"Layout: expected {expected} {key}, got {len(rows)}"
+        values = [row[k] for row in rows for k in names]
+        if code == "f" and not np.isfinite(values).all():
+            return f"Layout: non-finite {key}"
+        if key == "ribbonControlPointCounts" and any(not 0 <= n <= width for n in values):
+            return "Layout: ribbon point count exceeds the saved row width"
+        if key == "lifes":
+            # life/lifeMax are signed in EFX, lifeState is unsigned. The shader
+            # switches on the raw third word and ignores unrecognized states.
+            values = [int(value) & MASK for value in values]
+        unified += struct.pack(f"<{len(values)}{code}", *values)
+    return {"@base": base, "@offsets": offsets}
+
+
 def vertex(items: dict[str, dict], rules: dict) -> tuple[bytes, int]:
     offsets, total = [0xFFFF] * 32, 0
     for name, fields in items.items():
@@ -341,6 +374,12 @@ class Items:
                 self.fields[name] = self.fields[name] | {f"@{listed_name}": 0 if table is None else len(unified),
                                                          f"@{listed_name}.rows": len(rows)}
                 unified += struct.pack(f"<{sum(map(len, rows))}f", *(value for row in rows for value in row))
+        if (name := rule.get("layout")) in self.fields:
+            result = saved_layout(self.fields[name], unified)
+            if isinstance(result, str):
+                self.unwritten.append(result)
+            else:
+                self.fields[name] = self.fields[name] | result
         self.unified = bytes(unified).ljust(rule["least"], b"\0")
         rule = rules["clip"]
         held = items.get(rule["item"]) if rule["owner"] in self.fields else None

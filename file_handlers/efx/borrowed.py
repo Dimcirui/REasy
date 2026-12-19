@@ -61,6 +61,13 @@ _WRITERS = {5571972: {
         [16, "floats", "@at"],
         [28, "field", "disableRepeatX", 0, 1], [28, "field", "disableRepeatY", 1, 1],
         [28, "field", "disableRepeatZ", 2, 1]]},
+    # EmitCS_Phase1 reads nine relative offsets from +16. Slot 0 (positions)
+    # and 1 (times) are always present for a nonempty layout.
+    "Layout": {"size": 52, "fields": [
+        [0, "bit", "saveRotation", 0], [0, "bit", "saveScale", 1], [0, "bit", "saveLife", 2],
+        [0, "bit", "saveVelocity", 3], [0, "bit", "saveGravity", 4], [0, "bit", "saveRibbon", 5],
+        [4, "u32", "particleLength"], [8, "u32", "@base"], [12, "u32", "ribbonControlPointMaxNum"],
+        [16, "words", "@offsets"]]},
     # vfxincludes, item 23. Emit reads the initial rate at +4. Update reads the
     # running rate at +0 and either the slot's counters or the emitter blend at +16.
     "PtVortexelWind": {"size": 24, "fields": [
@@ -96,6 +103,11 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         if version == 5571972:
             _wilds_forward(rules["draw"])
+            # A few stock Wilds effects have a one-point trail. The CPU ribbon
+            # builders require a pair. Report only that track as unavailable.
+            for name, spec in rules["types"].items():
+                if spec["model"] in ("ribbon_follow", "ribbon_chain", "ribbon_fixend"):
+                    rules["unbuilt"].append([name, {spec["members"]["count"]: [0, 1]}])
         rules["draw"]["perpixel"]["drawn"] = version not in _ATLASED
         for compute in (rules["draw"]["lighting"]["compute"], rules["draw"]["gpu"]["lighting"]):
             for part, names in _LIGHTING.get(version, {}).items():
@@ -128,6 +140,10 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
                 "RepeatArea": {"pack": device["fields"]["VectorField"]["pack"],
                                "programs": [None, "UpdateRepeatArea"],
                                "overrides": {"TypeGpuRibbonFollow": [None, "UpdateRepeatAreaWithRibbonFollow"]}}}
+            device["unified"]["layout"] = "Layout"
+            device["coprocessors"]["Layout"] = {
+                "pack": "natives/stm/systems/shader/vfx/layoutvfx.vsdf.250206180",
+                "programs": [None, None], "overrides": {"TypeGpuRibbonFollow": ["ApplyRibbonLayout", None]}}
     return rules
 
 

@@ -104,3 +104,11 @@ Wilds 的 `meshvfx` 使用单一的 `UpdateInstanceId`，每次派发一组 32 �
 `via.render.MaterialShadingType.Forward` 为 17。CPU 和 GPU 的网格在第 8 段、拷贝颜色后绘制。Wilds 材质的 `ForwardStaticVfx` 需要预先写入完全相等的深度。离线 Stage 改用同一材质内的 `DirectForwardStaticVfx` 和实例变体，为其写深度的目标使用独立副本，保留可采样的场景深度。`SolidGBufferNormalRoughnessSRV` 来自 G-buffer 1，`BlueNoise32` 来自 `systems/rendering/bluenoise.tex` 的 32×32 数组。场景 DPGI 关闭，`BlurredSolid` 和 `RE_SceneColorTex` 使用当前场景色副本，缺少原版多级模糊和场景光照。检查 `prepared_programs[].scene_color_copy` 和 `scene_defaults`。
 
 `11_em0155_00_101` #31 与 `11_evc2040_65_002` #0 分别覆盖 CPU 和 GPU。`11_em0159_00_306` #20 在第 37 帧默认深色背景上只有很小的像素差异，保持相机不变，将 `background` 改成 [140,153,164] 后清晰得多。`pixels_changed` 表示与边缘中位数有任意差异的像素数，`max_border_delta` 是最大分量差。被隔离的发射器若整段都没有绘制命令，`efx_render` 立即返回原因，避免等到超时或读取旧帧。
+
+## 恢复 GPU Layout
+
+`Layout` 是已经保存的初始粒子状态。第 50 号记录前 16 字节为开关、数量、共享资源起始偏移和每粒子保留的拖尾控制点宽度。后续九个字节偏移依次对应位置、时间、旋转、缩放、寿命、速度、重力、拖尾点数和点坐标。偏移量相对位置数据起点，数组按属性排列。旋转到拖尾的开关占位 0 至 5。速度以米每帧写入，`EmitCS_Phase1` 自行乘 60。`TypeGpuRibbonFollow` 在发射后使用 `ApplyRibbonLayout` 恢复历史点。
+
+`tests/efx/check_layout.py` 验证了五种 GPU 类型、原始二进制、单粒子位置、速度、剩余寿命和未知状态。原版中有 8 条 GPU Layout 带未识别寿命状态。保留三个原始 32 位数，程序按自身分支跳过未知状态。`11_evc0103_50_029` #24 的缩放和速度存在非有限数，明确拒绝这一轨道。`11_evc2018_50_001` 和 `007` 的单点 CPU 拖尾也单独报错，不影响同文件其余轨道。
+
+对带 Layout 的 1,358 个 PAK 文件按前 6 帧检查，第一轮 1,351 个成功，修正后单独复测其余 7 个均成功。1,662 条 GPU Layout 中，1,410 条有粒子，1,558 条完成绘制条件检查，20 条未构建，其中 18 条仍依赖 Vortexel 物理或投射，1 条缺宿主网格，1 条数据非有限。
