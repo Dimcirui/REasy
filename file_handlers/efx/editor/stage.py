@@ -28,7 +28,7 @@ lazy from ui.scene.scene_buffers import transform_points
 lazy from ui.scene.scene_model import SceneDrawMesh
 lazy from utils.resource_file_utils import resource_context_for_handler
 
-from .owner import CastJoints, OwnerPath
+from .owner import CastJoints, JointPaths, OwnerPath, owner_inputs
 
 _AXES = ((235, 80, 80, 255), (110, 205, 90, 255), (90, 140, 255, 255))
 _LOCUS, _LIVE, _CHOSEN = (150, 155, 165, 110), (235, 238, 245, 255), (255, 226, 60, 255)
@@ -94,6 +94,7 @@ class StagePanel(QWidget):
         self.state, self.view, self.motions, self.tool, self.fitted = state, None, None, StageMarks(self), False
         self.grabbed = self.held = self.trail = None
         self.only, self._filtered, self.hide_helpers = None, None, False
+        self.surface_path, self.surface_links = "", None
         self.mark, self.posed, self.told = _ROOM * _MARK, (None, []), ""
         strip, row = editor_strip()
         self.note = styled_label("", strip, tone="subtle")
@@ -220,6 +221,8 @@ class StagePanel(QWidget):
         menu.addAction(self.tr("Still air"), reset)
         from ..motion.particle_fluid import SIMULATOR, shared_target
         effect = self.state.document.effect
+        if effect.version == 5571972:
+            menu.addAction(self.tr("Emitter mesh…"), self._surface)
         if shared_target(effect) and any(it.type == SIMULATOR for row in effect.emitters for it in row.items):
             menu.addAction(self.tr("Fluid sources…"), self._fluid_sources)
         menu.addSection(self.tr("Comparison"))
@@ -233,6 +236,45 @@ class StagePanel(QWidget):
         checker.setToolTip(self.tr("Show distortions and scene sampling on a contrasting reference pattern."))
         checker.toggled.connect(self._checkerboard)
         return button
+
+    def _surface(self):
+        from .surfaces import OwnerLinks
+        host = self.state.library.host
+        if self.surface_links is None:
+            self.surface_links = OwnerLinks(host)
+        title = self.tr("Emitter mesh")
+        choices = {self.tr("Use the Stage character"): ""}
+        try:
+            report = self.surface_links.find(self.state.document.effect, str(host.filepath or ""))
+        except (ValueError, KeyError, IndexError, OSError) as error:
+            self.state.refused.emit(str(error))
+            return
+        for candidate in report["candidates"]:
+            path = candidate["scene"]["owner_mesh"]
+            origin = candidate["origins"][0]
+            kind = origin["component"].split(".")[-1]
+            variant = next((o for o in candidate["origins"] if "controller" in o), {})
+            op = " | " if "any_of" in variant else " & "
+            keys = op.join(f'{v["GroupId"]}={v["VariationId"]}'
+                           for v in variant.get("any_of", variant.get("all_of", ())))
+            label = f'{len(candidate["matches"])}/{len(report["requests"])}  {kind}  {keys}  {path}'
+            choices[label] = path
+        if self.surface_path not in choices.values():
+            choices[self.surface_path] = self.surface_path
+        typed, ok = QInputDialog.getItem(
+            self, title, self.tr("Matched MeshEmitter tracks. Select a candidate or enter a .mesh resource path.\n"
+                                 "Uses the bind pose unless a character motion is playing. Preview only."),
+            list(choices), list(choices.values()).index(self.surface_path), True)
+        if not ok:
+            return
+        path = choices.get(typed, typed.strip())
+        try:
+            owner_inputs(self.state.library, None, path)
+        except ValueError as error:
+            self.state.refused.emit(str(error))
+            return
+        self.surface_path = path
+        self.state.staging.emit()
 
     def _fluid_sources(self):
         from ..errors import EfxFormatError
@@ -520,10 +562,13 @@ class StagePanel(QWidget):
         if self.motions is not None and self.motions.preview.sampler is not None:
             self.motions.preview.set_frame(self._moment(frame))
 
-    def cast(self, frames: int) -> CastJoints | None:
+    def cast(self, frames: int) -> CastJoints | JointPaths | None:
         preview = self.motions.preview
         poser, sampler, rig = preview.poser, preview.sampler, preview.rig()
         if poser is None or sampler is None or rig is None:
+            if self.surface_path:
+                owner = OwnerPath(self.state.owner) if self.state.owner else None
+                return owner_inputs(self.state.library, owner, self.surface_path)[1]
             return None
         key = (id(sampler), id(rig), frames, self._moment(1.0), self.motions.playback.end_frame, preview.lock_root)
         if self.posed[0] != key:
@@ -541,6 +586,10 @@ class StagePanel(QWidget):
     def owner_mesh(self) -> tuple | None:
         preview = self.motions.preview
         rig = preview.rig()
+        if self.surface_path:
+            if rig is not None and preview.poser is not None and preview.sampler is not None:
+                return self.state.library.resource(self.surface_path), set(rig.names)
+            return owner_inputs(self.state.library, None, self.surface_path)[0]
         held = None if rig is None else next((handler.mesh for owner, handler in preview.shown_meshes()
                                               if owner is rig), None)
         return None if held is None else (held, set(rig.names))

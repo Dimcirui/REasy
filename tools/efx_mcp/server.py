@@ -62,6 +62,13 @@ def _schema(properties: dict, required: list[str]) -> dict:
 
 
 TOOLS = {
+    "efx_owner_meshes": ("owner_meshes", "Find Wilds MeshEmitter surfaces through prefabs and event target GUIDs. "
+                         "Returns candidate scene inputs, matched indices and evidence. Specify one emitter to see "
+                         "its LOD, part, material and triangle count. Pass a candidate's scene to trace or render.",
+                         _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"],
+                                  "hosts": {"type": "array", "items": {"type": "string"}, "minItems": 1,
+                                            "description": "Test these .pfb or .mesh resource paths in place of "
+                                                           "automatic discovery, e.g. for shared effects."}}, ["name"])),
     "efx_find_examples": ("find_examples", "Search top-level PAK containers by path substring, required and "
                           "excluded item types, and fields. Use the returned path with efx_open. Counts are "
                           "containers. Use kind=roots for the root emitter, or prefix an item or field with "

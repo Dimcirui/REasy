@@ -448,3 +448,20 @@ Stage 的 Fit 和 `efx_render` 的 `fit=all/frame` 使用原网格的包围盒�
 
 - `11_em0158_00_060` 和 `11_em0078_00_709` 第 1 轨可用 `{"fluid_sources":["pak://11_em0158_00_711"],"stable_slots":true}`。相机 [0,5,12] 俯仰 −20°。前者第 70 帧，把源文档第 5 轨 `densityScale` 设为 0，再用 `doc://sender` 引用改动，差 13,591 像素，速度仍有值。移除源后密度和速度均为 0。`11_em0158_00_710` 和 `714` 还需要 MeshEmitter 的宿主，`710` 已用 `art/model/character/ch90/158/0000/ch90_158_0000.mesh` 试通。
 - `11_pl_pfluid_000` 第 1 轨的 `TypePolygon` 基础 alpha 为 0。用 `fluid=true` 即使没有直接绘制也能读出网格。`11_pl_slid_w_001` 第 7 轨作为源时，第 15 帧 1,048 个非零密度格子。`11_pl_si_000` 和 `11_pt_si_000` 的外部参数 `ESI_SPEED` 默认 0。在各自文档用 `efx_set_parameter` 设成 6 后，分别作为唯一源测得 1,039 和 1,594 个非零格子。
+
+## 找到 MeshEmitter 的宿主
+
+Stage → Scene → Emitter mesh… 显示每个模型能匹配多少条外部发射轨。选择后沿用当前角色的动作，没加载动作时用该模型的绑定姿势。也可以手填模型资源路径。选第一行恢复 Stage 角色。此项只影响预览。
+
+MCP 先用 `efx_open` 打开 `pak://11_evc0026_50_301`，取名 `a`。再用 `efx_owner_meshes` 查询。
+
+```json
+{"name":"a","container":18}
+```
+
+- 不指定 `container` 时查全文件的顶层发射器。`requests` 需要宿主，`assigned` 已有 `meshPath`。候选先按匹配轨道数排列，同分时优先使用 `via.effect.MeshMaterialEmitter`。`selection` 在只查一条时列出 LOD、组号、部件 ID、材质、子网格和三角形数量。把候选的 `scene` 传给 `efx_simulate`、`efx_trace`、`efx_render` 或 `efx_compare`。
+- 怪物和装备从文件名定位预制体，检查 effect provider 是否引用同名 EFX。`origins` 中的 `provider` 为空表示缺少该引用证据。事件文件沿 `EventEffectManager.Elements` 找到特效，再沿 `TargetGameObject` 的 GUID 查场景对象。例中管理器名指向 EM0160_00，GUID 实际连到 EM0160_50，两个道具也复用该特效。只有 `ch90_160_5000.mesh` 匹配第 18、19 轨。
+- `11_evc2003_50_020` 的 42 条发射轨需要分开实验。`fish_02` 只匹配 35 条，`veg_02` 覆盖其余 7 条。`origins` 里的 `any_of`、`all_of` 来自场景变体控制器。不要把不同食材的匹配结果叠成同一帧。预览不自动猜测游戏当时的角色、部件显隐或料理选择。
+- 名称被改过、共用特效或要换模型时，传 `hosts` 数组，元素为 `.pfb` 或 `.mesh` 资源路径。例如 `{"name":"shared","hosts":["gamedesign/enemy/_prefab/character/em0157_00_0.pfb"]}`。
+
+本机 39 份文件的 579 条外部发射轨里，577 条查到匹配项。共用的 `11_em_crystal` 和 `11_em_molded` 各一条用上述手选宿主。按模型分别跑 16 帧，558 条见粒子，另 21 条延长到 240 帧，最晚在第 90 帧第一次发射。合并后 579 条都有粒子并通过绘制命令检查。这个检查不衡量图像相似度。见 `tests/efx/check_surfaces.py` 和 `check_owner.py`。

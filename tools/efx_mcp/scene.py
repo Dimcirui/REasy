@@ -5,6 +5,8 @@ import math
 
 import numpy as np
 
+from file_handlers.efx.editor.owner import owner_inputs
+
 _DEFAULT_VIEW = dict(position=[0.0, 0.0, 10.0], pitch=0.0, yaw=0.0, near=0.05, far=500.0, size=[640, 360])
 
 
@@ -63,46 +65,6 @@ def owner_keys(keys) -> dict:
             raise ValueError(f"owner at {frame} needs [x, y, z] or a row-vector 4x4 matrix")
         result[at] = matrix
     return result
-
-
-class JointPaths:
-    """Owner-space model matrices. Explicit poses replace just the named joints."""
-
-    def __init__(self, owner, mesh, paths):
-        from file_handlers.mesh.mesh_file import joint_name
-        self.owner, self.paths = owner, paths
-        self.partners = {}
-        self.bind = {}
-        if mesh is not None and mesh.world_matrices:
-            names = tuple(joint_name(mesh, j) for j in range(len(mesh.world_matrices)))
-            self.bind = dict(zip(names, np.asarray(mesh.world_matrices, np.float32).reshape(-1, 4, 4)))
-            self.partners = {name: names[node.symmetry_index] for name, node in zip(names, mesh.bones)
-                             if 0 <= node.symmetry_index < len(names)}
-        self.names = tuple(dict.fromkeys((*self.bind, *self.paths)))
-        self.static = None
-
-    def __call__(self, now):
-        from file_handlers.engine_math import transform_product
-        if self.static is not None:
-            return self.static
-        poses = self.bind | {name: np.asarray(path(now), np.float32).reshape(4, 4)
-                             for name, path in self.paths.items()}
-        rows = np.asarray([poses[name] for name in self.names], np.float32)
-        if self.owner is not None:
-            rows = transform_product(rows, np.asarray(self.owner(now), np.float32).reshape(4, 4))
-        out = dict(zip(self.names, map(tuple, rows.reshape(-1, 16).tolist())))
-        if self.owner is None and not self.paths:
-            self.static = out
-        return out
-
-
-def owner_inputs(library, owner, owner_mesh=None, joints=None):
-    from file_handlers.mesh.mesh_file import MeshFile
-    mesh = library.resource(owner_mesh) if owner_mesh else None
-    if owner_mesh and (not isinstance(mesh, MeshFile) or not mesh.meshes or not mesh.meshes[0].lods):
-        raise ValueError(f"cannot load owner_mesh with triangle LODs: {owner_mesh}")
-    cast = JointPaths(owner, mesh, joints or {})
-    return ((mesh, set(cast.names)) if mesh is not None else None, cast if cast.names else None)
 
 
 def triangle_solid(values):

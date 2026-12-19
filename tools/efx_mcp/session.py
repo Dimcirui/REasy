@@ -54,6 +54,7 @@ class Open:
     editor: object = None
     host: object = None
     names: dict = field(default_factory=dict)
+    owner_links: object = None
 
 
 class Session:
@@ -86,6 +87,14 @@ class Session:
 
     def find_examples(self, **query) -> dict:
         return self.catalog.find(**query)
+
+    def owner_meshes(self, name, which=None, hosts=None) -> dict:
+        from file_handlers.efx.editor.surfaces import OwnerLinks
+        held = self._doc(name)
+        if held.owner_links is None:
+            held.owner_links = OwnerLinks(self._host(held))
+        row = self.container(name, "emitters", which) if which is not None else None
+        return held.owner_links.find(held.document.effect, held.path, row, hosts)
 
     def app(self):
         if self._app is None:
