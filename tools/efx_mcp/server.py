@@ -154,7 +154,8 @@ TOOLS = {
                  _schema({"name": _ADDRESS["name"], "path": {"type": "string"}}, ["name"])),
     "efx_trace": ("trace", "Trace individual slots of a top-level emitter at specific frames. CPU returns "
                   "life, serial, world position, UVs and raw motion fields. GPU returns live bits, position "
-                  "and offset in the actual readback slot. With draw checks, static meshes include mesh_world "
+                  "and offset in the actual readback slot. Wilds also decodes GPU Life if present. "
+                  "With draw checks, static meshes include mesh_world "
                   "(row-major 3x4) and 2D billboards include screen position, packed extent, RGBA and order. "
                   "GPU trigger, listener and HQSS samples are per emitter, independent of slot selection. "
                   "Draw commands include children. First 4 live slots "
@@ -164,7 +165,13 @@ TOOLS = {
                            "slots": {"type": "array", "items": {"type": "integer", "minimum": 0}},
                            "limit": {"type": "integer", "minimum": 1}, "sample": {"type": "integer"},
                            "fields": {"type": "array", "items": {"type": "string"},
-                                      "description": "CPU record keys or ['*'] for all."},
+                                      "description": "CPU or Wilds GPU record fields, or ['*'] for all. GPU supports "
+                                                     "position (local), velocity, frame, seconds, size, sizeScalar, "
+                                                     "color, colorRate, colorRange, prevPosition, prevGlobal, "
+                                                     "transformX, transformY, transformZ."},
+                           "gpu_items": {"type": "array", "items": {"type": "string"},
+                                         "description": "Wilds GPU item types or ['*']. Read packed emitter inputs, "
+                                                        "counters and per-live-slot item words as u32/f32."},
                            "materials": {"type": "boolean", "description": "Include raw material override lanes."},
                            "constants": {"type": "array", "items": {"type": "string"},
                                          "description": "Named values or ['*'] from the first direct Stage draw "
@@ -281,6 +288,7 @@ TOOLS["efx_compare"] = (
              "scene": _SCENE, "sample": {"type": "integer"}, "actions": _ACTIONS,
              "repeat": {"type": "boolean"}, "epsilon": {"type": "number", "minimum": 0},
              "constants": TOOLS["efx_trace"][2]["properties"]["constants"],
+             "gpu_items": TOOLS["efx_trace"][2]["properties"]["gpu_items"],
              "ribbons": TOOLS["efx_trace"][2]["properties"]["ribbons"],
              "fluid": TOOLS["efx_trace"][2]["properties"]["fluid"],
              "pixel_tolerance": {"type": "integer", "minimum": 0, "maximum": 255},

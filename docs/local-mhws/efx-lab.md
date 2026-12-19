@@ -504,6 +504,22 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 
 ### GPU 序列帧混合
 
-`UVSequence.textureBlend` 占 GPU 第 7 号记录偏移 24 的 bit 10。Wilds 在 `ParticleStructures` 里为下一帧 UV 和混合权重单独留了 12 字节，在偏移 384 乘以对齐粒子数的位置。屏幕发射器还有偏移 396 处的一个字。因此 Wilds 按 400 字节分配，DD2 仍按 384 字节分配。
+`UVSequence.textureBlend` 占 GPU 第 7 号记录偏移 24 的 bit 10。Wilds 在 `ParticleStructures` 里为前一个图案的 UV 和混合权重单独留了 12 字节，在偏移 384 乘以对齐粒子数的位置。屏幕发射器还有偏移 396 处的一个字。因此 Wilds 按 400 字节分配，DD2 仍按 384 字节分配。
 
 原版顶层 147 个文件中有 298 条 GPU 轨设了该开关。实际变化取决于图集、播放进度和渲染程序。`11_evc0013_50_086` 第 2 轨只有一张静止的烟雾面片。在同一相机下渲染第 5、12、24、48、64 帧，旧布局各帧逐像素相同，新布局相邻帧分别有 22,750、27,079、34,894、33,085 个像素变化，原样重复 5 帧各自相同。`11_it10_002` 第 6 轨只有一个图案，采样的五帧前后没有像素变化。见 `tests/efx/check_render.py`。
+
+原版开混合的 GPU 轨道按第 0、1、2、5、10、15 帧抽样，未见活动的再每 5 帧抽到第 150 帧。`11_evc1003_50_057` 指定事件宿主。7 条仍未发射的轨道按最大发射延迟再加 60 帧检查。298 条都通过绘制命令检查，267 条在采样帧有活动位，246 条出现非零混合权重。239,329 个活动槽次里这三个浮点值均有限。未包含实际游戏环境和脚本。
+
+## 查看 GPU 运行参数和各粒子状态
+
+`efx_trace` 直接从这次模拟取样。例中先把 `pak://11_evc0013_50_086` 打开为 `smoke`。
+
+```json
+{"name":"smoke","container":2,"frames":[0,5,6,12,24],"fields":["frame","velocity","sizeScalar","color"],"gpu_items":["Life","UVSequence"],"limit":1}
+```
+
+- 轨道的 `gpu_layout` 列出可选项、未匹配项、item 编号、输入字节位置和每槽步长。`gpu_items` 接收类型名数组，`["*"]` 取全部。`samples[].gpu_items` 来自这次派发的 `ItemBuffer`，已包含表达式和参数覆盖。`gpu_emitter` 直接列出 `GpuEmitterInstance` 计数器，`spawnNum` 会被内核用作分配计数，不等于本帧出生数。
+- `particles[].gpu` 是 `GpuParticleBuffer` 在模拟更新后保留的各 item 的槽位数据。步长为 0 表示该项没有独立的逐粒子块。`u32` 和 `f32` 是同一组位的两种读法，需区分标记、半精度数对、索引和普通浮点数。`efx_compare` 也支持 `gpu_items`，用 `gpu_items.Life` 区分提交参数、`gpu.Life` 区分槽位。每项返回变化的字节偏移和异或值，槽位变化只留首个例子。原样复跑用来检查噪声。
+- `particles[].record` 来自公共的 `ParticleStructures`。`fields=["*"]` 增加前一帧局部和全局位置、秒数、颜色倍率、变换等。外层 `position + offset = world`。`record.position` 是粒子局部位置，`transformX/Y/Z` 分别包含三个世界轴的系数和位移。`life` 的状态、阶段总帧、剩余帧来自高 4 位和两个 14 位整数。出生帧尚未写入 `life.alpha`，看 `record.color` 的 RGBA。`point_index` 为点云索引，解除跟随后省略。`uv` 的 `cell` 与 `previous_cell` 是图集 UV 偏移。上例第 5、6 帧从 [0.75,0.5] 向 [0.875,0.5] 混合，权重约 0.40、0.75。
+- `11_it01_902` 第 7 轨的单粒子对照，固定 128 帧寿命和 6 m/s 风力。将 `transitionRate.s` 从 1 调为 0.25 后，第 0 帧输入发生变化，随后公共速度和世界位置变化，但 `PtVortexelWind` 自身的两个槽位字未变。单独把 `keepFrame` 改成 [110,110]，则提交参数和槽位都变化，`life.remaining` 第 3 帧从 125 降至 107。见 `tests/efx/check_gpu_trace.py`。
+- 只有请求的帧会排入额外的读回，暂停帧复用同一个 GPU 步。读回预算按批次约 32 MiB，到达后提前提交，网格等待构造完毕。大粒子池配合 `gpu_items=["*"]` 仍会增加传输量。

@@ -664,6 +664,15 @@ class Items:
         size = (self.total + self.unit) * aligned
         return struct.pack("<4I", self.unit * aligned, aligned, 0, 0) + self.vertex, size + 15 & ~15 if size else 16
 
+    def particle_ranges(self) -> dict[str, tuple[int, int]]:
+        """Item-specific blocks as (offset per slot, stride) in GpuParticleBuffer."""
+        slots = self.header[22 * 4:]
+        starts = {name: slots[self.rules["layout"][name][0]] * 4 for name in self.offsets
+                  if slots[self.rules["layout"][name][0]] != 255}
+        edges = sorted({*starts.values(), self.unit})
+        widths = {a: b - a for a, b in zip(edges, edges[1:])}
+        return {name: (start, widths[start]) for name, start in starts.items() if start in widths}
+
 
 def constants(items: dict[str, dict], context: dict, spec: dict) -> bytes:
     def joined(group):

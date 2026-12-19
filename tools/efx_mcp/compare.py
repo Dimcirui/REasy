@@ -62,6 +62,20 @@ def _changes(before, after, epsilon):
     def collect(key, left, right, slot=None):
         if left == right:
             return
+        if key.startswith(("gpu.", "gpu_items.")) and isinstance(left, dict) and isinstance(right, dict):
+            # Packed flags, indices and half floats need an exact comparison. Keep
+            # the first changed slot and just the differing words for large items.
+            if "u32" in left and "u32" in right and len(left["u32"]) == len(right["u32"]):
+                changed = [i for i, (a, b) in enumerate(zip(left["u32"], right["u32"])) if a != b]
+                if changed and key not in signals:
+                    change = signals[key] = dict(offsets=[4 * i for i in changed],
+                                                 xor=[left["u32"][i] ^ right["u32"][i] for i in changed])
+                    for label, data in (("before", left), ("after", right)):
+                        change[label] = {k: [data[k][i] for i in changed] for k in ("u32", "f32")}
+                    if slot is not None:
+                        change["slot"] = slot
+                collect(f"{key}.tail", left.get("tail"), right.get("tail"), slot)
+                return
         if isinstance(left, dict) and isinstance(right, dict):
             for k in sorted(left.keys() | right.keys()):
                 collect(f"{key}.{k}" if key else k, left.get(k), right.get(k), slot)
@@ -95,7 +109,7 @@ def _changes(before, after, epsilon):
             signals[key] = item
 
     for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss", "fluid",
-                "surface", "cpu_events", "point_list"):
+                "surface", "cpu_events", "point_list", "gpu_items", "gpu_emitter", "gpu_unavailable"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -127,7 +141,7 @@ def _save(directory, filename, data):
 
 def compared(session, name, which, frames, variants, sample=0, scene=None, actions=None, repeat=True,
              out=None, render=None, slots=None, limit=4, epsilon=1e-6, pixel_tolerance=0, constants=None,
-             ribbons=False, fluid=False):
+             ribbons=False, fluid=False, gpu_items=None):
     frames = frame_numbers(frames)
     if not variants or not isinstance(variants, list):
         raise AgentError("provide at least one variant")
@@ -160,6 +174,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
         report["ribbons"] = True
     if fluid:
         report["fluid"] = True
+    if gpu_items:
+        report["gpu_items"] = gpu_items
     baseline, original_images, noise, control = {}, {}, {}, {}
     for folder, variant in runs:
         with scratch(session, name) as key:
@@ -185,14 +201,17 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 row["not_drawn"] = result["not_drawn"]
             trace = session.trace(key, index, frames, sample=sample, scene=environment, actions=actions,
                                   slots=slots, limit=limit, fields=["*"], materials=True, statistics=True,
-                                  constants=constants, ribbons=ribbons, fluid=fluid)
+                                  constants=constants, ribbons=ribbons, fluid=fluid, gpu_items=gpu_items)
+            if gpu_items:
+                row["gpu_layout"] = trace["gpu_layout"]
             if directory:
                 row["trace"] = _save(destination, "trace.json", trace)
             row.update(status=trace["status"], scene=trace["scene"])
             for current in trace["samples"]:
                 at = current["frame"]
                 entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener",
-                                                 "hqss", "fluid", "surface", "cpu_events", "point_list")
+                                                 "hqss", "fluid", "surface", "cpu_events", "point_list",
+                                                 "gpu_emitter", "gpu_unavailable")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
                 if "constant_source" in current:

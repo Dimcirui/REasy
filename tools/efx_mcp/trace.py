@@ -152,7 +152,7 @@ class GridTrace:
 
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
            actions=None, check_draws=True, materials=False, statistics=False, ribbons=False, constants=None,
-           fluid=False):
+           fluid=False, gpu_items=None):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
@@ -165,13 +165,27 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         raise AgentError("constants require check_draws")
     if fluid and not check_draws:
         raise AgentError("fluid requires check_draws")
+    if gpu_items is not None and (not isinstance(gpu_items, list) or any(not isinstance(s, str) for s in gpu_items)):
+        raise AgentError("gpu_items must be a list of item types or ['*']")
     slots = list(dict.fromkeys(slots)) if slots is not None else None
-    fields = CPU if fields is None else fields
+    if fields is not None and (not isinstance(fields, list) or any(not isinstance(s, str) for s in fields)):
+        raise AgentError("fields must be a list of record keys or ['*']")
+    from file_handlers.efx.playback.rules import playback_rules
+    rules = playback_rules(document.effect.version)
+    wilds_gpu = document.effect.version == 5571972 and any(
+        it.type in rules["draws"]["gpu"] for it in document.effect.emitters[index].items)
+    if gpu_items and not wilds_gpu:
+        raise AgentError("gpu_items requires a Wilds GPU emitter")
+    if wilds_gpu:
+        from .gpu_trace import validate_fields
+        validate_fields(fields)
+    cpu_fields = CPU if fields is None else fields
     setup, environment = inputs(document.effect.version, scene)
     result, readbacks, ticks = {}, {}, {}
     gpu = False
     capacity, brancher = 0, None
     emitter, pending = None, set()
+    item_trace = None
     point_item = next((it.fields for it in document.effect.emitters[index].items if it.type == "PointCloudEmitter"),
                       None)
 
@@ -197,7 +211,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                     row["mesh_world"] = worlds[row["slot"]].ravel().tolist()
 
     def prepare(play):
-        nonlocal gpu, capacity, emitter, brancher
+        nonlocal gpu, capacity, emitter, brancher, item_trace
         run = next((r for r in play.runs if r.track.index == index), None)
         if run is None:
             return
@@ -210,6 +224,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         if device is not None:
             device.capture = capture
             device.mesh_capture = mesh_capture
+            if wilds_gpu:
+                from .gpu_trace import ItemTrace
+                item_trace = ItemTrace(emitter, gpu_items or [], readbacks, fields)
             if device.fetch is not None:
                 device.fetch.limit = min(limit, capacity)
 
@@ -240,6 +257,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         if emitter.device is not None:
             ticks[now] = emitter.device.shown
             pending.add(ticks[now])
+            if item_trace is not None:
+                item_trace.request(ticks[now])
             if materials:
                 row["material"] = selected_rows(emitter.materials, 0)
         else:
@@ -249,7 +268,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                 row["stats"] = _stats([emitter.motion.engine.record(i) | {"life_alpha": emitter.particles[i].alpha}
                                        for i in live])
             for i in slots if slots is not None else live[:limit]:
-                particle = cpu_record(emitter, i, fields)
+                particle = cpu_record(emitter, i, cpu_fields)
                 if materials and particle["alive"]:
                     particle["material"] = selected_rows(emitter.materials, i)
                 if ribbons and particle["alive"]:
@@ -280,6 +299,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         tick = ticks.get(now)
         if tick is not None:
             row["count"], row["particles"] = readbacks[tick]
+            if item_trace is not None:
+                row.update(item_trace.frames[tick])
             if tick in emitter.device.triggered:
                 count, points = emitter.device.triggered[tick]
                 row["trigger"] = dict(count=count, stored=len(points), positions=points[:limit].tolist())
@@ -331,6 +352,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             if constants and emitter is not None:
                 row.update(read_constants(emitter, draws, set(constants)))
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,
+                **({"gpu_layout": item_trace.layout if item_trace else None} if gpu_items else {}),
                 backend="inactive" if emitter is None else "gpu" if gpu else "cpu",
                 status=status(track), frames_played=len(made.shots),
                 samples=[plain(result[f], None) if f in result else dict(frame=f, ended=True) for f in frames])

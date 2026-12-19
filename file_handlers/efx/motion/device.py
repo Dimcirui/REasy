@@ -30,6 +30,7 @@ from .capture import mesh_worlds, transformed_box
 lazy from .listening import Listening
 
 MASK, CHUNK = 0xFFFFFFFF, 64
+READBACK_BUDGET = 32 * 1024 * 1024
 WORLD_DEPTH = {"vs_5_0": "cbuffer View : register(b0) { row_major float4x4 view_projection; };\n"
                          "float4 main(float3 position : POSITION) : SV_Position\n"
                          "{ return mul(float4(position, 1.0), view_projection); }\n",
@@ -375,6 +376,8 @@ class Run:
             name: size for spec in specs for name, size in spec["sizes"].items()}
         self.steps, self.shots, self.spent, self.done = [], [], [], []
         self.capture = None
+        self.readbacks = []
+        self.readback_size = 0
         self.mesh_capture = None
         self.fluid_slots = None
         self.mesh_boxes, self.mesh_reads = {}, {}
@@ -620,11 +623,28 @@ class Run:
             self.steps.append(scene.copy_bytes(target, 0, self.buffers["VfxWorldInstances"], 0, size))
             self.mesh_reads[len(self.shots) - 1] = target
             self.spent.append(target)
-        if len(self.shots) == CHUNK:
+        if len(self.shots) == CHUNK or self.readback_size >= READBACK_BUDGET:
             self.flush()
 
     def stop(self) -> None:
         self.shown = None
+
+    def read_ranges(self, ranges, receive):
+        """Snapshot selected buffer slices after this update. Results follow the corresponding slot mask."""
+        length = sum(size for _, _, size in ranges)
+        if not length or any(start < 0 or size <= 0 or start + size > self.sizes[name]
+                             for name, start, size in ranges):
+            raise ValueError("invalid particle readback range")
+        target = self.scene.buffer(bytes(length), UNORDERED_ACCESS, 0)
+        self.spent.append(target)
+        offset = 0
+        for name, start, size in ranges:
+            self.steps.append(self.scene.copy_bytes(target, offset, self.buffers[name], start, size))
+            offset += size
+        self.readbacks.append((target, receive))
+        self.readback_size += length
+        if self.readback_size >= READBACK_BUDGET and not self.waiting:
+            self.flush()
 
     def flush(self) -> None:
         rows, capacity, (mask, alive) = self.rules["rows"], self.capacity, self.rules["alive"]
@@ -636,7 +656,12 @@ class Run:
             samples = list(self.fetch.pending)
             buffers.extend(self.fetch.pending.values())
             self.fetch.pending.clear()
+        snapshots = len(buffers)
+        buffers.extend(target for target, _ in self.readbacks)
         for i, data in enumerate(self.scene.run(self.steps, buffers)):
+            if i >= snapshots:
+                self.readbacks[i - snapshots][1](data)
+                continue
             if i >= end:
                 self.fetch.history[samples[i - end]] = hqss.report(data, self.fetch.limit)
                 continue
@@ -672,6 +697,8 @@ class Run:
             self.done.append((position + offset)[live])
         self.scene.release(sorted(set(self.spent)))
         self.mesh_reads.clear()
+        self.readbacks.clear()
+        self.readback_size = 0
         self.steps, self.shots, self.spent = [], [], []
 
     def finish(self) -> list[np.ndarray]:

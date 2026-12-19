@@ -195,7 +195,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         if version == 5571972:
             device = rules["device"]
             # SoA offsets are scaled by the padded particle count. Wilds'
-            # UVSequence.textureBlend reads the next UV and weight at 384..395.
+            # UVSequence.textureBlend reads the previous UV and weight at 384..395.
             # EmitCS_Phase1Screen also stores a word at 396.
             device["structures"] = 400
             rules["fluid"].update(
