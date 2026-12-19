@@ -204,6 +204,14 @@ TOOLS = {
                            "gpu_items": {"type": "array", "items": {"type": "string"},
                                          "description": "Wilds GPU item types or ['*']. Read packed emitter inputs, "
                                                         "counters and per-live-slot item words as u32/f32."},
+                           "expressions": {"type": "array", "items": {"type": "string"},
+                                           "description": "Recorded Stage solver results by expression item, slot, "
+                                                          "Item.slot or ['*']. Includes formula text and counts over "
+                                                          "all frames. Material and particle solvers are separate."},
+                           "instances": {"type": "array", "items": {"type": "string"},
+                                         "description": "Snapshot resolved motion inputs by item, Item.member or ['*']. "
+                                                        "For example TypeNoDraw.color or Attractor.offset. "
+                                                        "Includes fields selected by expressions before particle draws."},
                            "materials": {"type": "boolean", "description": "Include raw material override lanes."},
                            "constants": {"type": "array", "items": {"type": "string"},
                                          "description": "Named values or ['*'] from the first direct Stage draw "
@@ -334,6 +342,8 @@ TOOLS["efx_compare"] = (
              "repeat": {"type": "boolean"}, "epsilon": {"type": "number", "minimum": 0},
              "constants": TOOLS["efx_trace"][2]["properties"]["constants"],
              "gpu_items": TOOLS["efx_trace"][2]["properties"]["gpu_items"],
+             "expressions": TOOLS["efx_trace"][2]["properties"]["expressions"],
+             "instances": TOOLS["efx_trace"][2]["properties"]["instances"],
              "ribbons": TOOLS["efx_trace"][2]["properties"]["ribbons"],
              "fluid": TOOLS["efx_trace"][2]["properties"]["fluid"],
              "pixel_tolerance": {"type": "integer", "minimum": 0, "maximum": 255},

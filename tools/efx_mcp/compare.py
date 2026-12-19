@@ -95,6 +95,8 @@ def _changes(before, after, epsilon):
             for i in range(max(len(left), len(right))):
                 collect(f"{key}[{i}]", left[i] if i < len(left) else None, right[i] if i < len(right) else None, slot)
             return
+        if key.startswith(("expressions.", "instances.")) and close(left, right):
+            return
         item = dict(before=left, after=right)
         if isinstance(left, (float, int)) and isinstance(right, (float, int)):
             item["max_delta"] = abs(left - right)
@@ -110,7 +112,7 @@ def _changes(before, after, epsilon):
 
     for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss", "fluid",
                 "surface", "cpu_events", "point_list", "gpu_items", "gpu_emitter", "gpu_unavailable", "bolt_impacts",
-                "subscene_draws", "parameters", "terminal_joint"):
+                "subscene_draws", "parameters", "terminal_joint", "expressions", "instances"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -142,7 +144,7 @@ def _save(directory, filename, data):
 
 def compared(session, name, which, frames, variants, sample=0, scene=None, actions=None, repeat=True,
              out=None, render=None, slots=None, limit=4, epsilon=1e-6, pixel_tolerance=0, constants=None,
-             ribbons=False, fluid=False, gpu_items=None):
+             ribbons=False, fluid=False, gpu_items=None, expressions=None, instances=None):
     frames = frame_numbers(frames)
     if not variants or not isinstance(variants, list):
         raise AgentError("provide at least one variant")
@@ -179,6 +181,10 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
         report["fluid"] = True
     if gpu_items:
         report["gpu_items"] = gpu_items
+    if expressions:
+        report["expressions"] = expressions
+    if instances:
+        report["instances"] = instances
     baseline, original_images, noise, control = {}, {}, {}, {}
     for folder, variant in runs:
         with scratch(session, name) as key:
@@ -204,9 +210,12 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 row["not_drawn"] = result["not_drawn"]
             trace = session.trace(key, index, frames, sample=sample, scene=environment, actions=actions,
                                   slots=slots, limit=limit, fields=["*"], materials=True, statistics=True,
-                                  constants=constants, ribbons=ribbons, fluid=fluid, gpu_items=gpu_items)
+                                  constants=constants, ribbons=ribbons, fluid=fluid, gpu_items=gpu_items,
+                                  expressions=expressions, instances=instances)
             if gpu_items:
                 row["gpu_layout"] = trace["gpu_layout"]
+            if "evaluation_layout" in trace:
+                row["evaluation_layout"] = trace["evaluation_layout"]
             if directory:
                 row["trace"] = _save(destination, "trace.json", trace)
             row.update(status=trace["status"], scene=trace["scene"])
@@ -215,7 +224,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener",
                                                  "hqss", "fluid", "surface", "cpu_events", "point_list",
                                                  "gpu_emitter", "gpu_unavailable", "bolt_impacts", "subscene_draws",
-                                                 "parameters", "terminal_joint")
+                                                 "parameters", "terminal_joint", "expressions", "instances")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
                 if "constant_source" in current:

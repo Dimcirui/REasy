@@ -156,7 +156,7 @@ class GridTrace:
 
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
            actions=None, check_draws=True, materials=False, statistics=False, ribbons=False, constants=None,
-           fluid=False, gpu_items=None):
+           fluid=False, gpu_items=None, expressions=None, instances=None):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
@@ -190,6 +190,10 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     capacity, brancher, impact = 0, None, None
     emitter, pending = None, set()
     item_trace = None
+    evaluations = None
+    if expressions is not None or instances is not None:
+        from .evaluations import Evaluations
+        evaluations = Evaluations(document, index, expressions, instances)
     point_item = next((it.fields for it in document.effect.emitters[index].items if it.type == "PointCloudEmitter"),
                       None)
 
@@ -220,6 +224,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         if run is None:
             return
         emitter, brancher, impact = run.emitter, run.brancher, run.impact
+        if evaluations is not None:
+            evaluations.bind(emitter)
         gpu = emitter.gpu is not None
         device = emitter.device
         capacity = device.capacity if device is not None else len(emitter.particles)
@@ -239,6 +245,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if evaluations is not None:
+            evaluations.record(row)
         if document.effect.version == 5571972 and (document.effect.extern_parameters or setup["parameters"]):
             if (run := next((r for r in play.runs if r.track.index == index), None)) is not None:
                 row["parameters"] = run.track.parameters.snapshot()
@@ -296,6 +304,10 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     made = timeline(document, host, frames[-1] + 1, sample, actions, packs=check_draws, observe=record,
                     prepared=prepare, **setup)
     track = next(t for t in made.tracks if t.index == index)
+    if evaluations is not None:
+        if emitter is None:
+            evaluations.bind(None)
+        evaluations.finish(track, result, emitter)
     grid = None
     if fluid:
         from file_handlers.efx.motion.particle_fluid import ParticleGrid
@@ -370,6 +382,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                 row.update(read_constants(emitter, draws, set(constants)))
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,
                 **({"gpu_layout": item_trace.layout if item_trace else None} if gpu_items else {}),
+                **({"evaluation_layout": evaluations.layout} if evaluations is not None else {}),
                 backend="inactive" if emitter is None else "gpu" if gpu else "cpu",
                 status=status(track), frames_played=len(made.shots),
                 samples=[plain(result[f], None) if f in result else dict(frame=f, ended=True) for f in frames])

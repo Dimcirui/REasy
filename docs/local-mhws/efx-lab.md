@@ -676,3 +676,16 @@ Stage → Scene → External parameters… 列出文件值、范围、临时预�
 `status.joint_names` 列出本轨道 Motion 登记的姿势名，`missing_joints` 表示播放期间遇到过缺失。没有实际执行的骨骼查询可能不会报告缺失。Wilds 吸引器若缺目标骨骼，按无骨架预览处理，以发射器变换为基础。原先仅提供部分姿势时会把未提供的骨骼作为空目标传给底层，导致 6 份带外参的文件中断。
 
 回归覆盖了本机所有 697 份有外参的文件。每份用临时外参键及一个测试骨骼播放 6 帧，读取 14,415 处数值和颜色引用、27 处骨骼名引用，9,719 条顶层轨道中 6,979 条在窗口内出现粒子，697 份均无文件级异常，未保存的序列化结果均保持原始字节。该测试不衡量原生还原度。
+
+## 区分公式求值与实际输出
+
+`efx_trace` 和 `efx_compare` 增加 `expressions` 与 `instances` 两个可选列表。使用既有时间轴的记录，不重复执行公式。举例，打开 `pak://11_it07_101` 后调用 `efx_trace`。
+
+```json
+{"name":"x","container":1,"frames":[0,3,8,10],"expressions":["noDraw.alpha"],
+ "instances":["TypeNoDraw.color"],"scene":{"parameters":{"ChargeRate":{"0":0,"10":1}},"lights":true}}
+```
+
+* `expressions` 可用类型名、槽名、`类型.槽名` 或 `["*"]`。`evaluation_layout.expressions` 含原公式文本、运算符编号及整个播放窗口内的求值次数与首末帧。`samples[].expressions` 只列该帧记录到的原始求解结果，按调用顺序排列。颜色通道是四元组。暂停和条件未满足都可能没有记录。这里只观察 Stage 的发射器求值器，原生逐粒子、字符串和材质也可能有各自处理，不能仅凭零次断定无用。末端骨骼请另看 `terminal_joint`，材质请用 `materials=true`。
+* `instances` 可指定类型、`类型.成员` 或 `["*"]`。返回该帧发射器更新后保留的 Motion 输入，按内部名分组。`evaluation_layout.instances` 列出可读成员，`unmatched_instances` 和 `unmatched_expressions` 标明没有匹配的选择。未激活帧可能仍有初值或上次值。部分运算只修改粒子，不更新此表。
+* 第 8 帧，`ChargeRate=0.8` → `TypeNoDrawExpression.noDraw.alpha` 约 0.512 → `instances.TypeNoDraw.color` 第四字节 130 → 粒子颜色 alpha 130 → 估计光强 5.098 cd。另一个例子是 `11_ch03_085_0001` #4 给 `SColor_A` 赋红色，`TypeRibbonChain.range` 和公式结果都变了，但 `ranged=0`，颜色范围关闭，粒子主色没变。见 `tests/efx/check_evaluations.py`。
