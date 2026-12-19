@@ -66,14 +66,57 @@ class ListenerTests(unittest.TestCase):
         self.assertEqual(tick, 3)
         self.assertAlmostEqual(xyz[1], .05, places=4)
 
-    def test_death_and_inactive_source(self):
+    def test_death(self):
         (tick, xyz), = self.pair(3)
         self.assertEqual(tick, 9)
         np.testing.assert_allclose(xyz, [2., -.45, 4.], atol=.0001)
+
+    def test_cpu_layout_contacts(self):
+        self.load("11_evc0014_50_001", 1)
+        plane = [[[-25, 2, -25], [-25, 2, 25], [25, 4, -25]], [[25, 4, 25], [25, 4, -25], [-25, 2, 25]]]
+        for tick, options in [(7, {}), (2, dict(ground=2)), (1, dict(ground=None, triangles=plane))]:
+            result = self.session.trace("x", 1, [tick - 1, tick], scene=options)
+            before, splash = result["samples"]
+            self.assertTrue(result["status"]["draw_checked"])
+            self.assertFalse(result["status"]["not_built"])
+            self.assertIn("CPU hits estimated", str(result["status"]["approximations"]))
+            self.assertEqual(before["count"], 0)
+            self.assertEqual(splash["listener"]["requested"], 1)
+            hit, = splash["cpu_events"]["contacts"]
+            self.assertEqual(hit["slot"], splash["listener"]["sources"][0]["slot"])
+            point, = splash["particles"]
+            np.testing.assert_allclose(point["world"], hit["position"], atol=1e-5)
+            x, y, z = point["world"]
+            self.assertAlmostEqual(y, 3 + .04 * x if "triangles" in options else options.get("ground", 0), places=5)
+        off = self.session.trace("x", 1, list(range(100)), scene=dict(ground=None))
+        self.assertFalse(any(s["listener"]["requested"] or s["count"] for s in off["samples"]))
+
+    def test_cpu_birth_and_death(self):
+        receiver = self.load("11_evc0014_50_001", 1)
+        listener = self.session.item(receiver, "Listener")
+        for action, frame, previous in ((2, 0, 0), (3, 68, 67)):
+            listener.fields["actionType"] = action
+            source, = self.session.trace("x", 0, [previous], limit=30)["samples"]
+            events, = self.session.trace("x", 1, [frame], limit=30)["samples"]
+            if action == 2:
+                self.assertEqual(events["cpu_events"]["births"], source["count"])
+            self.assertGreater(events["listener"]["requested"], 0)
+            by_slot = {p["slot"]: p["world"] for p in source["particles"]}
+            for child in events["particles"]:
+                np.testing.assert_allclose(child["world"], by_slot[child["slot"]], atol=1e-5)
+
+    def test_cpu_ribbon_replay(self):
         self.load("11_evc0010_50_013", 5)
-        blocked = self.session.trace("x", 5, [0])
-        self.assertEqual(blocked["backend"], "inactive")
-        self.assertIn("requires a GPU source", blocked["status"]["not_built"][0])
+        rows = self.session.trace("x", 5, [49, 50, 51])["samples"]
+        self.assertEqual([s["cpu_events"]["hits"] for s in rows], [0, 1, 0])
+        # This emitter loops once a source has hit the ground.
+        self.assertEqual([s["listener"]["requested"] for s in rows], [0, 1, 1])
+        with tempfile.TemporaryDirectory() as target:
+            before, after = self.session.render("x", [48, 80], target, only=[5], fit="all", yaw=25,
+                                                pitch=-20, scene={"stable_slots": True})["images"]
+            self.assertFalse(before["pixels"]["pixels_changed"])
+            self.assertGreater(after["pixels"]["pixels_changed"], 0)
+            self.assertFalse(after["failures"])
 
     def test_collision(self):
         for mark in (False, True):

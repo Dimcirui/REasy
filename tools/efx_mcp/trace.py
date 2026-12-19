@@ -219,6 +219,10 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                                   enabled=emitter.part_enabled)
         if not active:
             return
+        if emitter.listener is not None and (sender := emitter.listener.cpu) is not None:
+            row["cpu_events"] = dict(births=int(sender.born.sum()), hits=len(sender.contacts),
+                                     contacts=[dict(slot=i, position=p, normal=n)
+                                               for i, (p, n) in list(sender.contacts.items())[:limit]])
         row["transform"] = emitter.motion.engine.final()
         if emitter.device is not None:
             ticks[now] = emitter.device.shown

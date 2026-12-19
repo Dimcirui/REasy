@@ -620,6 +620,8 @@ class Emitter:
         self.gpu.pack(self.packed)
         self.gpu.common(self.spawn, None if "Life" in self.after else self.life, first)
         count = self.spawn.count
+        if self.listener is not None and self.listener.cpu is not None:
+            self.listener.cpu.update(first)
         if self.listener is not None and self.part_enabled:
             count = len(self.gpu.alive)
             if not finishing:
@@ -634,22 +636,31 @@ class Emitter:
                                self.item_buffer.deformed)
         return self.aged(step, first)
 
+    def reject_listener(self, reason) -> None:
+        self.unbuilt.append(f"Listener: {reason}")
+        if self.device is not None:
+            self.device.finish()
+        self.device, self.listener, self.drawn = None, None, False
+
     def listen_to(self, target) -> None:
         listener = self.listener
-        if target.device is None or not listener.per or self.device.capacity % target.device.capacity:
-            self.unbuilt.append("Listener: requires a GPU source and a whole number of slots per source particle")
-            self.device.finish()
-            self.device = None
+        source = listener.cpu or target.device
+        if source is None or not listener.per or self.device.capacity % source.capacity:
+            self.reject_listener("requires a simulated source and a whole number of slots per source particle")
             return
         # The source's event starts the per-source delay. Holding the entire
         # consumer off the timeline would drop births during that same delay.
         self.spawn.delays = [0, 0]
         self.item_buffer.listener = (listener.burst, listener.interval, listener.loops, listener.frames, listener.delay,
-                                     listener.per, target.device.capacity)
+                                     listener.per, source.capacity)
         spawn = self.item_buffer.fields["Spawn"]
         distance = spawn["distancePerSpawn"]
         self.item_buffer.distance = distance if spawn["interpolate"] and distance > 0 else np.finfo(np.float32).max
-        self.device.listen(target.device)
+        self.device.listen(source)
+        if listener.cpu is not None:
+            self.approximations.append("Listener: CPU transform and random input converted for GPU playback")
+            if listener.action == 1:
+                self.approximations.append("Listener: CPU hits estimated from path crossings of preview surfaces")
         self.approximations.append("Listener: estimated spawn ranges, owner-relative transform and CPU finish time")
 
     def buffered(self, first: bool, frames: int, delta, finishing: bool) -> None:

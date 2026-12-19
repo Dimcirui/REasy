@@ -25,6 +25,7 @@ class Listener:
     def __init__(self, items: dict[str, dict], rules: dict, capacity: int):
         spawn, names, own = items["Spawn"], rules["spawn"], rules["listener"]
         self.rules, self.capacity = own, capacity
+        self.cpu = None
         self.index, self.action = (member(items[own["item"]], own[key]) for key in ("target", "action"))
         # Spawn.draw uses endpoints. The Wilds SpawnListener shader consumes
         # a lower bound and a span. Loop and frame counts already use spans.
@@ -46,6 +47,8 @@ class Listener:
         if action == rules["births"]:
             event, idle = born, ~born & ~alive
             self.left[idle] = self.frames_left[idle] = 0
+        elif self.cpu is not None and action == 1:
+            event = self.cpu.hit
         else:
             event = ~alive & self.was if action == rules["deaths"] else np.zeros(len(alive), bool)
         hit = np.flatnonzero(event)

@@ -18,6 +18,7 @@ lazy from ..motion.capture import NONE, locus, resolved, shot
 lazy from ..motion.draws import construct_mesh, frame_draws
 lazy from ..motion.engine import unbuilt
 lazy from ..motion.fluid import FluidRecord
+lazy from ..motion.listening import CpuSource
 lazy from ..motion.particle_fluid import ParticleGrid
 lazy from ..motion.rules import Staged
 lazy from ..motion.words import resources_loaded
@@ -561,8 +562,10 @@ class Timeline:
             if self.rules.get("gpu_listener"):
                 source = fields[name["item"]][name["target"]]
                 reason = ""
-                if kind is None or not items or gpu_kind(items, self.rules) is None:
-                    reason = "requires a GPU source and a GPU listener"
+                if kind is None or not items:
+                    reason = "requires a source and a GPU listener"
+                elif gpu_kind(items, self.rules) is None and (target.flat or "Spawn" not in items):
+                    reason = "requires a 3D particle source"
                 elif name["item"] in items or not slots(items, self.rules):
                     reason = "nested or zero-capacity target"
                 elif any(note == "off" for note, _ in target.notes):
@@ -578,7 +581,7 @@ class Timeline:
             if kind is not None and name["item"] in late(fields, self.rules, kind):
                 if target is None:
                     track.limits[SPAWNS].append(("later", name["item"]))
-            elif (kind is None or gpu_kind(items, self.rules) is None
+            elif (kind is None or gpu_kind(items, self.rules) is None and not self.rules.get("gpu_listener")
                     or not slots(items, self.rules) or name["item"] in items):
                 track.limits[SPAWNS].append(("later", name["item"]))
             elif not target.shows(LIVES) and not (self.rules.get("gpu_listener") and self._device_covers(target)):
@@ -653,8 +656,19 @@ class Timeline:
         for at, run in enumerate(runs):
             run.emitter.deferred = run.emitter.gpu is not None
             if (listener := run.emitter.listener) is not None:
+                if listener.index not in found:
+                    run.emitter.reject_listener("source unavailable")
+                    continue
                 target = runs[found[listener.index]]
-                listener.bind(target.emitter.gpu)
+                source = target.emitter.gpu
+                if source is None:
+                    if not target.emitter.particles or target.emitter.motion is None or run.emitter.device is None:
+                        run.emitter.reject_listener("CPU source or listener cannot be simulated")
+                        continue
+                    source = listener.cpu = CpuSource(target.emitter, run.emitter.device.rules, self.motion.world,
+                                                      self.motion.solid, listener.action == 1)
+                    run.listened = target
+                listener.bind(source)
                 if self.rules.get("gpu_listener") and run.emitter.device is not None:
                     run.emitter.listen_to(target.emitter)
                 if found[listener.index] > at:
