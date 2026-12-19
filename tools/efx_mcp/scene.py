@@ -6,6 +6,7 @@ import math
 from file_handlers.efx.editor.owner import owner_inputs
 from file_handlers.efx.motion.geometry import triangle_solid
 from file_handlers.efx.playback.cloud import PointClouds, transform
+from file_handlers.efx.playback.selection import choices
 
 _DEFAULT_VIEW = dict(position=[0.0, 0.0, 10.0], pitch=0.0, yaw=0.0, near=0.05, far=500.0, size=[640, 360])
 
@@ -58,10 +59,14 @@ def inputs(version, scene=None):
 
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
-                "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds")
+                "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds",
+                "groups")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
+    if "groups" in scene and not wilds:
+        raise ValueError("groups requires a Wilds effect")
+    groups = choices(scene.get("groups", {}))
     clouds = None
     if "point_clouds" in scene:
         if not wilds:
@@ -118,10 +123,11 @@ def inputs(version, scene=None):
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
                  stable_slots=stable, collision_stencil=stencil, solid=solid, fluid_sources=tuple(sources),
-                 point_clouds=clouds, enemy=enemy, **rig),
+                 point_clouds=clouds, enemy=enemy, groups=groups, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"enemy_triangles": scene["enemy_triangles"]} if enemy is not None else {}),
+                 **({"groups": groups} if groups else {}),
                  **({"fluid_sources": labels} if sources else {}),
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
                  **({"enabled_parts": scene["enabled_parts"]} if "enabled_parts" in scene else {}),

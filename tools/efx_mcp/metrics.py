@@ -42,7 +42,7 @@ def _points(points) -> dict:
 def timeline(document, host, frames: int, sample: int, actions: dict | None = None, packs: bool = False,
              observe=None, view=None, camera=None, world=None, mirror=False, owner=None, wind=(0.0, 0.0, 0.0),
              mesh_timer="emitter", owner_mesh=None, joints=None, prepared=None, stable_slots=False, collision_stencil=0,
-             solid=None, fluid_sources=(), enabled_parts=None, point_clouds=None, enemy=None):
+             solid=None, fluid_sources=(), enabled_parts=None, point_clouds=None, enemy=None, groups=None):
     """REasy's own Timeline for this document, as the editor's Stage builds it."""
     from file_handlers.efx.editor.library import Library
     from file_handlers.efx.editor.timeline import _timeline
@@ -61,12 +61,14 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
                      observe=observe, world=world, mirror=mirror, owner=owner, wind=wind, mesh_timer=mesh_timer,
                      mesh=mesh, joints=cast, prepared=prepared, stable_slots=stable_slots,
                      collision_stencil=collision_stencil, solid=solid, fluid_sources=fluid_sources,
-                     enabled_parts=enabled_parts, point_clouds=point_clouds, enemy=enemy,
+                     enabled_parts=enabled_parts, point_clouds=point_clouds, enemy=enemy, groups=groups,
                      packs=library.packs(motion["draw"]) if packs and motion and "draw" in motion else None)
 
 
 def status(track) -> dict:
     return {"not_built": list(track.unbuilt), "not_drawn": list(track.undrawn), "draw_checked": track.draw_checked,
+            **({"group_enabled": track.group_enabled, "group_source": track.group_source}
+               if track.group_enabled is not None else {}),
             "scripts_not_run": list(track.unrun), "scene_missing": list(track.scene),
             "files_not_found": list(track.unfound),
             "launch_problems": [{"item": launch.item.type, "reason": reason, "path": path}

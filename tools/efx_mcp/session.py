@@ -88,6 +88,12 @@ class Session:
     def find_examples(self, **query) -> dict:
         return self.catalog.find(**query)
 
+    def groups(self, name, linked=True) -> dict:
+        from file_handlers.efx.editor.library import Library
+        from file_handlers.efx.playback.selection import sources
+        held = self._doc(name)
+        return sources(held.document.effect, Library(self._host(held)).effect if linked else None)
+
     def owner_meshes(self, name, which=None, hosts=None) -> dict:
         from file_handlers.efx.editor.surfaces import OwnerLinks
         held = self._doc(name)

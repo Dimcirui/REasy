@@ -30,6 +30,7 @@ from .gpu import PARTS, field_kind, frozen, ranged, shader, unported
 from .gpu_parts import gpu_ending, rewritten
 from .gpu_sequence import sequenced
 from .parts import ending, moving, tabled, unfollowed
+from .selection import ROOT, embedded
 from .sequence import linked
 
 SPAWNS, LIVES, REFUSED = "spawns", "lives", "refused"
@@ -103,6 +104,8 @@ class Track:
     approximations: list[str] = field(default_factory=list)
     top_index: int = -1
     source_path: str | None = None
+    group_enabled: bool | None = None
+    group_source: str = ROOT
     parameters: Parameters | None = field(default=None, repr=False)
     covered: list[tuple[str, str]] = field(default_factory=list)
     setup: dict = field(default_factory=dict)
@@ -333,7 +336,7 @@ class Timeline:
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
-                 enabled_parts=None, point_clouds=None, enemy=None):
+                 enabled_parts=None, point_clouds=None, enemy=None, group_masks=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -364,6 +367,7 @@ class Timeline:
         self.parameters = {(): root_parameters}
         self.names, self.externs = root_parameters.names, root_parameters.externs
         self.values, self.lanes = root_parameters.values, root_parameters.lanes
+        self.group_masks = group_masks or {}
         self.tracks = self.describe(effect)
         for root in self.tracks:
             for track in tracked([root]):
@@ -475,13 +479,16 @@ class Timeline:
         return max((len(track.running) for track in self.tracks), default=0)
 
     def describe(self, effect: Effect, unseen: Container | None = None, chain: tuple[str, ...] = (),
-                 launched: str | None = None, starter: str | None = None) -> list[Track]:
+                 launched: str | None = None, starter: str | None = None, scope: str = ROOT) -> list[Track]:
         tracks = []
         if chain not in self.parameters:
             parent = self.parameters[chain[:-1]]
             self.parameters[chain] = Parameters(effect, self.rules, self.motion, parent) if (
                 self.rules["formula"].get("effect_version") == 5571972) else parent
         parameters = self.parameters[chain]
+        # A PlayEmitter payload has its own indices. Never reuse its parent's
+        # mask, even if the payload is embedded inside a PlayEfx document.
+        selected = self.group_masks.get(scope)
         for index, container in enumerate(effect.emitters):
             if container.header.get("root"):
                 continue
@@ -501,6 +508,7 @@ class Timeline:
                 fields, self.motion, self.rules, tabled(fields, self.rules["parts"], self.tables)[0])
             held, covered = limits(fields, self.rules, loaded, flat, moved)
             track = Track(container, index, held, notes(fields, self.rules, parameters.names, moved), field_kind=loaded,
+                          group_enabled=None if selected is None else index in selected, group_source=scope,
                           parameters=parameters,
                           referenced=referenced, flat=flat, covered=covered, setup={
                               **container.header, "dimension": effect.header["rootDimension"],
@@ -545,17 +553,17 @@ class Timeline:
     def started(self, track: Track, effect: Effect, items: dict[str, Item], unseen: Container | None,
                 chain: tuple[str, ...]) -> None:
         if "PtLife" in items:
-            track.launch = self.launch(effect, items["PtLife"], unseen, chain)
+            track.launch = self.launch(effect, items["PtLife"], unseen, chain, track.group_source)
         rule = self.rules.get("branch")
         if rule is not None and rule["item"] in items and (
                 per := signed(sum(items[rule["item"]].fields[name] for name in rule["count"]))) >= 1:
-            track.branch = self.launch(effect, items[rule["item"]], unseen, chain, per)
+            track.branch = self.launch(effect, items[rule["item"]], unseen, chain, track.group_source, per)
         rule = self.rules.get("collider")
         if rule is not None and rule["item"] in items:
-            track.collide = self.launch(effect, items[rule["item"]], unseen, chain)
+            track.collide = self.launch(effect, items[rule["item"]], unseen, chain, track.group_source)
         if (rule and rule.get("bolt") in items and (kind := self.rules["branch"]["type"]) in items
                 and items[kind].fields["lightningType"] in (0, 2)):
-            track.impact = self.launch(effect, items[rule["bolt"]], unseen, chain)
+            track.impact = self.launch(effect, items[rule["bolt"]], unseen, chain, track.group_source)
 
     def listen(self, tracks: list[Track]) -> None:
         if "listener" not in self.rules:
@@ -565,7 +573,7 @@ class Timeline:
             return self.react(tracks, name, found)
         for track in tracks:
             fields = {item.type: item.fields for item in track.container.items}
-            if name["item"] not in fields or not track.shows(SPAWNS):
+            if name["item"] not in fields or not track.shows(SPAWNS) or track.group_enabled is False:
                 continue
             target = found.get(fields[name["item"]][name["target"]])
             items = {item.type: item.fields for item in target.container.items} if target is not None else {}
@@ -579,7 +587,7 @@ class Timeline:
                     reason = "requires a 3D particle source"
                 elif name["item"] in items or not slots(items, self.rules):
                     reason = "nested or zero-capacity target"
-                elif any(note == "off" for note, _ in target.notes):
+                elif target.group_enabled is False or any(note == "off" for note, _ in target.notes):
                     reason = "disabled source"
                 elif fields[name["item"]]["reactionType"] != 1 or fields[name["item"]]["actionType"] not in (1, 2, 3):
                     reason = "unsupported action or reaction"
@@ -629,17 +637,18 @@ class Timeline:
         return unread if self.found is not None and self.found(path) else missing, path
 
     def launch(self, effect: Effect, item: Item, unseen: Container | None, chain: tuple[str, ...],
-               per: int = 1) -> Launch:
+               scope: str, per: int = 1) -> Launch:
         names, index = self.rules["launch"], item.fields[self.rules["launch"]["action"]]
         launch = Launch(item, effect.actions[index] if 0 <= index < len(effect.actions) else None, per=per)
-        for held in launch.action.items if launch.action is not None else ():
+        for i, held in enumerate(launch.action.items if launch.action is not None else ()):
             if (nested := held.extras.get(names["nested"])) is not None:
-                launch.plays.append((nested, self.describe(nested, unseen, chain, item.type, held.type), False))
+                children = self.describe(nested, unseen, chain, item.type, held.type, embedded(scope, index, i))
+                launch.plays.append((nested, children, False))
             if path := held.extras.get(names["file"]):
                 key = path.lstrip("@").replace("\\", "/").casefold()
                 read = self.files(path) if self.files is not None and key not in chain else None
                 if read is not None and read.version == effect.version:
-                    children = self.describe(read, unseen, (*chain, key), item.type, held.type)
+                    children = self.describe(read, unseen, (*chain, key), item.type, held.type, key)
                     for child in children:
                         child.source_path = path
                     launch.plays.append((read, children, True))
@@ -661,7 +670,8 @@ class Timeline:
 
     def play(self, tracks: list[Track], file: bool = False, launched: str | None = None) -> EffectRun:
         runs = [self.run(track, launched, not file) for track in tracks
-                if track.shows(SPAWNS) and all(why != "off" for why, _ in track.notes)]
+                if track.group_enabled is not False and track.shows(SPAWNS)
+                and all(why != "off" for why, _ in track.notes)]
         found = {run.track.index: at for at, run in enumerate(runs)}
         shown, name = {run.track.index: run.track for run in runs}, self.rules.get("listener")
         for at, run in enumerate(runs):

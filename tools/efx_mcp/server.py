@@ -36,6 +36,10 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                   "description": "Static world-space Wilds collision triangles, three XYZ points each. "
                                  "Used for CPU solid tests and DepthOperator. No visible mesh."},
     "mirror": {"type": "boolean"},
+    "groups": {"type": ["string", "array", "object"], "description":
+               "Wilds group names to play with ungrouped emitters. String or array for the root alone, "
+               "or source -> name or array, e.g. {\"11_em_stab_000\":\"Water\"}. "
+               "Use efx_groups for names. [] keeps only ungrouped emitters. Omit to play all."},
     "enemy_triangles": {"type": "array", "minItems": 1,
                         "items": {"type": "array", "minItems": 3, "maxItems": 3,
                                   "items": {"type": "array", "items": {"type": "number"},
@@ -74,6 +78,10 @@ def _schema(properties: dict, required: list[str]) -> dict:
 
 
 TOOLS = {
+    "efx_groups": ("groups", "List Wilds effect groups and emitter indices by source for scene.groups. "
+                   "Includes the open effect ($root), embedded PlayEmitter (#action.item) and grouped PlayEfx files. "
+                   "Compound names such as Group_1&&&Water are literal. Conflicts are also flagged ungrouped.",
+                   _schema({"name": _ADDRESS["name"], "linked": {"type": "boolean"}}, ["name"])),
     "efx_owner_meshes": ("owner_meshes", "Find Wilds MeshEmitter surfaces through prefabs and event target GUIDs. "
                          "Returns candidate scene inputs, matched indices and evidence. Specify one emitter to see "
                          "its LOD, part, material and triangle count. Pass a candidate's scene to trace or render.",

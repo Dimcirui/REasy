@@ -243,6 +243,9 @@ def spread(values: list) -> str:
 
 
 def _timeline(effect, *given, **named) -> Timeline:
+    # Resolve choices against the original Wilds documents before lifting.
+    # Linked fluid producers play their own effects outside this hierarchy.
+    groups = named.pop("groups", None)
     if paths := named.pop("fluid_sources", ()):
         streams = {}
         for label, source in source_effects(effect, paths, named["files"]):
@@ -265,6 +268,9 @@ def _timeline(effect, *given, **named) -> Timeline:
                 raise EfxFormatError(f"no playable GPU fluid producer in {label} " + ", ".join(issues))
             streams[label] = frames
         named["fluid_inputs"] = streams
+    if groups:
+        from ..playback.selection import masks
+        named["group_masks"] = masks(effect, groups, named.get("files"))
     back = None
     if borrowed(effect.version):
         version = effect.version
@@ -287,6 +293,8 @@ def sentences(row: Row, timeline: Timeline) -> list[str]:
     track = row.track
     if track is None:
         return [_why(row.why, row.title)]
+    if track.group_enabled is False:
+        return [translate("EfxTimeline", "Excluded by the effect groups selected in Scene.")]
     text = [_why(why, name if why in ("parent", *_PATHS) else label(name)) for why, name in track.limits[SPAWNS]]
     text = text or _played(row, timeline)
     text += [_why(why, name if why in _PATHS else label(name)) for why, name in track.notes]
@@ -728,6 +736,7 @@ class TimelinePanel(QWidget):
             enabled_parts=self.state.enabled_parts if staged else None,
             point_clouds=self.state.point_clouds if staged else None,
             enemy=self.state.enemy if staged else None,
+            groups=self.state.effect_groups if staged else None,
             fluid_sources=self.state.fluid_sources if staged else (),
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,

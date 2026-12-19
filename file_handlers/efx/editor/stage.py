@@ -180,7 +180,7 @@ class StagePanel(QWidget):
         button = QToolButton(strip)
         button.setAutoRaise(True)
         button.setText(self.tr("Scene"))
-        button.setToolTip(self.tr("Preview wind and GPU particle allocation. These settings are not saved."))
+        button.setToolTip(self.tr("Preview scene inputs and effect groups. These settings are not saved."))
         menu = QMenu(button)
         button.setMenu(menu)
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -223,6 +223,7 @@ class StagePanel(QWidget):
         from ..motion.particle_fluid import SIMULATOR, shared_target
         effect = self.state.document.effect
         if effect.version == 5571972:
+            menu.addAction(self.tr("Effect groups…"), self._effect_groups)
             menu.addAction(self.tr("Emitter mesh…"), self._surface)
             menu.addAction(self.tr("Enabled mesh parts…"), self._parts)
             menu.addAction(self.tr("Point clouds…"), self._clouds)
@@ -240,6 +241,23 @@ class StagePanel(QWidget):
         checker.setToolTip(self.tr("Show distortions and scene sampling on a contrasting reference pattern."))
         checker.toggled.connect(self._checkerboard)
         return button
+
+    def _effect_groups(self):
+        from ..playback.selection import sources
+        from .effect_groups import GroupDialog
+        files = sources(self.state.document.effect, self.state.library.effect)["sources"]
+        dialog = GroupDialog(self, files, self.state.effect_groups)
+        try:
+            if not dialog.sources:
+                if self.state.effect_groups:
+                    self.state.effect_groups = {}
+                    self.state.staging.emit()
+                self.state.refused.emit(self.tr("No effect groups in this file or its available PlayEfx files."))
+            elif dialog.exec() and self.state.effect_groups != (groups := dialog.selected()):
+                self.state.effect_groups = groups
+                self.state.staging.emit()
+        finally:
+            dialog.deleteLater()
 
     def _surface(self):
         from .surfaces import OwnerLinks

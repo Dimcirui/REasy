@@ -265,6 +265,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_sources = state.fluid_sources
         previous_solid = state.solid
         previous_enemy = state.enemy
+        previous_groups = state.effect_groups
         previous_cast = panel.cast_override
         previous_parts = state.enabled_parts
         previous_clouds = state.point_clouds
@@ -283,6 +284,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.fluid_sources = setup["fluid_sources"]
             state.solid = setup["solid"]
             state.enemy = setup["enemy"]
+            state.effect_groups = setup["groups"]
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
             stage.marking.setChecked(bool(markers))
@@ -299,6 +301,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.fluid_sources = previous_sources
             state.solid = previous_solid
             state.enemy = previous_enemy
+            state.effect_groups = previous_groups
             panel.cast_override = previous_cast
             state.enabled_parts = previous_parts
             state.point_clouds = previous_clouds

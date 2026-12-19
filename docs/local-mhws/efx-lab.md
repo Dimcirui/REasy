@@ -531,3 +531,12 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 - 对 `Attack_Put` / `Attack_Enemy`，在 Stage → Scene → Lightning targets… 填世界坐标三角形，或在 MCP 传 `scene={"enemy_triangles":[[[-10,-10,2],[0,10,2],[10,-10,2]]]}`。该层与静态地形、深度及光照独立，没有目标时射线穿过。普通地面命中仍走 `ground` 和 `triangles`。
 - 原版 `11_gm202_000_01` 第 12 轨用上例时，第 6 帧射线已命中，第 7 帧触发分支，命中动作在第 11、13、13、23 帧各触发一次。将 `invokeAlphaThreshold` 调成 0，首次提前到第 6 帧。设为 1.1 后没有触发，和原样在第 11、14、20 帧有 4757、5222、3292 像素差。开启 `stable_slots`，固定 640×360 相机，原样重复 5 帧像素差为零。
 - `11_em0156_00_052` 第 1 轨，`ground=-1.25` 时第 9 帧触发两次外部 `11_em_stab_000`。同一存活粒子仅触发一次，复用槽可以再次触发。使用射线命中点作为子发射器原点，按照 `ignoreParticleRotation` 保留或去掉粒子旋转。目前以到达末端的出现动画包络判定阈值，排除末端装饰性色带，尚未在游戏内验证朝向、时机或动态目标。见 `tests/efx/check_lightning.py`。
+
+### 按地表或自定义组选发射器
+
+原版有 1,834 个文件带实际分组，覆盖 23,647 条顶层轨道。另有 34 份内嵌 `PlayEmitter` 带自己的分组。默认仍播放全部。Stage → Scene → Effect groups… 双击一组可以单选，再勾选其它组可组合。每份文件或内嵌动作独立。Reset 恢复全选。选择只影响本次预览。
+
+1. `efx_groups(name="x")` 列出当前文件 `$root`、可读取的外部 `PlayEfx` 和内嵌数据。`$root#1.1` 表示当前文件的第 1 号动作、第 1 号 item，两个编号都从 0 起。`linked=false` 可跳过外部文件。`levels` 给出源文件的类型和 UVar 路径，`groups[].indices` 是发射器下标。`rows` 统计原文件中的同名记录数。原版共 14,061 行，按文件内名称合并后有 12,382 个名称。原始数据不改。
+2. 向 `efx_simulate`、`efx_trace`、`efx_compare` 或 `efx_render` 的 `scene.groups` 传组名或数组即可筛选主文件。多个名称取并集，空数组只留未分组的发射器。不同文件用对象单配，例如 `{"groups":{"$root":"Group_1","$root#0.0":["ShinZaku","Through"]}}`，实际名称以 `efx_groups` 为准。未知名称会报错。41 个文件有 `Group_1&&&Water` 这类组合名，要按完整名称选择。还没有来自游戏的材质、天气或 UVar 自动切换规则。
+3. 过滤在模拟前生效，关联动作、Listener 和随机数也可能受影响。`status.group_enabled` 表示是否入选，`group_source` 标出来源。`only` 仍只控制报告或绘制范围。共享的外部流体源独立播放。13 个原版文件里的某些发射器既有成员关系又设了 `ungrouped`，预览始终保留，`conflicts` 列出重叠下标。
+4. 用 `pak://11_em0156_00_052` 第 1 轨，`scene={"ground":-1.25,"stable_slots":true,"groups":{"11_em_stab_000":"Rock"}}`。只把外部命中特效改为 `Water` 或 `Snow`，第 5 帧像素相同，第 9 帧都触发两次，第 27 帧对岩石组分别有 4135 和 4252 像素变化，原样复跑五帧均为 0。`11_pl_slinger_035` 的 `$root#0.0` 选 `ShinZaku` 时保留 9 条内嵌轨道。见 `tests/efx/check_groups.py`。
