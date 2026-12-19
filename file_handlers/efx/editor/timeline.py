@@ -760,6 +760,7 @@ class TimelinePanel(QWidget):
             parameters=self.state.parameters if staged else None,
             decal_source=library.decal if staged and self.state.decals else None,
             light_scale=self.state.light_scale if staged else None,
+            indirect=self.state.indirect if staged else None,
             fluid_sources=self.state.fluid_sources if staged else (),
             subscene_sources=self.state.subscene_sources if staged else (),
             local_wind=self.state.local_wind, wind_sources=self.state.wind_sources if staged else (),

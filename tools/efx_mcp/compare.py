@@ -209,6 +209,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 environment = environment | {"camera": camera | {"size": list(size)}}
                 row["render"] = _save(destination, "render.json", result)
                 row["not_drawn"] = result["not_drawn"]
+                if "prepared_indirect" in result:
+                    row["prepared_indirect"] = result["prepared_indirect"]
             trace = session.trace(key, index, frames, sample=sample, scene=environment, actions=actions,
                                   slots=slots, limit=limit, fields=["*"], materials=True, statistics=True,
                                   constants=constants, ribbons=ribbons, fluid=fluid, gpu_items=gpu_items,

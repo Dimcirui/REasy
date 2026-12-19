@@ -55,6 +55,8 @@ class SceneEffectSource:
     decal_ground: float | None = None
     point_lights: Sequence[Sequence] = ()
     lighting_probe: object | None = None
+    indirect: object | None = None
+    indirect_trace: set | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -235,7 +237,7 @@ def lighting_dispatch(lit, programs, rule: Mapping, capacity: int, owner: int) -
             dimension = resource.dimension if resource.input_type == "texture" else "buffer"
             # The same LightInfo count drives deferred, forward and particle
             # lighting. A null LightParameterSRV discards all local lights.
-            entry = (0, 0, lit.stride(resource, contract), held) if name == rule["records"] else lit.point_entry(name)
+            entry = (0, 0, lit.stride(resource, contract), held) if name == rule["records"] else lit.effect_entry(name)
             tables.append((RANGE_SRV, *place, VIEW_DIMENSIONS[dimension], visibility,
                            () if entry is None else (entry,)))
         elif resource.register_class == "u" and name == rule["results"]:
@@ -291,7 +293,11 @@ class EffectPhase:
                     tables.append((RANGE_SAMPLER, *place, 0, visibility,
                                    tuple((slot, *state) for slot in range(max(1, resource.bind_count)))))
                 elif register == "b":
-                    held = buffer(resource, bound, contract.buffer(resource.name))
+                    layout = contract.buffer(resource.name)
+                    if lit.indirect is not None and resource.name in lit.indirect.blocks:
+                        held = lit.device.buffer(lit.indirect.block(resource.name, layout), 1)
+                    else:
+                        held = buffer(resource, bound, layout)
                     if held is None:
                         raise MaterialPreviewError(QT_TRANSLATE_NOOP(
                             "MaterialPreview", "The effect program {name} reads a buffer {buffer} REasy does not "
@@ -299,7 +305,7 @@ class EffectPhase:
                     tables.append((RANGE_CBV, *place, 0, visibility, ((0, held),)))
                 elif register == "t":
                     dimension = resource.dimension if resource.input_type == "texture" else "buffer"
-                    entry = lit.point_entry(resource.name)
+                    entry = lit.effect_entry(resource.name)
                     if entry is None:
                         entry = texture(stage, resource, contract, bound)
                     if entry is UNGIVEN:
@@ -438,6 +444,10 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
             lit.add_before_scene(self._subscene_steps)
         elif any(d.layer == "subscene" for e in effects for d in e.firsts.values()):
             self.refuse(f"Missing or unsupported subscene texture {SUBSCENE}")
+        lighting_source = next((e.source for e in effects if e.source.indirect is not None), None)
+        if lighting_source is not None:
+            from .scene_indirect import IndirectLight
+            lit.indirect = IndirectLight(lit, lighting_source.indirect, lighting_source.indirect_trace)
         if any(any(e.source.point_lights) for e in effects):
             from .scene_effect_lights import PointLights
             lit.point_lights = PointLights(lit.device, effects, values, refuse)
@@ -504,6 +514,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         if len(effects) != len(old) or any(
                 new.source.game != held.source.game or new.source.rule != held.source.rule
                 or new.subscene != held.subscene or new.source.lighting_probe is not held.source.lighting_probe
+                or new.source.indirect != held.source.indirect
+                or new.source.indirect_trace is not held.source.indirect_trace
                 or new.source.ground_depth != held.source.ground_depth or new.source.checkerboard != held.source.checkerboard
                 for new, held in zip(effects, old)):
             return False

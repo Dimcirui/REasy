@@ -37,6 +37,7 @@ class EditorState(QObject):
         self.parameters = {}
         self.decals = False
         self.light_scale = None
+        self.indirect = None
         self.mirror, self.world, self.solid, self.view = False, 0.0, None, None
         self.wind = (0.0, 0.0, 0.0)
         self.local_wind = True

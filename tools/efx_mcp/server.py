@@ -42,6 +42,10 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                "Try ground=-1, pitch=-45 for lights near the origin. No C# execution."},
     "light_scale": {"type": "number", "minimum": 0, "description": "Preview multiplier when lights=true and "
                     "EnableIntensityScale is set. Defaults to 1."},
+    "indirect": {"type": ["object", "null"], "description":
+                 "Wilds DPGI inputs, linear RGB. Forward diffuse and specular are uniform. Particle and transparent "
+                 "volume accepts RGB or {min:XYZ,max:XYZ,corners:[8 RGB triples, X fastest]}. Optional scale "
+                 "only multiplies the volume. Example {diffuse:[1,0,0],volume:[0,1,0]}. null resets."},
     "parameters": {"type": "object", "description":
                    "Wilds preview only. Map a declared or inferred extern name to a value or frame keys such as "
                    "{ChargeRate: {'0': 0, '20': 1}}. Linear float and RGBA bytes, stepped bool or joint name "

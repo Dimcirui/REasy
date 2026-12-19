@@ -531,6 +531,7 @@ class LightPasses:
         self._sky, self._sky_texture = None if light is None else light.sky, None
         self.light: Light | None = None
         self.point_lights = None
+        self.indirect = None
         self._readbacks = {}
         self.programs = []
         documents = {}
@@ -998,6 +999,7 @@ class LightPasses:
         self._phase_reads.clear()
         self._readbacks.clear()
         self.point_lights = None
+        self.indirect = None
         self.scene = None
 
     def add_prepass(self, steps: Callable[[], list], keyed: bool = False) -> None:
@@ -1064,16 +1066,23 @@ class LightPasses:
                 **self._derived.get(name, {})}
 
     def gives(self, name: str) -> bool:
+        if self.indirect is not None and name in self.indirect.blocks:
+            return True
         return name in _ENGINE_BUFFERS or bool(self._view(name)) or follows_clock(self.scene.clock, name) or (
             self._sky is not None and name == self._sky.buffer)
 
     def point_entry(self, name: str) -> tuple | None:
         return self.point_lights.entries.get(name) if self.point_lights is not None else None
 
+    def effect_entry(self, name: str) -> tuple | None:
+        return self.point_entry(name) or (self.indirect.entry(name) if self.indirect is not None else None)
+
     def _point_fields(self, name: str) -> dict:
         return self.point_lights.constants() if name == "LightInfo" and self.point_lights is not None else {}
 
     def engine_block(self, name: str, layout, given: Mapping[str, tuple[int, ...]] | None = None) -> bytes:
+        if self.indirect is not None and name in self.indirect.blocks:
+            return self.indirect.block(name, layout)
         sky = self._sky
         fields = {**self._view(name), **({**sky.words, sky.boost: (float_word(self.light.sky),)} if sky is not None
                                          and name == sky.buffer else {}),

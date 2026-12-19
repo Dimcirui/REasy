@@ -324,9 +324,11 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         textures = {texture.texture_type: texture.texture_path for texture in surface.textures}
         tables = self._tables(kind, draw, name, which, textures, contracts, before)
         if PROGRAM_TRACE is not None:
+            indirect = {resource.name for contract in contracts.values() for resource in contract.resources
+                        if lit.indirect is not None and lit.indirect.covers(resource.name)}
             defaults = {resource.name for contract in contracts.values() for resource in contract.resources
                         if self.rule["mesh"]["bindings"].get(resource.name) in ("none", "zero")
-                        and lit.point_entry(resource.name) is None}
+                        and resource.name not in indirect and lit.point_entry(resource.name) is None}
             copies = {resource.name for contract in contracts.values() for resource in contract.resources
                       if self.rule["mesh"]["bindings"].get(resource.name) == "copy"}
             rough = own and any(self.rule["mesh"]["bindings"].get(resource.name) == "rough"
@@ -334,6 +336,7 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
             PROGRAM_TRACE[surface.mmtr_path, name] = dict(mmtr=surface.mmtr_path, name=name,
                 target=lit.scene.shader_target, program=program.program_index, phase=which or "main",
                 scene_defaults=sorted(defaults), scene_color_copy=sorted(copies),
+                **({"scene_indirect": sorted(indirect)} if indirect else {}),
                 **({"blurred_solid_levels": self._rough.levels} if rough and self._rough is not None else {}))
         if not which:
             self._reaches[kind] = [(resource.name, reach) for role, contract in contracts.items()

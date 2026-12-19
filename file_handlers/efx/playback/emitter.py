@@ -416,13 +416,19 @@ class Emitter:
                 row is None for row in self.lives):
             self.approximations.append("Layout: unknown saved life states skipped")
         if self.motion is not None and motion.rules.get("borrower") == 5571972 and self.materials is not None:
+            indirect = rules.get("indirect")
+            forward = indirect is not None and indirect.forward
+            volume = indirect is not None and bool(indirect.corners)
             if self.motion.words["10c"] & 0x4000 and any(k in items for k in motion.rules["words"]["material"]["types"]):
-                self.approximations.append("Solid material: forward lighting without scene DPGI")
+                self.approximations.append("Solid material: supplied forward DPGI" if forward else
+                                           "Solid material: forward lighting without scene DPGI")
             mesh = motion.rules["draw"]["mesh"]
             if mesh["item"] in items and self.motion.constant.inputs.get(mesh["shading"]) == 17:
-                self.approximations.append("Forward mesh: no DPGI or particle lighting")
+                self.approximations.append("Forward mesh: supplied DPGI, no particle lighting" if forward else
+                                           "Forward mesh: no DPGI or particle lighting")
             if mesh["item"] in items and self.motion.constant.inputs.get(mesh["shading"]) == 16:
-                self.approximations.append("Transparent mesh: no scene DPGI")
+                self.approximations.append("Transparent mesh: supplied DPGI volume" if volume else
+                                           "Transparent mesh: no scene DPGI")
         if self.motion is not None and motion.rules.get("borrower") == 5571972 and "PtVortexelWind" in items:
             if self.device is not None and self.item_buffer.wind is not None:
                 self.approximations.append("PtVortexelWind: uniform wind")

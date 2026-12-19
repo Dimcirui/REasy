@@ -43,7 +43,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
              observe=None, view=None, camera=None, world=None, mirror=False, owner=None, wind=(0.0, 0.0, 0.0),
              mesh_timer="emitter", owner_mesh=None, joints=None, prepared=None, stable_slots=False, collision_stencil=0,
              solid=None, fluid_sources=(), enabled_parts=None, point_clouds=None, enemy=None, groups=None, decals=False,
-             subscene_sources=(), light_scale=None, parameters=None, local_wind=True, wind_sources=()):
+             subscene_sources=(), light_scale=None, parameters=None, local_wind=True, wind_sources=(), indirect=None):
     """REasy's own Timeline for this document, as the editor's Stage builds it."""
     from file_handlers.efx.editor.library import Library
     from file_handlers.efx.editor.timeline import _timeline
@@ -64,7 +64,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
                      collision_stencil=collision_stencil, solid=solid, fluid_sources=fluid_sources,
                      subscene_sources=subscene_sources, local_wind=local_wind, wind_sources=wind_sources,
                      enabled_parts=enabled_parts, point_clouds=point_clouds, enemy=enemy, groups=groups,
-                     parameters=parameters,
+                     parameters=parameters, indirect=indirect,
                      decal_source=library.decal if decals else None, light_scale=light_scale,
                      packs=library.packs(motion["draw"]) if packs and motion and "draw" in motion else None)
 

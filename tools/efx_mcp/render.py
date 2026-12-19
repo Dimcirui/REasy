@@ -270,6 +270,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         depth_enabled = depth is not None and depth.isChecked()
         previous_checker = stage.checkerboard
         previous_probe = stage.lighting_probe
+        previous_trace = stage.indirect_trace
         state = stage.state
         previous_timer, previous_stable = state.mesh_timer, state.stable_slots
         previous_stencil = state.collision_stencil
@@ -282,6 +283,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_parameters = state.parameters
         previous_decals = state.decals
         previous_scale = state.light_scale
+        previous_indirect = state.indirect
         previous_cast = panel.cast_override
         previous_parts = state.enabled_parts
         previous_clouds = state.point_clouds
@@ -307,6 +309,8 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.parameters = setup["parameters"]
             state.decals = setup["decals"]
             state.light_scale = setup["light_scale"]
+            state.indirect = setup["indirect"]
+            stage.indirect_trace = set() if state.indirect is not None else None
             state.wind, state.mirror, state.world = setup["wind"], setup["mirror"], setup["world"]
             state.owner = owner_keys(environment["owner"])
             stage.marking.setChecked(bool(markers))
@@ -314,11 +318,14 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.isolate(only)
             result = _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, markers,
                             zoom, background, position)
+            if stage.indirect_trace is not None:
+                result["prepared_indirect"] = sorted(stage.indirect_trace)
         finally:
             if depth is not None:
                 depth.setChecked(depth_enabled)
             stage.checkerboard = previous_checker
             stage.lighting_probe = previous_probe
+            stage.indirect_trace = previous_trace
             state.mesh_timer, state.stable_slots = previous_timer, previous_stable
             state.collision_stencil = previous_stencil
             state.fluid_sources = previous_sources
@@ -330,6 +337,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.parameters = previous_parameters
             state.decals = previous_decals
             state.light_scale = previous_scale
+            state.indirect = previous_indirect
             panel.cast_override = previous_cast
             state.enabled_parts = previous_parts
             state.point_clouds = previous_clouds

@@ -152,6 +152,7 @@ class StagePanel(QWidget):
         self.depth_button = None
         self.checkerboard = False
         self.lighting_probe = None
+        self.indirect_trace = None
         if state.rules.version == 5571972:
             self.depth_button = tool_button("grid", self.tr(
                 "Write the ground to scene depth for soft particles and contact effects. "
@@ -243,6 +244,7 @@ class StagePanel(QWidget):
             lights.setChecked(self.state.light_scale is not None)
             lights.setToolTip(self.tr("Estimate point and spot lights. Adds a ground receiver."))
             lights.toggled.connect(self._lights)
+            menu.addAction(self.tr("Indirect lighting…"), self._indirect)
             menu.addAction(self.tr("Emitter mesh…"), self._surface)
             menu.addAction(self.tr("Enabled mesh parts…"), self._parts)
             menu.addAction(self.tr("Point clouds…"), self._clouds)
@@ -268,6 +270,24 @@ class StagePanel(QWidget):
     def _lights(self, enabled):
         self.state.light_scale = 1. if enabled else None
         self.state.staging.emit()
+
+    def _indirect(self):
+        from file_handlers.mesh.scene_indirect import Indirect
+        current = self.state.indirect
+        text, ok = QInputDialog.getMultiLineText(
+            self, self.tr("Indirect lighting"),
+            self.tr('Substitute DPGI textures with linear RGB values. Clear to reset.\n'
+                    'Forward materials use diffuse and specular. Particles and transparency use volume.\n'
+                    'Example   {"diffuse":[1,0.5,0.25],"specular":[1,1,1],"volume":[0.1,0.2,1]}\n'
+                    'For a gradient, give volume min and max XYZ and eight corners in X-fastest order.'),
+            json.dumps(current.describe()) if current is not None else "")
+        if ok:
+            try:
+                self.state.indirect = Indirect.parse(json.loads(text)) if text.strip() else None
+            except ValueError as error:
+                self.state.refused.emit(str(error))
+                return
+            self.state.staging.emit()
 
     def _parameters(self):
         from .scene_parameters import ParameterDialog
@@ -577,7 +597,7 @@ class StagePanel(QWidget):
         return SceneEffectSource(_EFFECT, context.game, frames, timeline.packs.rule, host.resolve_resource,
                                  timeline.gpu_draws, timeline.mesh_draws, self.state.library.resource, depth,
                                  self.checkerboard, timeline.decal_draws, receiver, timeline.point_lights,
-                                 self.lighting_probe),
+                                 self.lighting_probe, self.state.indirect, self.indirect_trace),
 
     def _played(self) -> None:
         timeline, shots = self.shown(), self.shots()

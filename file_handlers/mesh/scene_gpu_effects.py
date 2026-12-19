@@ -125,7 +125,7 @@ class DeviceReplays:
                 plan.append(((RANGE_SRV, *place, VIEW_DIMENSIONS[resource.dimension], visibility), None,
                              () if sky is None else (sky,)))
             elif register == "t" and name in rule["none"]:
-                entry = lit.point_entry(name)
+                entry = lit.effect_entry(name)
                 plan.append(((RANGE_SRV, *place, VIEW_DIMENSIONS[
                     resource.dimension if resource.input_type == "texture" else "buffer"], visibility), None,
                     () if entry is None else (entry,)))
