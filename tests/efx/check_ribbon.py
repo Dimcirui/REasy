@@ -66,7 +66,9 @@ class RibbonTests(unittest.TestCase):
         scene = {"owner": {0: [-1.5, 0, 0], 12: [1.5, 0, 0]}}
         report = self.session.compare("x", 1, [6], [dict(edits=edits)], ribbons=True, scene=scene)
         changed = report["variants"][0]["samples"][0]["changes"]
-        self.assertEqual(list(changed), ["ribbon.joints"])
+        self.assertEqual(set(changed), {"parameters.Color", "ribbon.joints"})
+        self.assertEqual(changed["parameters.Color"], dict(before=[255, 0, 43, 255], after=[0, 255, 10, 255],
+                                                          max_delta=255))
         delta = changed["ribbon.joints"]
         self.assertEqual((delta["slot"], delta["index"], delta["changed_points"]), (0, 0, 26))
         self.assertEqual(delta["before"][3] & 0xffffff, 0x2b00ff)

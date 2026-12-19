@@ -12585,6 +12585,22 @@ void trail_frame(std::vector<Trail::Point>& p, uint32_t side, uint32_t sections,
     }
 }
 
+// A PolygonStrip atlas cell uses four corners in vertex ID order. Records
+// follow the draw's strips down the trail, then continue in the next column.
+void trail_cell(std::vector<uint32_t>& records, const Vec& a, const Vec& b, const Vec& c, const Vec& d,
+                uint32_t row, uint32_t column, uint32_t rows, uint32_t columns, const Vec& moved) {
+    const auto distance = [](const Vec& u, const Vec& v) {
+        return length(u[0] - v[0], u[1] - v[1], u[2] - v[2]);
+    };
+    Vec centre{};
+    for (size_t k = 0; k < 3; ++k) centre[k] = (a[k] + b[k] + c[k] + d[k]) * 0.25f;
+    const float width = std::max(distance(a, b), distance(c, d)), height = std::max(distance(a, c), distance(b, d));
+    const float radius = std::max({distance(a, centre), distance(b, centre), distance(c, centre), distance(d, centre)});
+    const uint32_t edges = (row ? 0x100u : 0u) | (row + 1 < rows ? 0x200u : 0u)
+                           | (column ? 0x400u : 0u) | (column + 1 < columns ? 0x800u : 0u);
+    atlas_particle(records, centre, width, height, radius, moved, edges, (1u << 16) | rows);
+}
+
 PyObject* motion_trails(Motion* self, PyObject* args) {
     PyObject *slots, *lives, *turns, *fresh, *lighting;
     unsigned int flags;
@@ -12621,6 +12637,7 @@ PyObject* motion_trails(Motion* self, PyObject* args) {
             entries(per > 0 ? engine.records.size() * (size_t)per : 0, 0xffffffffu);
         std::vector<uint16_t> indices;
         const uint32_t side = trail->side;
+        const bool atlas = lit && (flags & 512);
         for (Py_ssize_t at = 0; at < count; ++at) {
             const int64_t slot = whole(PySequence_Fast_GET_ITEM(fast.object, at));
             if (!slot_of(self, (Py_ssize_t)slot)) throw Raised{};
@@ -12639,20 +12656,8 @@ PyObject* motion_trails(Motion* self, PyObject* args) {
             const float uv_x = scroll ? scroll->states[(size_t)slot][4] : ZERO,
                         uv_y = scroll ? scroll->states[(size_t)slot][5] : ZERO;
             const bool turned = whole(PySequence_Fast_GET_ITEM(rotated.object, at)) & 1;
-            const uint32_t first = (uint32_t)(records.size() / 20);
             drawn.push_back((uint32_t)slot);
-            for (uint32_t j = 0; j + 1 < side; ++j) {
-                const uint32_t first = (uint32_t)indices.size();
-                for (uint32_t i = 0; i < sections; ++i) {
-                    indices.push_back((uint16_t)(base + j + i * side));
-                    indices.push_back((uint16_t)(base + j + i * side + 1));
-                }
-                indices.push_back(0xffff);
-                sorts.insert(sorts.end(), {raw(p[j].position[0]), raw(p[j].position[1]), raw(p[j].position[2]),
-                                           (p[j].color >> 8 & 0xff0000u) | first,
-                                           (first & 0xffff) | sections << 17 | 0x10000u});
-            }
-            for (uint32_t i = 0; i < sections * side; ++i) {
+            const auto vertex = [&](uint32_t i, uint32_t light) {
                 const Trail::Point& q = p[i];
                 uint32_t uv;
                 if (!turned)
@@ -12663,11 +12668,41 @@ PyObject* motion_trails(Motion* self, PyObject* args) {
                     uv = half_of(q.v + ZERO + uv_y) | half_of(ONE - q.u - uv_x) << 16;
                 vertices.insert(vertices.end(), {(uint32_t)slot, raw(q.position[0]), raw(q.position[1]),
                                                  raw(q.position[2]), strip_colour(q.color, color), uv,
-                                                 lit ? (first + i / side) & 0xffff : 0u, octahedral(q.tangent),
+                                                 light, octahedral(q.tangent),
                                                  octahedral(q.normal)});
+            };
+            if (atlas && indices.size() + (size_t)(side - 1) * (sections - 1) * 5 > 0xffff) Py_RETURN_NONE;
+            const Vec moved = lit ? r.lit(offset) : Vec{};
+            for (uint32_t j = 0; j + 1 < side; ++j) {
+                const uint32_t start = (uint32_t)indices.size();
+                if (atlas) {
+                    for (uint32_t i = 0; i + 1 < sections; ++i) {
+                        const uint32_t a = j + i * side, c = a + side;
+                        const uint32_t light = (uint32_t)(records.size() / 12);
+                        for (const uint32_t k : {a, a + 1, c, c + 1}) {
+                            indices.push_back((uint16_t)(vertices.size() / 9));
+                            vertex(k, light);
+                        }
+                        indices.push_back(0xffff);
+                        trail_cell(records, p[a].position, p[a + 1].position, p[c].position, p[c + 1].position,
+                                   i, j, sections - 1, side - 1, moved);
+                    }
+                } else {
+                    for (uint32_t i = 0; i < sections; ++i) {
+                        indices.push_back((uint16_t)(base + j + i * side));
+                        indices.push_back((uint16_t)(base + j + i * side + 1));
+                    }
+                    indices.push_back(0xffff);
+                }
+                const uint32_t span = (uint32_t)indices.size() - start;
+                sorts.insert(sorts.end(), {raw(p[j].position[0]), raw(p[j].position[1]), raw(p[j].position[2]),
+                                           (p[j].color >> 8 & 0xff0000u) | start, (start & 0xffff) | span << 16});
             }
+            if (atlas) continue;
+            const uint32_t first = (uint32_t)(records.size() / 20);
+            for (uint32_t i = 0; i < sections * side; ++i) vertex(i, lit ? (first + i / side) & 0xffff : 0u);
             if (!lit) continue;
-            const Vec world = r.world(), moved = r.lit(offset);
+            const Vec world = r.world();
             const bool reset = PyObject_IsTrue(PySequence_Fast_GET_ITEM(firsts.object, at)) == 1;
             for (uint32_t row = 0; row < sections; ++row) {
                 const Vec &a = p[(size_t)row * side].position, &b = p[(size_t)row * side + side - 1].position;
@@ -15074,7 +15109,7 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     if (!module) return nullptr;
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
         PyModule_AddIntConstant(module, "LOCAL_WIND", 1) < 0 ||
-        PyModule_AddIntConstant(module, "PARTICLE_ATLAS", 2) < 0 ||
+        PyModule_AddIntConstant(module, "PARTICLE_ATLAS", 3) < 0 ||
         PyModule_AddIntConstant(module, "POINT_CLOUD", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_IMPACT", 1) < 0 ||

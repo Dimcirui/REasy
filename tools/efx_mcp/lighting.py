@@ -53,6 +53,10 @@ class LightingProbe:
                     if draw.stride:
                         flags = struct.unpack_from("<I", draw.atlas_records, pos + 12)[0]
                         entry.update(previous=bool(flags & 256), following=bool(flags & 512))
+                        if draw.stride == 36:
+                            across, along = struct.unpack_from("<HH", draw.atlas_records, pos + 28)
+                            entry.update(left=bool(flags & 1024), right=bool(flags & 2048),
+                                         column_stride=across, row_stride=along)
                     if box:
                         x, y, w, h = box
                         area = pixels[y:y + h, x:x + w, :3].astype(np.float32)

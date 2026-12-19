@@ -810,13 +810,13 @@ def _stripped(emitter, made: tuple) -> tuple[bytes, bytes, bytes, list[int], byt
     return vertices, indices, lights, drawn, entries, sorts
 
 
-def trail_geometry(emitter, rule: dict, material: bytes, per: int) -> tuple[bytes, bytes, bytes, list[int], bytes,
-                                                                            bytes]:
+def trail_geometry(emitter, rule: dict, material: bytes, per: int, atlas=False) -> tuple | None:
     motion, trails = emitter.motion, rule["trails"]
     flags = sum(passes(test, motion.constant.inputs, motion.words) << bit for bit, test in trails["flags"])
-    return _stripped(emitter, motion.engine.trails(
-        *_strips(emitter), flags, lit_head(motion, material, rule["lighting"]),
-        motion.keys.index(trails["scroll"]) if trails["scroll"] in motion.keys else -1, per))
+    made = motion.engine.trails(*_strips(emitter), flags | (512 if atlas else 0),
+                                lit_head(motion, material, rule["lighting"], atlas),
+                                motion.keys.index(trails["scroll"]) if trails["scroll"] in motion.keys else -1, per)
+    return _stripped(emitter, made) if made is not None else None
 
 
 def ribbon_geometry(emitter, rule: dict, material: bytes, per: int, atlas=False, quad=None) -> tuple | None:
@@ -851,29 +851,30 @@ def ribbon_drawn(run, packs: Packs, emitters: dict, part: str) -> EffectDraw | N
     material = motion.material.current(motion.instances, motion.engine.final(), 0)
     key, stride = struct.unpack_from("<Q", material)[0], rule[part]["stride"]
     custom = passes(rule["material"][part], {}, motion.words)
-    atlas = atlas_shader(motion, rule, key, 2) if part == "ribbons" and not custom else 0
+    atlas = atlas_shader(motion, rule, key, 2 if part == "ribbons" else 3) if not custom else 0
     feed = ribbon_feed(motion, rule, part, emitters.setdefault(id(emitter), (emitter, len(emitters)))[1],
                        len(emitter.particles))
-    per = feed[2] if feed else 0
-    if part == "trails":
-        made = trail_geometry(emitter, rule, material, per)
-    else:
-        quad = None
-        if (not custom and motion.rules.get("borrower") == 5571972
-                and all(key >> bit & 1 for bit in rule["perpixel"]["bits"])):
-            # The Wilds lighting VS addresses corners by vertex ID % 5 (QD) or & 3.
-            # Some Strain ribbons set the material bit but select a four-corner program.
-            shader = rule["shader"]
-            path = packs.path(motion.constant.items[shader["item"]][shader["pack"]])
-            quad = path.rsplit("/", 1)[-1].split(".", 1)[0].endswith("qd")
-            if quad != (key >> rule["ribbons"]["quad"] & 1):
-                note = f"quadPolygonRibbon: selected Wilds lighting shader uses {5 if quad else 4} vertices per segment"
-                if note not in emitter.approximations:
-                    emitter.approximations.append(note)
-        made = ribbon_geometry(emitter, rule, material, 0, True, quad) if atlas else None
-        if made is None:
-            atlas = 0
-            made = ribbon_geometry(emitter, rule, material, per, False, quad)
+    geometry, shape = (ribbon_geometry if part == "ribbons" else trail_geometry), {}
+    if (part == "ribbons" and not custom and motion.rules.get("borrower") == 5571972
+            and all(key >> bit & 1 for bit in rule["perpixel"]["bits"])):
+        # The Wilds lighting VS addresses corners by vertex ID % 5 (QD) or & 3.
+        # Some Strain ribbons set the material bit but select a four-corner program.
+        shader = rule["shader"]
+        path = packs.path(motion.constant.items[shader["item"]][shader["pack"]])
+        quad = path.rsplit("/", 1)[-1].split(".", 1)[0].endswith("qd")
+        shape["quad"] = quad
+        if quad != (key >> rule["ribbons"]["quad"] & 1):
+            note = f"quadPolygonRibbon: selected Wilds lighting shader uses {5 if quad else 4} vertices per segment"
+            if note not in emitter.approximations:
+                emitter.approximations.append(note)
+    made = geometry(emitter, rule, material, 0, True, **shape) if atlas else None
+    if made is None:
+        if atlas:
+            note = "Particle lighting atlas: expanded strip exceeds 16-bit index range, using original strip"
+            if note not in emitter.approximations:
+                emitter.approximations.append(note)
+        atlas = 0
+        made = geometry(emitter, rule, material, feed[2] if feed else 0, **shape)
     vertices, indices, lights, slots, entries, sorts = made
     if not vertices:
         return None
