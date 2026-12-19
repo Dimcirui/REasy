@@ -183,7 +183,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     setup, environment = inputs(document.effect.version, scene)
     result, readbacks, ticks = {}, {}, {}
     gpu = False
-    capacity, brancher = 0, None
+    capacity, brancher, impact = 0, None, None
     emitter, pending = None, set()
     item_trace = None
     point_item = next((it.fields for it in document.effect.emitters[index].items if it.type == "PointCloudEmitter"),
@@ -211,11 +211,11 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                     row["mesh_world"] = worlds[row["slot"]].ravel().tolist()
 
     def prepare(play):
-        nonlocal gpu, capacity, emitter, brancher, item_trace
+        nonlocal gpu, capacity, emitter, brancher, impact, item_trace
         run = next((r for r in play.runs if r.track.index == index), None)
         if run is None:
             return
-        emitter, brancher = run.emitter, run.brancher
+        emitter, brancher, impact = run.emitter, run.brancher, run.impact
         gpu = emitter.gpu is not None
         device = emitter.device
         capacity = device.capacity if device is not None else len(emitter.particles)
@@ -235,6 +235,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if impact is not None:
+            hits = [entry for entry in impact.fired if entry["frame"] == now]
+            row["bolt_impacts"] = dict(count=len(hits), fired=hits[:limit])
         if point_item is not None:
             from file_handlers.efx.playback.cloud import list_id
             clouds = setup["point_clouds"]

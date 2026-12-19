@@ -21,8 +21,7 @@ SCENE_INPUTS: dict[str, float] = {}
 
 
 def enemy_bolt(fields: dict, rules: dict) -> bool:
-    # An offline scene has no enemy bodies. Do not substitute the floor for
-    # Attack_Enemy. Other collision filters still require a supported layer.
+    # Attack_Enemy uses its own targets and never the floor.
     return bool(rules.get("borrower") == 5571972 and fields.get("lightningType") == 2 and
                 fields.get("overrideMask") and fields.get("maskName") == "Attack_Enemy" and
                 (not fields.get("overrideLayer") or fields.get("layerName") == "Attack_Put") and
@@ -214,7 +213,15 @@ class Motion:
         self.projects = any(rule["model"] == "project" for rule, _, _ in steps.values())
         self.engine = fastparticles.Motion(plans, lists, self.keys.index("type") if "type" in steps else -1,
                                            rules["constants"], rules["doubles"], count, EfxFormatError, flattened)
-        self.engine.ground(staged.world, staged.solid)
+        self.bolt_targets = (playback.get("enemy") if getattr(self, "skip_bolt_ground", False)
+                             and getattr(fastparticles, "BOLT_IMPACT", False) else None)
+        self.impact_ready = (self.bolt_targets is not None if getattr(self, "skip_bolt_ground", False)
+                             else getattr(fastparticles, "BOLT_IMPACT", False)
+                             and (staged.world is not None or staged.solid is not None))
+        if self.bolt_targets is None:
+            self.engine.ground(staged.world, staged.solid)
+        else:
+            self.engine.ground(staged.world, staged.solid, self.bolt_targets)
         vertex = rules["vertex"]
         self.columns, self.stride, self.headers = columns(
             self.constant.items, self.words, state | rules["words"]["inputs"], self.keys, vertex) if word_passes(

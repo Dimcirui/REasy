@@ -34,8 +34,11 @@ def holds(items: dict[str, dict], rules: dict) -> bool:
 class EmitterRun:
     def __init__(self, items: dict[str, dict], rules: dict, source, count: int, player: int, externs: dict,
                  values: dict, track, launcher: Launcher | None = None, brancher: Branch | None = None,
-                 collider: Collider | None = None, motion=None, lanes: dict | None = None, started: bool = False):
+                 collider: Collider | None = None, motion=None, lanes: dict | None = None, started: bool = False,
+                 impact: BoltCollider | None = None):
         self.track, self.launcher, self.brancher, self.collider = track, launcher, brancher, collider
+        self.impact = impact
+        self.launchers = tuple(it for it in (launcher, brancher, collider, impact) if it is not None)
         self.emitter = self.named(Emitter, items, rules, source, count, player, externs, values, track.index,
                                   track.uvs, track.tables, track.field_kind, track.flat, motion, lanes,
                                   track.referenced, started, track.setup)
@@ -86,8 +89,7 @@ class EmitterRun:
     def settle(self, tick: Tick, step) -> bool:
         self.live = not step.finished
         finishing, events = self.state == KILL, {}
-        launchers = [] if step.held else [held for held in (self.launcher, self.brancher, self.collider)
-                                          if held is not None]
+        launchers = () if step.held else self.launchers
         for status, particle in step.events if launchers else ():
             events.setdefault(id(particle), []).append(status)
         for launcher in launchers:
@@ -105,7 +107,7 @@ class EmitterRun:
         step = self.named(self.emitter.update, False, tick.frames, np.float32(tick.frames / 60), False, False, muted,
                           True, self.holding) if self.typed else self.emitter.stop()
         self.stale = (self.lingers or self.emitter.flat) and step.lingers
-        for launcher in (held for held in (self.launcher, self.collider) if held is not None):
+        for launcher in (held for held in (self.launcher, self.collider, self.impact) if held is not None):
             launcher.stop(tick)
         if self.brancher is not None:
             self.live = self.brancher.update(tick, False)
@@ -269,9 +271,48 @@ class Collider(Launcher):
     def react(self, particles: list[Particle], events: dict[int, list[int]], now: int, finishing: bool,
               motion) -> None:
         for matrix in () if motion is None else motion.hits(self.item):
-            instance = self.pick()
-            instance.active = instance.begin = instance.owned = True
-            instance.finish, instance.halt, instance.stamp, instance.owner = False, False, now, matrix
+            self.begin(now, matrix)
+
+    def begin(self, now, matrix):
+        instance = self.pick()
+        instance.active = instance.begin = instance.owned = True
+        instance.finish, instance.halt, instance.stamp, instance.owner = False, False, now, matrix
+
+
+class BoltCollider(Collider):
+    """Fire once per bolt when its appearance reaches the actual ray hit."""
+
+    def __init__(self, size, item, make, fields, bolt):
+        super().__init__(size, item, make)
+        self.bolt, self.threshold = bolt, fields["invokeAlphaThreshold"]
+        self.ignore = fields["ignoreParticleRotation"]
+        self.launched = {}
+        self.fired = []
+
+    def reset(self):
+        super().reset()
+        self.launched.clear()
+        self.fired.clear()
+
+    def react(self, particles, events, now, finishing, motion):
+        self.fired.clear()
+        if motion is None:
+            return
+        for slot, particle in enumerate(particles):
+            if not particle.alive or self.launched.get(slot) == particle.serial:
+                continue
+            bolt = motion.engine.ribbon(slot)
+            if not bolt or not bolt["active"] or not bolt["hit"] or "impact" not in bolt:
+                continue
+            record = motion.engine.record(slot)
+            # The ribbon tip can have zero decorative opacity even at full
+            # extension. Use its life envelope independently of the gradient.
+            alpha = intensity(bolt, record, self.bolt, particle, 1.)
+            if alpha >= self.threshold:
+                self.begin(now, owner(record, bolt["impact"], self.ignore))
+                self.launched[slot] = particle.serial
+                self.fired.append(dict(frame=now, slot=slot, serial=particle.serial, alpha=alpha,
+                                       world=bolt["impact"], normal=bolt["normal"]))
 
 
 class Branch(Launcher):

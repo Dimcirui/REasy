@@ -115,6 +115,64 @@ class LightningTests(unittest.TestCase):
         self.session.item(emitter, "TypeLightningExpensive").extras["maskName"] = "unknown"
         self.assertTrue(play()["not_built"])
 
+    @unittest.skipUnless(getattr(fastparticles, "BOLT_IMPACT", None), "rebuild fastparticles for ray hits")
+    def test_enemy_impact(self):
+        emitter = self.load("11_gm202_000_01", 12)
+        wall = [[[-10, -10, 2], [0, 10, 2], [10, -10, 2]]]
+        targets = dict(enemy_triangles=wall)
+
+        def play(scene):
+            trace = self.session.trace("x", 12, list(range(24)), ribbons=True, scene=scene)
+            return trace["status"], [h for t in trace["samples"] for h in t["bolt_impacts"]["fired"]]
+
+        # Static world obstructions cannot stand in for Attack_Enemy.
+        status, hits = play(dict(triangles=wall))
+        self.assertIn("PtLightningColliderAction", status["scene_missing"])
+        self.assertFalse(hits)
+        status, hits = play(targets)
+        self.assertFalse(status["scene_missing"])
+        self.assertEqual([11, 13, 13, 23], [h["frame"] for h in hits])
+        self.assertEqual(len({(h["serial"], h["slot"]) for h in hits}), len(hits))
+        for h in hits:
+            self.assertAlmostEqual(h["world"][2], 2., places=5)
+            np.testing.assert_allclose(h["normal"], [0., 0., -1.])
+        row = self.session.simulate("x", frames=24, scene=targets, only=[12], check_draws=True,
+                                    include_children=True)["emitters"][0]
+        strikes = [c for c in row["children"] if "PtLightningColliderAction" in c["path"]]
+        self.assertEqual({(c["name"], c["first_frame"]) for c in strikes},
+                         {("PT_GPUP", 11), ("PT_elec", 11)})
+        self.assertTrue(any("PtLightningBranchAction" in c["path"] and c["first_frame"] == 7
+                            for c in row["children"]))
+        self.assertTrue(all(c["status"]["draw_checked"] for c in row["children"]))
+        action = self.session.item(emitter, "PtLightningColliderAction")
+        action.fields["invokeAlphaThreshold"] = 0.
+        self.assertEqual(play(targets)[1][0]["frame"], 6)
+        action.fields["invokeAlphaThreshold"] = 1.1
+        self.assertFalse(play(targets)[1])
+        with self.assertRaisesRegex(ValueError, "enemy_triangles"):
+            play(dict(enemy_triangles=[[[0, 0, 0]] * 3]))
+
+    @unittest.skipUnless(getattr(fastparticles, "BOLT_IMPACT", None), "rebuild fastparticles for ray hits")
+    def test_floor_external(self):
+        self.load("11_em0156_00_052", 1)
+        scene = dict(ground=-1.25)
+        trace = self.session.trace("x", 1, [1, 8, 9, 10], ribbons=True, scene=scene)
+        first, before, fired, after = trace["samples"]
+        self.assertFalse(before["bolt_impacts"]["count"])
+        self.assertFalse(after["bolt_impacts"]["count"])
+        self.assertEqual(fired["bolt_impacts"]["count"], 2)
+        for h in fired["bolt_impacts"]["fired"]:
+            self.assertAlmostEqual(h["world"][1], -1.25)
+        # Jitter displaces the visible arc away from the real hit.
+        tip = next(p["ribbon"]["end"] for p in first["particles"] if p["ribbon"]["hit"])
+        self.assertNotAlmostEqual(tip[1], -1.25)
+        row = self.session.simulate("x", frames=12, scene=scene, only=[1], check_draws=True,
+                                    include_children=True)["emitters"][0]
+        floor = next(c for c in row["children"] if c["name"] == "FLOOR_dirt")
+        self.assertEqual(floor["first_frame"], 9)
+        self.assertIn("11_em_stab_000", floor["source"])
+        self.assertTrue(floor["status"]["draw_checked"])
+
 
 if __name__ == "__main__":
     unittest.main()

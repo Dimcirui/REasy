@@ -32,6 +32,7 @@ class EditorState(QObject):
         self.owner_mesh = None
         self.enabled_parts = None
         self.point_clouds = None
+        self.enemy, self.enemy_triangles = None, None
         self.mirror, self.world, self.solid, self.view = False, 0.0, None, None
         self.wind = (0.0, 0.0, 0.0)
         self.stable_slots = False

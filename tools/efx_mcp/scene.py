@@ -3,9 +3,8 @@ from __future__ import annotations
 
 import math
 
-import numpy as np
-
 from file_handlers.efx.editor.owner import owner_inputs
+from file_handlers.efx.motion.geometry import triangle_solid
 from file_handlers.efx.playback.cloud import PointClouds, transform
 
 _DEFAULT_VIEW = dict(position=[0.0, 0.0, 10.0], pitch=0.0, yaw=0.0, near=0.05, far=500.0, size=[640, 360])
@@ -53,31 +52,13 @@ def owner_keys(keys) -> dict:
     return result
 
 
-def triangle_solid(values):
-    import fastparticles
-
-    if not isinstance(values, (list, tuple)) or not values:
-        raise ValueError("triangles needs a nonempty array of three XYZ points per triangle")
-    points = np.asarray(values)
-    if points.ndim != 3 or points.shape[1:] != (3, 3) or points.dtype.kind not in "fiu":
-        raise ValueError("triangles needs three numeric XYZ points per triangle")
-    with np.errstate(over="ignore"):
-        points = np.ascontiguousarray(points, dtype=np.float32)
-    if not np.isfinite(points).all():
-        raise ValueError("triangles needs finite float32 coordinates")
-    a, b, c = np.moveaxis(points.astype(np.float64), 1, 0)
-    if not np.any(np.cross(b - a, c - a), axis=1).all():
-        raise ValueError("triangles cannot contain degenerate faces")
-    return fastparticles.Solid(points.reshape(-1, 3))
-
-
 def inputs(version, scene=None):
     from file_handlers.efx.editor.owner import OwnerPath, PartKeys
     from file_handlers.engine_math import camera_world
 
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
-                "collision_stencil", "triangles", "fluid_sources", "enabled_parts", "point_clouds")
+                "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
@@ -97,6 +78,9 @@ def inputs(version, scene=None):
     if "triangles" in scene and not wilds:
         raise ValueError("triangles requires a Wilds effect")
     solid = triangle_solid(scene["triangles"]) if "triangles" in scene else None
+    if "enemy_triangles" in scene and not wilds:
+        raise ValueError("enemy_triangles requires a Wilds effect")
+    enemy = triangle_solid(scene["enemy_triangles"], "enemy_triangles") if "enemy_triangles" in scene else None
     stencil = scene.get("collision_stencil", 0)
     if type(stencil) is not int or not 0 <= stencil <= 16 or "collision_stencil" in scene and not wilds:
         raise ValueError("collision_stencil requires a Wilds effect and an integer between 0 and 16")
@@ -134,9 +118,10 @@ def inputs(version, scene=None):
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
                  stable_slots=stable, collision_stencil=stencil, solid=solid, fluid_sources=tuple(sources),
-                 point_clouds=clouds, **rig),
+                 point_clouds=clouds, enemy=enemy, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
+                 **({"enemy_triangles": scene["enemy_triangles"]} if enemy is not None else {}),
                  **({"fluid_sources": labels} if sources else {}),
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
                  **({"enabled_parts": scene["enabled_parts"]} if "enabled_parts" in scene else {}),

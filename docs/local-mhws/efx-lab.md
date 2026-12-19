@@ -523,3 +523,11 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 - `particles[].record` 来自公共的 `ParticleStructures`。`fields=["*"]` 增加前一帧局部和全局位置、秒数、颜色倍率、变换等。外层 `position + offset = world`。`record.position` 是粒子局部位置，`transformX/Y/Z` 分别包含三个世界轴的系数和位移。`life` 的状态、阶段总帧、剩余帧来自高 4 位和两个 14 位整数。出生帧尚未写入 `life.alpha`，看 `record.color` 的 RGBA。`point_index` 为点云索引，解除跟随后省略。`uv` 的 `cell` 与 `previous_cell` 是图集 UV 偏移。上例第 5、6 帧从 [0.75,0.5] 向 [0.875,0.5] 混合，权重约 0.40、0.75。
 - `11_it01_902` 第 7 轨的单粒子对照，固定 128 帧寿命和 6 m/s 风力。将 `transitionRate.s` 从 1 调为 0.25 后，第 0 帧输入发生变化，随后公共速度和世界位置变化，但 `PtVortexelWind` 自身的两个槽位字未变。单独把 `keepFrame` 改成 [110,110]，则提交参数和槽位都变化，`life.remaining` 第 3 帧从 125 降至 107。见 `tests/efx/check_gpu_trace.py`。
 - 只有请求的帧会排入额外的读回，暂停帧复用同一个 GPU 步。读回预算按批次约 32 MiB，到达后提前提交，网格等待构造完毕。大粒子池配合 `gpu_items=["*"]` 仍会增加传输量。
+
+### 让闪电触发命中特效
+
+`PtLightningColliderAction` 可以在 `TypeLightningExpensive` 的射线命中后启动 `PlayEmitter` 或 `PlayEfx`。使用带 `BOLT_IMPACT` 的 fastparticles，`efx_trace` / `efx_compare` 的 `bolt_impacts` 按帧报告触发次数、槽号、序号、估算的透明度、命中点和法线。`ribbons=true` 可以同时看有抖动的绘制端点和原始射线落点。`efx_simulate(include_children=true)` 用 `path` 区分命中、分支和普通子发射器，子轨可能同名。
+
+- 对 `Attack_Put` / `Attack_Enemy`，在 Stage → Scene → Lightning targets… 填世界坐标三角形，或在 MCP 传 `scene={"enemy_triangles":[[[-10,-10,2],[0,10,2],[10,-10,2]]]}`。该层与静态地形、深度及光照独立，没有目标时射线穿过。普通地面命中仍走 `ground` 和 `triangles`。
+- 原版 `11_gm202_000_01` 第 12 轨用上例时，第 6 帧射线已命中，第 7 帧触发分支，命中动作在第 11、13、13、23 帧各触发一次。将 `invokeAlphaThreshold` 调成 0，首次提前到第 6 帧。设为 1.1 后没有触发，和原样在第 11、14、20 帧有 4757、5222、3292 像素差。开启 `stable_slots`，固定 640×360 相机，原样重复 5 帧像素差为零。
+- `11_em0156_00_052` 第 1 轨，`ground=-1.25` 时第 9 帧触发两次外部 `11_em_stab_000`。同一存活粒子仅触发一次，复用槽可以再次触发。使用射线命中点作为子发射器原点，按照 `ignoreParticleRotation` 保留或去掉粒子旋转。目前以到达末端的出现动画包络判定阈值，排除末端装饰性色带，尚未在游戏内验证朝向、时机或动态目标。见 `tests/efx/check_lightning.py`。

@@ -346,7 +346,12 @@ class Emitter:
         if self.branched and "positioned" in rules["branch"] and self.motion is not None:
             self.approximations.append("PtLightningBranchAction: estimated arc position, alpha trigger and rotation")
         if getattr(self.motion, "skip_bolt_ground", False):
-            self.approximations.append("TypeLightningExpensive: no Attack_Enemy targets, cast misses")
+            if self.motion.bolt_targets is not None:
+                self.approximations.append("TypeLightningExpensive: static Attack_Enemy triangles")
+            elif "enemy" in rules:
+                self.approximations.append("TypeLightningExpensive: rebuild fastparticles for Attack_Enemy targets")
+            else:
+                self.approximations.append("TypeLightningExpensive: no Attack_Enemy targets, cast misses")
         if self.motion is not None and "early_ribbon" in motion.rules.get("draw", {}):
             draw = motion.rules["draw"]
             if draw.get("down_item") in items:

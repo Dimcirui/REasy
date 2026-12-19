@@ -36,6 +36,12 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                   "description": "Static world-space Wilds collision triangles, three XYZ points each. "
                                  "Used for CPU solid tests and DepthOperator. No visible mesh."},
     "mirror": {"type": "boolean"},
+    "enemy_triangles": {"type": "array", "minItems": 1,
+                        "items": {"type": "array", "minItems": 3, "maxItems": 3,
+                                  "items": {"type": "array", "items": {"type": "number"},
+                                            "minItems": 3, "maxItems": 3}},
+                        "description": "Static Wilds Attack_Enemy targets for TypeLightningExpensive. "
+                                       "Three world XYZ points per triangle, independent of floor and terrain."},
     "point_clouds": {"type": "object", "additionalProperties": {"type": ["array", "object"]},
                      "description": "Wilds PointCloudEmitter. Map list IDs to arrays of world XYZ points or "
                                     "4x4 row transforms, optionally keyed by frame (stepped). [] clears a list."},

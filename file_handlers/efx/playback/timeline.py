@@ -22,7 +22,7 @@ lazy from ..motion.listening import CpuSource
 lazy from ..motion.particle_fluid import ParticleGrid
 lazy from ..motion.rules import Staged
 lazy from ..motion.words import resources_loaded
-from .actions import IDLE, KILL, START, STOP, Branch, Collider, EffectRun, EmitterRun, Launcher, Tick, holds
+from .actions import IDLE, KILL, START, STOP, BoltCollider, Branch, Collider, EffectRun, EmitterRun, Launcher, Tick, holds
 from .emitter import Step, binds_last, gpu_kind, late, slots
 from .formula import ITEMS, externs_read, lane_values, refuse, scene_bound
 from .generator import MASK, Stream, member, signed
@@ -78,6 +78,7 @@ class Track:
     launch: Launch | None = None
     branch: Launch | None = None
     collide: Launch | None = None
+    impact: Launch | None = None
     uvs: UvsFile | None = None
     tables: dict[str, EfcsvFile] = field(default_factory=dict)
     running: list[int] = field(default_factory=list)
@@ -125,7 +126,7 @@ class Track:
         return ("slots", str(own)) if any(part > most for part, most in zip(alone, HELD)) else ("started", "")
 
     def launches(self) -> list[Launch]:
-        return [launch for launch in (self.launch, self.branch, self.collide) if launch is not None]
+        return [launch for launch in (self.launch, self.branch, self.collide, self.impact) if launch is not None]
 
     @property
     def open(self) -> int:
@@ -302,7 +303,7 @@ def notes(items: dict[str, dict], rules: dict, names: dict[int, str], moved: boo
 def walk(play: EffectRun):
     for run in play.runs:
         yield run
-        for launcher in (held for held in (run.launcher, run.brancher, run.collider) if held is not None):
+        for launcher in run.launchers:
             for nested in (play for instance in launcher.pool for play in instance.plays):
                 yield from walk(nested)
 
@@ -320,7 +321,7 @@ def fluids(play: EffectRun, camera: tuple, paused=False, extra=()) -> None:
             # A shared render target can have no direct draw at all.
             motion.fluid.ticks.append(len(motion.fluid.inputs))
     for run in play.runs:
-        for launcher in (held for held in (run.launcher, run.brancher, run.collider) if held is not None):
+        for launcher in run.launchers:
             for nested in (play for instance in launcher.pool for play in instance.plays):
                 fluids(nested, camera, paused)
 
@@ -332,7 +333,7 @@ class Timeline:
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
-                 enabled_parts=None, point_clouds=None):
+                 enabled_parts=None, point_clouds=None, enemy=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -345,6 +346,8 @@ class Timeline:
             rules = rules | {"enabled_parts": enabled_parts}
         if point_clouds is not None:
             rules = rules | {"point_clouds": point_clouds}
+        if enemy is not None:
+            rules = rules | {"enemy": enemy}
         if device is not None and motion is not None and motion.get("borrower") == 5571972:
             # Real source particle data lets SpawnListener handle collision,
             # timing and moving-source limits that the counter model cannot.
@@ -550,6 +553,9 @@ class Timeline:
         rule = self.rules.get("collider")
         if rule is not None and rule["item"] in items:
             track.collide = self.launch(effect, items[rule["item"]], unseen, chain)
+        if (rule and rule.get("bolt") in items and (kind := self.rules["branch"]["type"]) in items
+                and items[kind].fields["lightningType"] in (0, 2)):
+            track.impact = self.launch(effect, items[rule["bolt"]], unseen, chain)
 
     def listen(self, tracks: list[Track]) -> None:
         if "listener" not in self.rules:
@@ -717,11 +723,19 @@ class Timeline:
         elif collide is not None and track.shows(LIVES):
             collider = Collider(2 * count, collide.item.type, lambda: [self.play(
                 tracks, file, REFUSED if refused else collide.item.type) for _, tracks, file in collide.plays])
+        strike, impact = track.impact, None
+        if strike is not None and strike.action is not None and track.shows(LIVES) and count:
+            impact = BoltCollider(2 * count, strike.item.type, lambda: [self.play(
+                tracks, file, REFUSED if refused else strike.item.type) for _, tracks, file in strike.plays],
+                strike.item.fields, items[rules["branch"]["type"]])
         unplaced = self.motion is not None and launched in (*self.motion.rules["unplaced"], REFUSED)
         params = track.parameters or self.parameters[()]
         made = EmitterRun(items, rules, self.source, count, self.player, params.externs, params.values, track,
                           launcher, brancher, collider, None if unplaced else params.motion, params.lanes,
-                          launched is not None and embedded)
+                          launched is not None and embedded, impact)
+        if impact is not None and (motion := made.emitter.motion) is not None and motion.impact_ready:
+            motion.scene = [name for name in motion.scene if name != impact.item]
+            made.emitter.approximations.append("PtLightningColliderAction: endpoint alpha and rotation estimated")
         if unplaced:
             made.emitter.unbuilt = [launched]
         refused += made.emitter.unbuilt

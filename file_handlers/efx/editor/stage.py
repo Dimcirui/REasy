@@ -226,6 +226,7 @@ class StagePanel(QWidget):
             menu.addAction(self.tr("Emitter mesh…"), self._surface)
             menu.addAction(self.tr("Enabled mesh parts…"), self._parts)
             menu.addAction(self.tr("Point clouds…"), self._clouds)
+            menu.addAction(self.tr("Lightning targets…"), self._targets)
         if shared_target(effect) and any(it.type == SIMULATOR for row in effect.emitters for it in row.items):
             menu.addAction(self.tr("Fluid sources…"), self._fluid_sources)
         menu.addSection(self.tr("Comparison"))
@@ -314,6 +315,25 @@ class StagePanel(QWidget):
         if ok:
             try:
                 self.state.point_clouds = PointClouds(json.loads(text)) if text.strip() else None
+            except (ValueError, TypeError, OverflowError) as error:
+                self.state.refused.emit(str(error))
+                return
+            self.state.staging.emit()
+
+    def _targets(self):
+        from ..motion.geometry import triangle_solid
+        current = self.state.enemy_triangles
+        text, ok = QInputDialog.getMultiLineText(
+            self, self.tr("Lightning targets"),
+            self.tr("Attack_Enemy targets for lightning casts only.\n"
+                    "Enter triangles in world metres, or clear to remove the targets.\n"
+                    "Example   [[[-5,-5,2],[0,5,2],[5,-5,2]]]"),
+            json.dumps(current) if current else "")
+        if ok:
+            try:
+                values = json.loads(text) if text.strip() else None
+                self.state.enemy = triangle_solid(values, "Attack_Enemy") if values is not None else None
+                self.state.enemy_triangles = values
             except (ValueError, TypeError, OverflowError) as error:
                 self.state.refused.emit(str(error))
                 return

@@ -521,7 +521,6 @@ def restored(tracks, back: dict[int, object]) -> None:
 
     for track in tracked(tracks):
         track.container = mapped(track.container)
-        for launch in (track.launch, track.branch, track.collide):
-            if launch is not None:
-                launch.item, launch.action = mapped(launch.item), mapped(launch.action)
-                launch.plays[:] = [(mapped(effect), nested, flag) for effect, nested, flag in launch.plays]
+        for launch in track.launches():
+            launch.item, launch.action = mapped(launch.item), mapped(launch.action)
+            launch.plays[:] = [(mapped(effect), nested, flag) for effect, nested, flag in launch.plays]

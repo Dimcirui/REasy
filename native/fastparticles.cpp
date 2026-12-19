@@ -918,6 +918,7 @@ struct Engine {
     Constants constants{};
     Context context;
     World world;
+    World enemy;
     std::vector<Record> records;
     std::vector<std::unique_ptr<Step>> steps;
     std::vector<Step*> updates, early, late, after, opening, priming;
@@ -8659,7 +8660,7 @@ struct Expensive : Tinted {
         bool active = false, hit = false, restart = false, contact = false;
         float scale = ZERO, fade = ZERO, stretch = ZERO, alpha = ZERO;
         uint32_t count = 0;
-        Vec start{}, end{}, at{};
+        Vec start{}, end{}, at{}, normal{};
         std::vector<Point> points;
     };
     std::array<uint32_t, 3> tones;
@@ -8752,8 +8753,8 @@ struct Expensive : Tinted {
     }
     void cast(const Engine& engine, const Record& r, size_t slot, Slot& s, Random& random, const Context& context) {
         ends(r, slot, s, random, context, engine.constants.epsilon);
-        Vec normal;
-        s.contact = !skip_ground && engine.world.cast(s.start, s.end, ZERO, s.at, normal);
+        const World& target = skip_ground ? engine.enemy : engine.world;
+        s.contact = target.cast(s.start, s.end, ZERO, s.at, s.normal);
     }
     Vec diverged(Random& random, const Vec& from, const Vec& to, float angle, const Constants& c) const {
         if (c.epsilon > angle) return to;
@@ -11544,10 +11545,16 @@ PyObject* bolted(const Expensive::Slot& s) {
                                     (unsigned long)j.color, j.scale));
         if (PyList_Append(joints.object, row.object) < 0) throw Raised{};
     }
-    return Py_BuildValue("{sksksksfsfsks(fff)s(fff)sfsfsO}", "active", (unsigned long)s.active, "hit",
-                         (unsigned long)s.hit, "restart", (unsigned long)s.restart, "scale", s.scale, "fade", s.fade,
-                         "count", (unsigned long)s.count, "start", s.start[0], s.start[1], s.start[2], "end", s.end[0],
-                         s.end[1], s.end[2], "stretch", s.stretch, "alpha", s.alpha, "joints", joints.object);
+    PyObject* out = Py_BuildValue("{sksksksfsfsks(fff)s(fff)sfsfsO}", "active", (unsigned long)s.active, "hit",
+                                  (unsigned long)s.hit, "restart", (unsigned long)s.restart, "scale", s.scale, "fade",
+                                  s.fade, "count", (unsigned long)s.count, "start", s.start[0], s.start[1], s.start[2],
+                                  "end", s.end[0], s.end[1], s.end[2], "stretch", s.stretch, "alpha", s.alpha,
+                                  "joints", joints.object);
+    if (out && s.hit && !(put(out, "impact", floats_of(s.at)) && put(out, "normal", floats_of(s.normal)))) {
+        Py_DECREF(out);
+        return nullptr;
+    }
+    return out;
 }
 
 PyObject* motion_restart(Motion* self, PyObject* args) {
@@ -13711,8 +13718,9 @@ bool worlded(World& world, PyObject* height, PyObject* solid) {
 }
 
 PyObject* motion_ground(Motion* self, PyObject* args) {
-    PyObject *height, *solid = Py_None;
-    if (!PyArg_ParseTuple(args, "O|O", &height, &solid) || !worlded(self->engine->world, height, solid))
+    PyObject *height, *solid = Py_None, *enemy = Py_None;
+    if (!PyArg_ParseTuple(args, "O|OO", &height, &solid, &enemy) || !worlded(self->engine->world, height, solid)
+            || !worlded(self->engine->enemy, Py_None, enemy))
         return nullptr;
     Py_RETURN_NONE;
 }
@@ -14887,6 +14895,7 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
         PyModule_AddIntConstant(module, "POINT_CLOUD", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
+        PyModule_AddIntConstant(module, "BOLT_IMPACT", 1) < 0 ||
         PyModule_AddIntConstant(module, "RIBBON_UPDATES", 1) < 0 ||
         PyModule_AddIntConstant(module, "PARTICLE_GRID", 1) < 0) {
         Py_DECREF(module);

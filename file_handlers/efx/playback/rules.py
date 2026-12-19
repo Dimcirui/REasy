@@ -23,6 +23,7 @@ def playback_rules(version: int) -> dict:
         own = topped_up(own, merged(table["families"], table["versions"][str(lender(version))], _PARTS))
     if version == 5571972:
         own["branch"] = own["branch"] | {"positioned": "ignoreParticleRotation"}
+        own["collider"] = own["collider"] | {"bolt": "PtLightningColliderAction"}
         # Primitive master expressions set bit 11, while mesh expressions
         # set bit 7. Keep the borrowed DD2 tables untouched.
         draw = own["parts"]["draw"]
