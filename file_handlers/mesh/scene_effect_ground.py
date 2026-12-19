@@ -1,4 +1,4 @@
-"""Optional soft-particle ground and refraction checkerboard for Wilds effect previews."""
+"""Optional depth surfaces and refraction checkerboard for Wilds effect previews."""
 from __future__ import annotations
 
 import struct
@@ -78,6 +78,40 @@ class GroundDepth(_Backdrop):
 
     def steps(self):
         return self._draw(_PIXEL, ("efx_ground", self.height), [])
+
+
+class TriangleDepth(_Backdrop):
+    """Rasterize the same two-sided world triangles the simulation received."""
+
+    def __init__(self, lit, solids):
+        super().__init__(lit)
+        data = b"".join(solid.corners() for solid in solids)
+        self.vertices = len(data) // 12
+        self.buffer = lit.device.buffer(data, 1) if data else None
+
+    def constants(self):
+        from file_handlers.mmtr.engine_buffers import scene_values
+        return np.asarray(scene_values(self.scene.camera)["viewProjMat"], "<f4").tobytes()
+
+    def steps(self):
+        from file_handlers.efx.motion.device import world_program
+        from file_handlers.tex.dxgi import DXGI_FORMAT_R32G32B32_FLOAT
+        if not self.vertices:
+            return []
+        scene = self.scene
+        key = scene.depth, scene.size
+        if key != self.target:
+            matrix = scene.device.following(("efx_triangle_depth",), self.constants)
+            job = {"vertex_shader": world_program("vs_5_0"), "pixel_shader": b"",
+                   "vertex_buffers": [(self.buffer, 12)], "indices": None, "topology": _TRIANGLE_LIST,
+                   "elements": [("POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, 0, 0)],
+                   "draw": (self.vertices, 1, 0, 0, 0), "rasterizer": _RASTERIZER,
+                   "depth_stencil": (1, 1, COMPARE_GREATER_EQUAL, *_NO_DEPTH_STENCIL[3:]),
+                   "blend": (0, 0, []), "heap": [],
+                   "tables": [(RANGE_CBV, 0, 0, 1, 0, SHADER_VISIBILITY["vertex"], ((0, matrix),))]}
+            self.step = scene.target_steps(job, [], scene.size, scene.depth)
+            self.target = key
+        return self.step
 
 
 class Checkerboard(_Backdrop):

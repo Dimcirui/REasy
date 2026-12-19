@@ -64,6 +64,7 @@ class SceneEffectSource:
     shakes: Sequence[Sequence] = ()
     shake_trace: dict | None = None
     vertex_probe: object | None = None
+    depth_solids: tuple = ()
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -498,6 +499,10 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         if ground is not None:
             from .scene_effect_ground import GroundDepth
             lit.add(self.at, GroundDepth(lit, ground).steps, inside=True)
+        solids = tuple(dict.fromkeys(solid for e in effects for solid in e.source.depth_solids))
+        if solids:
+            from .scene_effect_ground import TriangleDepth
+            lit.add(self.at, TriangleDepth(lit, solids).steps, inside=True)
         order = rule["order"]
         lit.colour_copy(number, order["copy"])
         lit.depth_copy(number, order["depth"])
@@ -553,6 +558,7 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
                 new.source.game != held.source.game or new.source.rule != held.source.rule
                 or new.subscene != held.subscene or new.source.lighting_probe is not held.source.lighting_probe
                 or new.source.vertex_probe is not held.source.vertex_probe
+                or new.source.depth_solids != held.source.depth_solids
                 or new.source.indirect != held.source.indirect
                 or new.source.indirect_trace is not held.source.indirect_trace
                 or new.source.ground_depth != held.source.ground_depth or new.source.checkerboard != held.source.checkerboard

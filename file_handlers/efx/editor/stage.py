@@ -151,6 +151,7 @@ class StagePanel(QWidget):
         row.addWidget(self.height)
         self.depth_button = None
         self.checkerboard = False
+        self.triangle_depth = False
         self.lighting_probe = None
         self.vertex_probe = None
         self.radial_trace = None
@@ -312,6 +313,11 @@ class StagePanel(QWidget):
         checker.setCheckable(True)
         checker.setToolTip(self.tr("Show distortions and scene sampling on a contrasting reference pattern."))
         checker.toggled.connect(self._checkerboard)
+        triangles = menu.addAction(self.tr("Collision triangle depth"))
+        triangles.setCheckable(True)
+        triangles.setToolTip(self.tr("Write static collision and lightning target triangles to scene depth. "
+                                     "They can hide particles and affect depth sampling."))
+        triangles.toggled.connect(self._triangle_depth)
         return button
 
     def _decals(self, enabled):
@@ -476,7 +482,7 @@ class StagePanel(QWidget):
         current = self.state.enemy_triangles
         text, ok = QInputDialog.getMultiLineText(
             self, self.tr("Lightning targets"),
-            self.tr("Attack_Enemy targets for lightning casts only.\n"
+            self.tr("Attack_Enemy targets for lightning casts. Enable Collision triangle depth to occlude effects.\n"
                     "Enter triangles in world metres, or clear to remove the targets.\n"
                     "Example   [[[-5,-5,2],[0,5,2],[5,-5,2]]]"),
             json.dumps(current) if current else "")
@@ -593,6 +599,10 @@ class StagePanel(QWidget):
         self.checkerboard = on
         self._played()
 
+    def _triangle_depth(self, on: bool) -> None:
+        self.triangle_depth = on
+        self._played()
+
     def _stable_slots(self, on: bool) -> None:
         self.state.stable_slots = on
         self.state.staging.emit()
@@ -698,6 +708,7 @@ class StagePanel(QWidget):
                         timeline.radial_draws) and not any(timeline.shakes):
             return ()
         depth = self.state.world if self.depth_button is not None and self.depth_button.isChecked() else None
+        solids = (self.state.solid, self.state.enemy) if self.triangle_depth else ()
         frames = timeline.draws
         if timeline.subscene_draws:
             frames = [[*local, *linked] for local, linked in zip(frames, timeline.subscene_draws)] + frames[
@@ -709,7 +720,8 @@ class StagePanel(QWidget):
                                  self.lighting_probe, self.state.indirect, self.indirect_trace,
                                  clusters=timeline.clusters, handler=host,
                                  radial_draws=timeline.radial_draws, radial_trace=self.radial_trace,
-                                 shakes=timeline.shakes, shake_trace=self.shake_trace, vertex_probe=self.vertex_probe),
+                                 shakes=timeline.shakes, shake_trace=self.shake_trace, vertex_probe=self.vertex_probe,
+                                 depth_solids=tuple(s for s in solids if s is not None)),
 
     def _played(self) -> None:
         timeline, shots = self.shown(), self.shots()

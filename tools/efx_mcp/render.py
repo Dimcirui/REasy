@@ -205,7 +205,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
              markers: bool, zoom: float = 1.0, background=None, exposure: float | None = None,
              global4_x: float | None = None, lighting: str | None = None, only=None, scene=None,
              actions=None, position=None, ground_depth=False, checkerboard=False, lighting_samples=0,
-             vertex_samples=0, vertex_fields=None) -> dict:
+             vertex_samples=0, vertex_fields=None, triangle_depth=False) -> dict:
     """``background``: [r, g, b] 0..255 behind the effect. ``exposure``: the scene's EV, whose exp2 effects multiply
     their colour by (EvPow2); the Stage's own is 0."""
     from file_handlers.mmtr import frame_clock, light_passes
@@ -239,6 +239,11 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             held.document.effect.version != 5571972 or setup["world"] is None):
         raise ValueError("ground_depth is a boolean. Enabling it requires a Wilds effect and a ground height")
     environment["ground_depth"] = ground_depth
+    if type(triangle_depth) is not bool or triangle_depth and held.document.effect.version != 5571972:
+        raise ValueError("triangle_depth requires a Wilds effect and true or false")
+    if triangle_depth:
+        environment["triangle_depth"] = True
+        environment["depth_faces"] = sum(len(environment.get(k, ())) for k in ("triangles", "enemy_triangles"))
     if type(checkerboard) is not bool or checkerboard and held.document.effect.version != 5571972:
         raise ValueError("checkerboard requires a Wilds effect and true or false")
     environment["checkerboard"] = checkerboard
@@ -294,6 +299,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         depth = stage.depth_button
         depth_enabled = depth is not None and depth.isChecked()
         previous_checker = stage.checkerboard
+        previous_triangles = stage.triangle_depth
         previous_probe = stage.lighting_probe
         previous_vertices = stage.vertex_probe
         previous_trace = stage.indirect_trace
@@ -330,6 +336,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             if depth is not None:
                 depth.setChecked(ground_depth)
             stage.checkerboard = checkerboard
+            stage.triangle_depth = triangle_depth
             stage.lighting_probe = probe
             stage.vertex_probe = vertices
             state.radial_blur = setup["radial_blur"]
@@ -373,6 +380,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             if depth is not None:
                 depth.setChecked(depth_enabled)
             stage.checkerboard = previous_checker
+            stage.triangle_depth = previous_triangles
             stage.lighting_probe = previous_probe
             stage.vertex_probe = previous_vertices
             state.radial_blur, stage.radial_trace = previous_radial

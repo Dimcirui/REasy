@@ -532,7 +532,7 @@ Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSO
 
 `PtLightningColliderAction` 可以在 `TypeLightningExpensive` 的射线命中后启动 `PlayEmitter` 或 `PlayEfx`。使用带 `BOLT_IMPACT` 的 fastparticles，`efx_trace` / `efx_compare` 的 `bolt_impacts` 按帧报告触发次数、槽号、序号、估算的透明度、命中点和法线。`ribbons=true` 可以同时看有抖动的绘制端点和原始射线落点。`efx_simulate(include_children=true)` 用 `path` 区分命中、分支和普通子发射器，子轨可能同名。
 
-- 对 `Attack_Put` / `Attack_Enemy`，在 Stage → Scene → Lightning targets… 填世界坐标三角形，或在 MCP 传 `scene={"enemy_triangles":[[[-10,-10,2],[0,10,2],[10,-10,2]]]}`。该层与静态地形、深度及光照独立，没有目标时射线穿过。普通地面命中仍走 `ground` 和 `triangles`。
+- 对 `Attack_Put` / `Attack_Enemy`，在 Stage → Scene → Lightning targets… 填世界坐标三角形，或在 MCP 传 `scene={"enemy_triangles":[[[-10,-10,2],[0,10,2],[10,-10,2]]]}`。默认与静态地形、深度及光照独立，启用 `triangle_depth` 时也写入渲染深度，没有目标时射线穿过。普通地面命中仍走 `ground` 和 `triangles`。
 - 原版 `11_gm202_000_01` 第 12 轨用上例时，第 6 帧射线已命中，第 7 帧触发分支，命中动作在第 11、13、13、23 帧各触发一次。将 `invokeAlphaThreshold` 调成 0，首次提前到第 6 帧。设为 1.1 后没有触发，和原样在第 11、14、20 帧有 4757、5222、3292 像素差。开启 `stable_slots`，固定 640×360 相机，原样重复 5 帧像素差为零。
 - `11_em0156_00_052` 第 1 轨，`ground=-1.25` 时第 9 帧触发两次外部 `11_em_stab_000`。同一存活粒子仅触发一次，复用槽可以再次触发。使用射线命中点作为子发射器原点，按照 `ignoreParticleRotation` 保留或去掉粒子旋转。目前以到达末端的出现动画包络判定阈值，排除末端装饰性色带，尚未在游戏内验证朝向、时机或动态目标。见 `tests/efx/check_lightning.py`。
 
@@ -1023,3 +1023,18 @@ Wilds 的 `PtVortexelPhysics.interactParticle` 会在同一条 GPU 轨道上启�
 - 估算使用未震动的相机和粒子中心，未包含遮挡采样、贴图、材质、额外顶点修正及像素测试。GPU 的 `expanded_depth=true` 提醒实际程序可按展开后的顶点深度处理，`occlusion_requested` 表示有遮挡属性。要确认输出请同时开 `vertex_samples`。
 
 按上一节机位和样本验证 7 个文件。3 组淡化示例各取两帧，另测 `11_guide_300` #7（6、10 帧）、`11_em0001_00_506` #16（14、18 帧）、`11_guide_005` #1（2、6 帧）、`11_guide_006` #1（14、16 帧）。两条缩放测试把自动缩放关掉，近端设 9 到 11，远端 100 到 120，再把 `nearScale` 从 1 改成 2。同一组顶点的横纵跨度均翻倍。基线与两个编辑分支共 42 次绘制、4458 个采样槽、35100 个输出顶点。按本批 CPU 每实例 18、GPU 每实例 6 个输出顶点换算，正 alpha 数量一致，alpha 峰值最大绝对差约 1.31e−7。`11_em0001_00_506` 的 6 次均到 3072 上限，只比较采样范围。14 次未编辑重跑无变化。见 `tests/efx/check_visibility.py`。
+
+## 用碰撞三角面测遮挡
+
+Stage → Scene → Comparison → **Collision triangle depth**，或者给 `efx_render`、`efx_compare.render` 传 `"triangle_depth":true`。默认关闭。启用后把 `scene.triangles` 和 `scene.enemy_triangles` 的世界空间三角形双面写入深度，保留原来的碰撞分层，背景不显示实体颜色。渲染报告的 `scene.depth_faces` 给出提交面数。与 `ground_depth` 平面可独立或同时使用。Stage 可以用 Lightning targets 手填三角形，也可用已载入的静态碰撞体。此开关不改 EFX。
+
+```json
+{"name":"x","container":5,"frames":[1,8],"out":"E:/Temp/occlusion",
+ "scene":{"ground":null,"stable_slots":true},"visibility":true,
+ "render":{"only":[5],"width":640,"height":360,"position":[0,0,7],"pitch":0,"yaw":0,
+           "triangle_depth":true,"vertex_samples":8,"background":[80,80,80]},
+ "variants":[{"scene":{"triangles":[[[-8,-8,3],[8,-8,3],[8,8,3]],[[-8,8,3],[8,8,3],[-8,-8,3]]]}},
+             {"scene":{"enemy_triangles":[[[-8,-8,3],[0,-8,3],[0,8,3]],[[-8,8,3],[0,8,3],[-8,-8,3]]]}}]}
+```
+
+打开 `11_em0100_51_103`。整面墙两帧均无有效顶点。半面墙下，`FadeByOcclusion` 的顶点 alpha 分别保留 14/25、12/25。`minSize=0.2`，横纵跨度相对无遮挡变为 0.648、0.584。换成 `11_hit_blow_000` #7 第 8 帧，整面墙挡住 18540 个变化像素，90 个正 w 顶点的输出完全不变。换成 `11_em5001_10_000` #6 加 `scene.radial_blur` 和 `render.checkerboard`，第 1、6 帧整面墙把 GPU `compute_alpha` 从 1 降到 0，半面墙时仍为 1。上述三例把整面墙移到 z=−4 都恢复原图。另测 `11_evc0043_50_021` #0，GPU 第 8 帧正 w 顶点从 72 降到 0，半面墙为 42，z=−4 为 66。该例有粒子在墙后，原始像素很暗，顶点读回更容易判断。见 `tests/efx/check_triangle_depth.py`。

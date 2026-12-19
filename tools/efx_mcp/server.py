@@ -36,7 +36,7 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                   "items": {"type": "array", "minItems": 3, "maxItems": 3,
                             "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}},
                   "description": "Static world-space Wilds collision triangles, three XYZ points each. "
-                                 "Used for CPU solid tests and DepthOperator. No visible mesh."},
+                                 "Used for CPU solid tests and DepthOperator. Enable triangle_depth to occlude."},
     "mirror": {"type": "boolean"},
     "decals": {"type": "boolean", "description": "Preview Wilds EffectDecal_V2 using the prefab's custom material, "
                "estimated script parameters and a neutral ground receiver. Try pitch=-45 when rendering."},
@@ -328,6 +328,9 @@ TOOLS = {
                                                  "disables readback."},
                             "checkerboard": {"type": "boolean", "description": "Wilds only. Draw alternating tiles "
                                              "behind effects so distortion and other scene sampling are visible."},
+                            "triangle_depth": {"type": "boolean", "description": "Wilds. Write scene.triangles and "
+                                               "scene.enemy_triangles to scene depth before effects. Two-sided, "
+                                               "no color. Does not require ground_depth."},
                             "ground_depth": {"type": "boolean",
                                              "description": "Wilds only. Write scene.ground to depth before "
                                                             "transparent effects (contact and soft particles)."},

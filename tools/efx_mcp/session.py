@@ -521,7 +521,7 @@ class Session:
                global4_x: float | None = None, lighting: str | None = None, only: list | None = None,
                scene: dict | None = None, actions: dict | None = None, position: list | None = None,
                ground_depth: bool = False, checkerboard: bool = False, lighting_samples: int = 0,
-               vertex_samples: int = 0, vertex_fields=None) -> dict:
+               vertex_samples: int = 0, vertex_fields=None, triangle_depth: bool = False) -> dict:
         from .render import rendered
         held = self._doc(name)
         if background is not None and len(background) != 3:
@@ -535,4 +535,5 @@ class Session:
                 raise AgentError("root records have no drawable emitter of their own")
         return rendered(self, held, [int(f) for f in frames], out, tuple(size), yaw, pitch, fit, int(sample), markers,
                         float(zoom), background, exposure, global4_x, lighting, chosen, self._scene(scene), actions,
-                        position, ground_depth, checkerboard, lighting_samples, vertex_samples, vertex_fields)
+                        position, ground_depth, checkerboard, lighting_samples, vertex_samples, vertex_fields,
+                        triangle_depth)
