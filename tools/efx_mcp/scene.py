@@ -60,7 +60,8 @@ def inputs(version, scene=None):
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
                 "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds",
-                "groups", "parameters", "decals", "lights", "light_scale", "subscene_sources")
+                "groups", "parameters", "decals", "lights", "light_scale", "subscene_sources",
+                "local_wind", "wind_sources")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
@@ -85,7 +86,7 @@ def inputs(version, scene=None):
             raise ValueError("point_clouds requires a Wilds effect")
         clouds = PointClouds(scene["point_clouds"])
     linked, descriptions = {}, {}
-    for key in ("fluid_sources", "subscene_sources"):
+    for key in ("fluid_sources", "subscene_sources", "wind_sources"):
         if key not in scene:
             continue
         sources = scene[key]
@@ -134,13 +135,18 @@ def inputs(version, scene=None):
             raise ValueError("enabled_parts requires owner_mesh")
         rig["enabled_parts"] = PartKeys(scene["enabled_parts"])
     wind = scene.get("wind", [0, 0, 0] if wilds else None)
+    local_wind = scene.get("local_wind", wilds and wind is not None)
+    if type(local_wind) is not bool or "local_wind" in scene and not wilds:
+        raise ValueError("local_wind requires a Wilds effect and true or false")
+    if wind is None and (local_wind or linked.get("wind_sources")):
+        raise ValueError("local wind requires a wind input, use [0, 0, 0] for no global wind")
     if wind is not None:
         if not wilds or not isinstance(wind, (list, tuple)) or len(wind) != 3:
             raise ValueError("wind requires a Wilds effect and [x, y, z]")
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
-                 stable_slots=stable, collision_stencil=stencil, solid=solid, **linked,
+                 stable_slots=stable, collision_stencil=stencil, solid=solid, local_wind=local_wind, **linked,
                  point_clouds=clouds, enemy=enemy, groups=groups, decals=decals, light_scale=scale if lights else None,
                  parameters=parameters, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
@@ -154,4 +160,5 @@ def inputs(version, scene=None):
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
                  **({"enabled_parts": scene["enabled_parts"]} if "enabled_parts" in scene else {}),
                  **({"point_clouds": clouds.values} if clouds is not None else {}),
-                 **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil} if wilds else {})))
+                 **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil,
+                     "local_wind": local_wind} if wilds else {})))

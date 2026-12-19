@@ -73,6 +73,11 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                    "description": "Wilds TypeMeshExpression TIMER. Default emitter, particle for experimental A/B."},
     "wind": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
              "description": "Wilds global wind [x,y,z] (default still air). null withholds the wind input."},
+    "local_wind": {"type": "boolean", "description": "Wilds procedural VortexelWindEmitter volumes, sampled "
+                   "one tick later by PtVortexelWind. Enabled by default with a wind input."},
+    "wind_sources": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
+                     "description": "Extra independent Wilds EFX with VortexelWindEmitter. Resource paths, "
+                     "pak:// names or doc:// names. Only the wind volumes are shared."},
     "collision_stencil": {"type": "integer", "minimum": 0, "maximum": 16,
                           "description": "Wilds DepthOperator surface ID for plane and triangles, default 0. "
                                          "0-15 select ignoreStencilValue bits. 16 selects ignoreSkinnedMesh."},

@@ -22,6 +22,23 @@ def sources(paths, load, kind):
         yield SourceEffect(label, source)
 
 
+def wind_sources(paths, load):
+    from ..playback.selection import payloads
+    for label, source in sources(paths, load, "wind"):
+        if source.version != 5571972 or not any(it.type == "VortexelWindEmitter" for _, effect in payloads(source)
+                                                for row in effect.emitters for it in row.items):
+            raise EfxFormatError(f"wind source {label} needs a Wilds VortexelWindEmitter")
+        yield SourceEffect(label, source)
+
+
+def wind_frames(links):
+    frames = {}
+    for label, timeline in links:
+        for tick, rows in timeline.wind_sources.items():
+            frames.setdefault(tick, []).extend(replace(row, source=label) for row in rows)
+    return frames
+
+
 def subscenes(paths, load):
     for label, source in sources(paths, load, "subscene"):
         if source.version != 5571972 or not any(it.type == "DrawSubscene" for row in source.emitters

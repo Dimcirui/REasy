@@ -248,6 +248,7 @@ def _timeline(effect, *given, **named) -> Timeline:
     groups = named.pop("groups", None)
     parameters = named.pop("parameters", None)
     subscene = named.pop("subscene_sources", ())
+    wind = named.pop("wind_sources", ())
     if paths := named.pop("fluid_sources", ()):
         streams = {}
         for label, source in source_effects(effect, paths, named["files"]):
@@ -278,6 +279,12 @@ def _timeline(effect, *given, **named) -> Timeline:
                                    light_scale=None)
             named["subscene_draws"] = subscene_frames(
                 (label, _timeline(source, *given, **options)) for label, source in sources)
+    if wind and named.get("local_wind", True):
+        from ..motion.linked import wind_frames, wind_sources
+        options = named | dict(early=None, prepared=None, observe=None, decal_source=None, fluid_inputs=None,
+                               subscene_draws=(), light_scale=None, packs=None)
+        named["wind_inputs"] = wind_frames(
+            (label, _timeline(source, *given, **options)) for label, source in wind_sources(wind, named["files"]))
     if parameters:
         from ..playback.parameters import curves
         named["parameter_curves"] = curves(effect, parameters)
@@ -755,6 +762,7 @@ class TimelinePanel(QWidget):
             light_scale=self.state.light_scale if staged else None,
             fluid_sources=self.state.fluid_sources if staged else (),
             subscene_sources=self.state.subscene_sources if staged else (),
+            local_wind=self.state.local_wind, wind_sources=self.state.wind_sources if staged else (),
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,
             mesh=mesh, early=early),

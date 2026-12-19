@@ -30,6 +30,9 @@ def playback_rules(version: int) -> dict:
         own["parts"] = own["parts"] | {"draw": draw | {
             "primitive": draw["primitive"] | {"expressed": ["110", 11]}}}
         passes = dict(own["formula"]["passes"])
+        from ..motion.turbulence import EMITTER, SLOTS
+        passes[EMITTER + "Expression"] = {"owner": EMITTER, "slots": [
+            ["float", "vortexelWindEmitter." + slot, key, 0, "item"] for slot, key in SLOTS.items()]}
         passes["MeshEmitterExpression"] = {"owner": "MeshEmitter", "slots": [
             [kind, slot, key, 0, "item"] for kind, slot, key in mesh_emitter_slots()]}
         passes["TypeRibbonParticleMaterialExpression"] = passes["TypeRibbonFollowMaterialExpression"] | {

@@ -3587,15 +3587,118 @@ struct Repeat : Step {
 };
 
 // Wilds preview approximation based on the WithVortexel GPU programs.
-// Apply the uniform world-space target before Mechanics integrates and adds gravity.
+// The Wilds WithVortexel shaders sample these 80-byte records outside the fluid volume.
+// Decode the same half precision inputs once per tick, including the folded axis.
+struct WindVolume {
+    unsigned shape, direction, attenuation;
+    float speed, bottom, head;
+    Vec axis;
+    Quat rotation;
+    std::array<float, 12> inverse;
+
+    void read(const char* bytes) {
+        uint16_t flags;
+        std::memcpy(&flags, bytes, 2);
+        shape = flags >> 4 & 7;
+        direction = flags >> 7 & 7;
+        attenuation = flags >> 10 & 7;
+        speed = (float)PyFloat_Unpack2(bytes + 2, 1);
+        bottom = (float)PyFloat_Unpack2(bytes + 4, 1);
+        head = (float)PyFloat_Unpack2(bytes + 6, 1);
+        const float u = (float)PyFloat_Unpack2(bytes + 8, 1), v = (float)PyFloat_Unpack2(bytes + 10, 1);
+        const float z = ONE - std::fabs(u) - std::fabs(v);
+        const float x = z < ZERO ? (u < ZERO ? -ONE : ONE) * (ONE - std::fabs(v)) : u;
+        const float y = z < ZERO ? (v < ZERO ? -ONE : ONE) * (ONE - std::fabs(u)) : v;
+        axis = normalized(x, y, z, 1.e-5f);
+        std::memcpy(rotation.data(), bytes + 16, 16);
+        std::memcpy(inverse.data(), bytes + 32, 48);
+    }
+    Vec sample(const Vec& p) const {
+        const auto local = [&](size_t i) {
+            return p[0] * inverse[i] + p[1] * inverse[i + 3] + p[2] * inverse[i + 6] + inverse[i + 9];
+        };
+        const float x = local(0), y = local(1), z = local(2);
+        if (std::fabs(y) > ONE) return ORIGIN;
+        float r;
+        if (shape == 0) r = std::max({std::fabs(x), std::fabs(y), std::fabs(z)});
+        else if (shape == 1) r = length(x, y, z);
+        else if (shape == 2 || shape == 3) {
+            r = root(x * x + z * z);
+            if (shape == 2) {
+                const float radius = bottom + (head - bottom) * ((y + ONE) * HALF);
+                if (r > radius) return ORIGIN;
+                r /= std::max(radius, 1.e-6f);
+            }
+        } else return ORIGIN;
+        if (!(r <= ONE)) return ORIGIN;
+        float weight = ONE;
+        if (attenuation == 1) weight -= r * r;
+        if (attenuation == 2) weight -= (r * r) * (r * r);
+        if (attenuation == 3) weight -= std::max(ZERO, TWO * r - ONE);
+        if (attenuation == 4) weight -= r;
+        Vec d = axis;
+        if (direction) {
+            if (direction == 1) d = {x, y, z};
+            else if (direction == 2) d = {x, ZERO, z};
+            else if (direction == 3) d = {-z, ZERO, x};
+            else return ORIGIN;
+            const float denom = std::max(1.e-5f, length(d[0], d[1], d[2]));
+            for (float& f : d) f /= denom;
+        }
+        Vec velocity = rotated(rotation, d);
+        for (float& f : velocity) f *= speed * weight;
+        return velocity;
+    }
+};
+
+struct WindField {
+    std::array<WindVolume, 32> rows;
+    size_t split = 0, count = 0;
+
+    bool load(PyObject* data, Py_ssize_t accel) {
+        const auto bytes = PyBytes_GET_SIZE(data);
+        if (bytes % 80 || accel < 0 || accel > 16 || bytes / 80 < accel || bytes / 80 - accel > 16) {
+            PyErr_SetString(PyExc_ValueError, "expected at most 16 acceleration and 16 overwrite wind records");
+            return false;
+        }
+        split = (size_t)accel;
+        count = (size_t)bytes / 80;
+        for (size_t i = 0; i < count; ++i) rows[i].read(PyBytes_AS_STRING(data) + 80 * i);
+        return !PyErr_Occurred();
+    }
+    Vec sample(const Vec& ambient, const Vec& point) const {
+        for (float f : point) if (!(std::fabs(f) < 65536.0f)) return ambient;
+        const auto group = [&](size_t from, size_t to, const Vec& start) {
+            Vec lo{}, hi{};
+            const auto include = [&](const Vec& v) {
+                for (size_t i = 0; i < 3; ++i) {
+                    lo[i] = std::min(lo[i], v[i]);
+                    hi[i] = std::max(hi[i], v[i]);
+                }
+            };
+            include(start);
+            for (size_t j = from; j < to; ++j) include(rows[j].sample(point));
+            return added(lo, hi);
+        };
+        Vec a = group(0, split, ambient);
+        if (split == count) return a;
+        const Vec b = group(split, count, ORIGIN);
+        for (size_t i = 0; i < 3; ++i)
+            a[i] += (b[i] - a[i]) * (std::fabs(b[i]) / std::max(std::fabs(b[i]) + std::fabs(a[i]), 1.e-7f));
+        return a;
+    }
+};
+
+// Apply the world-space target before Mechanics integrates and adds gravity.
 struct VortexelWind : Step {
     struct Block {
         float draw = ZERO, age = ZERO;
     };
     std::vector<Block> blocks;
+    WindField field;
     Vec wind, target{};
     Pair initial{}, rate{};
-    float wait, blend, elapsed = ZERO;
+    float wait, blend, elapsed = ZERO, cap, threshold;
     bool enabled, per_particle, merge, above;
 
     VortexelWind(const Values& values, const Values& extras, size_t count)
@@ -3606,11 +3709,16 @@ struct VortexelWind : Step {
     void read(const Values& values) {
         rate = values.span("rate");
         initial = values.span("initial");
-        const float speed = length(wind[0], wind[1], wind[2]);
-        const float limited = std::min(speed, std::max(ZERO, values.real("cap")));
+        cap = std::max(ZERO, values.real("cap"));
+        threshold = std::fabs(values.real("threshold"));
+        aim(wind);
+    }
+    void aim(const Vec& velocity) {
+        const float speed = length(velocity[0], velocity[1], velocity[2]);
+        const float limited = std::min(speed, cap);
         const float scale = limited / std::max(speed, 1.0e-6f);
-        above = limited > std::fabs(values.real("threshold"));
-        for (size_t lane = 0; lane < 3; ++lane) target[lane] = wind[lane] * scale;
+        above = limited > threshold;
+        for (size_t lane = 0; lane < 3; ++lane) target[lane] = velocity[lane] * scale;
     }
     void update(Engine& engine, Context& context, PyObject* held) override {
         if (held != Py_None) read(Values{held});
@@ -3631,6 +3739,7 @@ struct VortexelWind : Step {
         const float fraction = time < ZERO ? ZERO : blend > ZERO ? unit(time / blend) : ONE;
         const float strength = unit((rate[0] + rate[1] * block.draw) * fraction * fraction);
         const float birth = record.start ? unit(initial[0] + initial[1] * block.draw) : ZERO;
+        if (field.count) aim(field.sample(wind, record.world()));
         float running = ZERO;
         if (above && step > ZERO && strength > ZERO && (!record.start || context.full))
             running = strength == ONE ? ONE : ONE - power_of(ONE - strength, step);
@@ -13725,6 +13834,32 @@ PyObject* motion_ground(Motion* self, PyObject* args) {
     Py_RETURN_NONE;
 }
 
+PyObject* motion_wind(Motion* self, PyObject* args) {
+    PyObject* data;
+    Py_ssize_t step, accel;
+    if (!PyArg_ParseTuple(args, "nSn", &step, &data, &accel)) return nullptr;
+    VortexelWind* wind = step < 0 || (size_t)step >= self->engine->steps.size()
+                             ? nullptr : dynamic_cast<VortexelWind*>(self->engine->steps[(size_t)step].get());
+    if (!wind) {
+        PyErr_SetString(PyExc_IndexError, "the step is not a PtVortexelWind step");
+        return nullptr;
+    }
+    if (!wind->field.load(data, accel)) return nullptr;
+    if (!wind->field.count) wind->aim(wind->wind);
+    Py_RETURN_NONE;
+}
+
+PyObject* module_wind_at(PyObject*, PyObject* args) {
+    PyObject* data;
+    Py_ssize_t accel;
+    Vec wind{}, point{};
+    if (!PyArg_ParseTuple(args, "Sn(fff)(fff)", &data, &accel, &wind[0], &wind[1], &wind[2],
+                          &point[0], &point[1], &point[2])) return nullptr;
+    WindField field;
+    if (!field.load(data, accel)) return nullptr;
+    return floats_of(field.sample(wind, point));
+}
+
 PyObject* motion_point_cloud(Motion* self, PyObject* args) {
     PyObject *current, *previous;
     static_assert(sizeof(Mat) == 64);
@@ -13816,6 +13951,7 @@ PyMethodDef motion_methods[] = {
     {"length", (PyCFunction)motion_length, METH_VARARGS, nullptr},
     {"hits", (PyCFunction)motion_hits, METH_VARARGS, nullptr},
     {"ground", (PyCFunction)motion_ground, METH_VARARGS, nullptr},
+    {"local_wind", (PyCFunction)motion_wind, METH_VARARGS, nullptr},
     {nullptr, nullptr, 0, nullptr}};
 
 PyTypeObject motion_type = {PyVarObject_HEAD_INIT(nullptr, 0)};
@@ -14839,6 +14975,7 @@ PyMethodDef module_methods[] = {{"direction", module_direction, METH_VARARGS, nu
                                 {"angles", module_angles, METH_VARARGS, nullptr},
                                 {"inverse", module_inverse, METH_VARARGS, nullptr},
                                 {"fluid_plane", module_fluid_plane, METH_VARARGS, nullptr},
+                                {"wind_at", module_wind_at, METH_VARARGS, nullptr},
                                 {nullptr, nullptr, 0, nullptr}};
 
 PyModuleDef module_def = {PyModuleDef_HEAD_INIT, "fastparticles", nullptr, -1, module_methods};
@@ -14893,6 +15030,7 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     PyObject* module = PyModule_Create(&module_def);
     if (!module) return nullptr;
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
+        PyModule_AddIntConstant(module, "LOCAL_WIND", 1) < 0 ||
         PyModule_AddIntConstant(module, "POINT_CLOUD", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_IMPACT", 1) < 0 ||

@@ -48,6 +48,7 @@ class Staged:
                                                       "depth": device["depth"] | {"surface": collision_stencil}}}
         self.view, self.mesh = view, mesh
         self.wind = wind
+        self.wind_field = None
         self.mirror, self.partners, self.world, self.solid = mirror, {} if partners is None else partners, world, solid
         self.parameters = {name_hash(parameter.name): (parameter.values.get("value", 0.0), tuple(
             parameter.values.get(f"color.{part}", 0) for part in "rgba")) for parameter in effect.extern_parameters}

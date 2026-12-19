@@ -182,7 +182,7 @@ class Device:
                      if kind in packed.fields), None)
         rule = rules["screen"]
         screen = rule | {"mask": packed.fields[rule["item"]][rule["by"]]} if rule["item"] in packed.fields else None
-        wind = None if packed.wind is None else uniform_wind(resident, packed.wind)
+        wind = None if packed.wind is None else WindBindings(resident, packed.wind)
         limit = None
         if (trigger := rules.get("trigger")) and trigger["item"] in packed.fields:
             limit = packed.fields[trigger["item"]][trigger["limit"]] & MASK
@@ -277,6 +277,24 @@ def uniform_wind(resident, velocity) -> dict:
             "gOutOfRangeVelocityInfos": resident.buffer(bytes(80), 80)}
 
 
+class WindBindings:
+    def __init__(self, resident, velocity):
+        self.resident, self.velocity = resident, velocity
+        self.uniform = uniform_wind(resident, velocity)
+
+    def views(self, packet, spent):
+        if packet is None:
+            return self.uniform
+        # Counts and grids repeat, but moving sources need a separate buffer for
+        # each queued dispatch. Release these at flush, including Stage replays.
+        grid = self.resident.read(VIEW_DIMENSIONS["texture3d"],
+                                  (0, DXGI_FORMAT_R32_UINT, 2, 2, 2, 1, packet.grid()))
+        infos = self.resident.scene.buffer(packet.records, 0, 80)
+        spent.append(infos)
+        return self.uniform | {"cbVortexelTurbulence": self.resident.buffer(packet.constants(self.velocity), 1),
+                               "gOutOfRangeVelocityGrid": grid[1:], "gOutOfRangeVelocityInfos": infos}
+
+
 def bound_tables(programs, strides: dict, contract, bound: dict) -> list:
     out, seen = [], SHADER_VISIBILITY["compute"]
     for resource in contract.resources:
@@ -342,7 +360,7 @@ class Run:
                  unified: bytes, skipped: set[str] = frozenset(), field: dict | None = None,
                  collider: str | None = None, shots: bool = True, ribbon: dict | None = None,
                  mesh: dict | None = None, coprocessors: tuple | list = (), depth: tuple | None = None,
-                 contour: dict | None = None, screen: dict | None = None, wind: dict | None = None,
+                 contour: dict | None = None, screen: dict | None = None, wind: WindBindings | None = None,
                  trigger_limit: int | None = None):
         self.scene, self.programs, self.rules, self.capacity, self.skipped = scene, programs, rules, capacity, skipped
         self.aligned, self.field = (capacity + rules["group"] - 1) // rules["group"] * rules["group"], field
@@ -450,17 +468,17 @@ class Run:
 
     def update(self, items: bytes, constants: bytes, seed: int | None, spawning: bool, coprocess: str | None,
                source: bytes | None = None, trail: bytes | None = None, deform: dict | None = None,
-               vs: bytes | None = None) -> None:
+               wind_packet=None, vs: bytes | None = None) -> None:
         scene, rules, field, mesh = self.scene, self.rules, self.field, self.mesh
         if self.taking:
-            self.inputs.append((items, constants, seed, spawning, coprocess, source, trail, deform))
+            self.inputs.append((items, constants, seed, spawning, coprocess, source, trail, deform, wind_packet))
         self.trail, self.seeded = trail, seed is not None
         if items != self.items:
             self.spent += [self.item_buffer] if self.item_buffer is not None else []
             self.items, self.item_buffer = items, scene.buffer(items, 0, 0)
         bound = self.buffers | {"ItemBuffer": self.item_buffer, "GpuEmitter": scene.buffer(constants, 0, 1)}
         if self.wind is not None:
-            bound |= self.wind
+            bound |= self.wind.views(wind_packet, self.spent)
         bound |= {name: bound[lent] for name, lent in rules.get("renamed", {}).items()}
         if self.contour is not None:
             self.deform(deform)

@@ -186,6 +186,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     cpu_fields = CPU if fields is None else fields
     setup, environment = inputs(document.effect.version, scene)
     result, readbacks, ticks = {}, {}, {}
+    wind_packets = {}
     gpu = False
     capacity, brancher, impact = 0, None, None
     emitter, pending = None, set()
@@ -245,6 +246,11 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if emitter is not None and (field := emitter.wind_field or emitter.source_field) is not None:
+            wind_packets[now] = field.packet
+            row["wind_field"] = dict(sources=[v.summary() for v in field.active], skipped=field.dropped)
+            if emitter.source_field is not None:
+                row["wind_field"]["next"] = [v.summary() for v in field.pending if v.top_index == index]
         if evaluations is not None:
             evaluations.record(row)
         if document.effect.version == 5571972 and (document.effect.extern_parameters or setup["parameters"]):
@@ -337,6 +343,21 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                                        per_source=emitter.listener.per, requested=int(counts.sum()),
                                        active_sources=len(sources), sources=[
                                            dict(slot=int(i), requested=int(counts[i])) for i in sources[:limit]])
+        if now in wind_packets:
+            import fastparticles
+            packet = wind_packets[now]
+            if packet is None or getattr(fastparticles, "LOCAL_WIND", False):
+                def at(point):
+                    return setup["wind"] if packet is None else fastparticles.wind_at(
+                        packet.records, packet.accel, setup["wind"], point)
+
+                # The trace reports the field at the recorded position, after
+                # integration. It is independent of the receiver's cap and rate.
+                row["wind_field"]["origin"] = at((0., 0., 0.))
+                row["wind_field"]["at_particles"] = [
+                    dict(slot=p["slot"], velocity=at(p["world"])) for p in row["particles"] if p["alive"]]
+            else:
+                row["wind_field"]["unavailable"] = "rebuild fastparticles for CPU field sampling"
         if statistics:
             points = next((p for t, _, p in made.shots[now] if t is track), [])
             row.setdefault("stats", {}).update(_points(points))

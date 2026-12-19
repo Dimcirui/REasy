@@ -39,6 +39,8 @@ class EditorState(QObject):
         self.light_scale = None
         self.mirror, self.world, self.solid, self.view = False, 0.0, None, None
         self.wind = (0.0, 0.0, 0.0)
+        self.local_wind = True
+        self.wind_sources = ()
         self.stable_slots = False
         self.collision_stencil = 0
         self.fluid_sources = ()

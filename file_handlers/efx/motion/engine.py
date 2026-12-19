@@ -190,6 +190,10 @@ class Motion:
                        for point, name in enumerate(self.points_of(rule, fields)) if name}
         self.joint_names.update(self.named.values())
         self.attractor_step = None
+        self.wind_field = self.wind_packet = None
+        if (staged.wind_field is not None and "PtVortexelWind" in steps
+                and getattr(fastparticles, "LOCAL_WIND", False)):
+            self.wind_field, self.wind_step = staged.wind_field, self.keys.index("PtVortexelWind")
         if rules.get("borrower") == 5571972 and "Attractor" in steps:
             self.attractor_step = self.keys.index("Attractor")
         if rules.get("borrower") == 5571972 and "TypeStrainRibbonMaterialExpression" in items:
@@ -210,6 +214,11 @@ class Motion:
                                                    staged.parameters), staged.parameters)
                            for part in (drawn, "vs") if word_passes(ruled[part]["driving"], {}, self.words)
                            for name, keys in ruled[part]["driven"].items() if name in driven & items.keys()}
+        if rules.get("borrower") == 5571972 and "VortexelWindEmitter" in items:
+            from .turbulence import EMITTER, MEMBERS
+            self.instances[EMITTER] = Instance(*members({"members": MEMBERS}, items[EMITTER],
+                                                       zeros(staged.version, EMITTER), staged.parameters),
+                                              staged.parameters)
         self.helds = [None if (kept := self.instances.get(name)) is None else kept.held
                       for _, name, _ in steps.values()]
         self.exported = [(self.keys.index(key), self.instances[name].held) for key, (rule, name, _) in steps.items()
@@ -552,6 +561,11 @@ class Motion:
         return result
 
     def update(self) -> None:
+        if self.wind_field is not None and self.wind_field.packet != self.wind_packet:
+            packet = self.wind_field.packet
+            self.engine.local_wind(self.wind_step, b"" if packet is None else packet.records,
+                                   0 if packet is None else packet.accel)
+            self.wind_packet = packet
         self.yielded()
         for index, fixed, _ in self.formulas.values():
             for variable in fixed:

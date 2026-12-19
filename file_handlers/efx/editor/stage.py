@@ -219,10 +219,16 @@ class StagePanel(QWidget):
         stencil.setToolTip(self.tr("DepthOperator surface ID. 0-15 test ignoreStencilValue, 16 tests ignoreSkinnedMesh."))
         stencil.valueChanged.connect(self._collision_stencil)
         form.addRow(self.tr("Collision stencil"), stencil)
-        menu.addAction(self.tr("Still air"), reset)
+        menu.addAction(self.tr("Reset global wind"), reset)
         from ..motion.particle_fluid import SIMULATOR, shared_target
         effect = self.state.document.effect
         if effect.version == 5571972:
+            local_wind = menu.addAction(self.tr("Local wind emitters"))
+            local_wind.setCheckable(True)
+            local_wind.setChecked(self.state.local_wind)
+            local_wind.setToolTip(self.tr("Apply the previous tick's VortexelWindEmitter volumes to wind particles."))
+            local_wind.toggled.connect(self._local_wind)
+            menu.addAction(self.tr("Wind sources…"), self._wind_sources)
             menu.addAction(self.tr("Effect groups…"), self._effect_groups)
             menu.addAction(self.tr("External parameters…"), self._parameters)
             menu.addAction(self.tr("Subscene sources…"), self._subscene_sources)
@@ -391,6 +397,29 @@ class StagePanel(QWidget):
                 self.state.refused.emit(str(error))
                 return
             self.state.staging.emit()
+
+    def _local_wind(self, enabled):
+        self.state.local_wind = enabled
+        self.state.staging.emit()
+
+    def _wind_sources(self):
+        from ..errors import EfxFormatError
+        from ..motion.linked import wind_sources
+        text, ok = QInputDialog.getMultiLineText(
+            self, self.tr("Wind sources"),
+            self.tr("Wilds EFX resource paths with VortexelWindEmitter, one per line.\n"
+                    "Enable Local wind emitters to include these volumes. Clear to use this file alone."),
+            "\n".join(self.state.wind_sources))
+        if not ok:
+            return
+        paths = tuple(dict.fromkeys(p.strip() for p in text.splitlines() if p.strip()))
+        try:
+            tuple(wind_sources(paths, self.state.library.effect))
+        except EfxFormatError as error:
+            self.state.refused.emit(str(error))
+            return
+        self.state.wind_sources = paths
+        self.state.staging.emit()
 
     def _subscene_sources(self):
         from ..errors import EfxFormatError

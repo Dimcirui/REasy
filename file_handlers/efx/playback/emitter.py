@@ -322,6 +322,19 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
+        self.wind_source = self.wind_field = self.source_field = None
+        if self.motion is not None and motion.rules.get("borrower") == 5571972:
+            if "VortexelWindEmitter" in items:
+                if motion.wind_field is None or gpu:
+                    self.approximations.append("VortexelWindEmitter: local wind disabled or source unsupported")
+                else:
+                    self.wind_source = items["VortexelWindEmitter"]
+                    self.source_field = motion.wind_field
+                    motion.wind_field.producing = True
+                    self.approximations.append("VortexelWindEmitter: procedural field on next tick, estimated "
+                                               "shape transform and life fade, no pressure, occlusion or advection")
+            if "PtVortexelWind" in items:
+                self.wind_field = motion.wind_field
         if "wind_speed" in formula and any(
                 var["identifier"] == formula["identifiers"]["override"] and readings.names.get(var["hashID"]) == "wind_speed"
                 for expression in self.solved.values() for solver in expression.fields["solvers"].values()
@@ -659,7 +672,7 @@ class Emitter:
             self.device.update(self.item_buffer.buffer(), self.item_buffer.constants, seed,
                                0 < count < 1 << 31 and not finishing, self.item_buffer.coprocess,
                                None if self.materials is None else self.materials.block(), self.item_buffer.trail,
-                               self.item_buffer.deformed)
+                               self.item_buffer.deformed, None if self.wind_field is None else self.wind_field.packet)
         return self.aged(step, first)
 
     def reject_listener(self, reason) -> None:

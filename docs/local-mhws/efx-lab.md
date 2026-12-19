@@ -60,9 +60,9 @@ Wilds 的 TerrainSnap 程序另外读取 `VirtualIndirectMap` 和数组 `GroundL
 
 ## PtVortexelWind 的 GPU 实验
 
-Wilds 的 Stage 有 Scene 按钮，Wind 的 X、Y、Z 是全局风速，单位米每秒。Still air 归零。MCP 可用 `"scene":{"wind":[6,0,0]}`。默认值为 [0,0,0]，保留属性、随机数和合并重力等选项。设为 null 可检查缺少输入时哪些 GPU 发射器无法构建。所有值仅在预览中使用。
+Wilds 的 Stage 有 Scene 按钮，Wind 的 X、Y、Z 是全局风速，单位米每秒。Reset global wind 将全局风归零，局部风源独立开关。MCP 可用 `"scene":{"wind":[6,0,0]}`。默认值为 [0,0,0]，保留属性、随机数和合并重力等选项。设为 null 可检查缺少输入时哪些 GPU 发射器无法构建。所有值仅在预览中使用。
 
-依据本机 `vfxincludes.vsdf.250206180` 的 EmitCS_Phase1WithVortexel 和 UpdateCS_Phase1WithVortexel。模拟和绘制重放都使用这组程序。`cbTurbulenceVoxelSize=0` 时程序读取 `cbTurbulenceGlobalVelocity`，不采样局部体素。速度场和场外网格绑定占位资源，不模拟障碍物、气流或气压。`status.approximations` 会列出均匀风。
+依据本机 `vfxincludes.vsdf.250206180` 的 EmitCS_Phase1WithVortexel 和 UpdateCS_Phase1WithVortexel。模拟和绘制重放都使用这组程序。`cbTurbulenceVoxelSize=0` 时程序读取 `cbTurbulenceGlobalVelocity`，不采样局部体素。这是没有局部风源时的路径。存在局部风源时会切换到程序化场，见下文。
 
 | 偏移 | 格式 | PtVortexelWind 的输入 |
 | --- | --- | --- |
@@ -151,7 +151,7 @@ Wilds 的 `TypeMeshExpression` 默认读取发射器 `TIMER`。依据是本机 E
 
 ## CPU 均匀风与风表达式
 
-重编 `native/fastparticles.cpp` 后，`fastparticles.VORTEXEL_WIND` 为 1。沿用旧扩展时保留原先的 CPU 预览并标注未模拟。`PtVortexelWind` 在 CPU 的 `mechanics` 前运行，统一适用 `scene.wind` 和编辑器的 Wind 输入。单位是 m/s，写入粒子前按 60 Hz 换算，局部速度会通过变换矩阵转到粒子空间。`null` 停用 CPU 风，`[0,0,0]` 表示静风。两者在非零出生混合下有差别。
+重编 `native/fastparticles.cpp` 后，`fastparticles.VORTEXEL_WIND` 为 1。沿用旧扩展时保留原先的 CPU 预览并标注未模拟。`PtVortexelWind` 在 CPU 的 `mechanics` 前运行，统一适用 `scene.wind` 和编辑器的 Wind 输入。单位是 m/s，写入粒子前按 60 Hz 换算，局部速度会通过变换矩阵转到粒子空间。`null` 停用 CPU 风，`[0,0,0]` 表示全局风为零。两者在非零出生混合下有差别。
 
 - 出生时按 `initialTransitionRate` 混合限速后的风。此时不测试运行阈值和等待帧。静风也可能降低初速。
 - 每帧先限制风速矢量的长度，再比较 `transitionThreshold`。严格超过阈值才趋近风速。强度为 `transitionRate × blend²`，帧步长为 t 时权重为 `1 − (1 − 强度)^t`。`isTransitionWaitFramePerParticle` 切换计时起点，`isMergeGravity` 让累计重力速度也按此权重衰减。
@@ -698,3 +698,28 @@ Wilds 公式的 `EM_SPEED` 接入和 DD2 相同的速度读取。读取发射器
 * `11_em0046_00_003` #1 的 `Saturate(Ceil(EM_SPEED - 3))` 在同一路径下第 5 帧升到 1，第 15 帧产生首个粒子。未接速度时无粒子。离线原生参考新增五个 `speed-` 样本，每个 140 帧、三种种子，包含反向、停止和高速。独立驱动和预览使用相同的 X 坐标序列，输出保留 `owner_x`。合计新增 2,100 个时间步、5,882 个存活槽帧，14 组字段无差异。另试的 `11_em0082_00_052` #6、`11_gm200_000_06_03` #3、`11_em0008_00_200` #3 和 #5 未能在独立驱动中运行，没有纳入一致性样本。
 * `WIND_SPEED` 暂取统一预览风速向量长度。`11_pl_slinger_029_jimen` #7 用 [0,0,0]、[-7.5,0,0]、[0,6,8] 时，间隔公式分别输出 20、15、10，对应消失阶段公式为 1、0.625、0.25。`wind=null` 保留缺少输入提示。尚未对照原生环境风、局部阵风和遮挡。
 * 296 份含速度变量的原始文件，各播放 18 帧两轮。第一轮挂点静止且无风，第二轮前 12 帧位移 [1.75,0,0.5]，风速 [0,6,8]。`EM_SPEED` 引用 1,822 次，`WIND_SPEED` 627 次。同一公式可同时用到两者，合计 2,318 个不同槽。两轮均无文件级异常，2,080 个槽取得求值记录，268 份文件的 2,008 个槽出现差异。两个场景同时改变运动和风，单项归因见 `tests/efx/check_speed.py`。未记录的槽可能未触发或其属性尚未接入，例如 `VortexelWindEmitterExpression`。
+
+## 局部风源和受风粒子
+
+`VortexelWindEmitter` 在 441 份 Wilds EFX 中出现 505 次，含 40 个内嵌源。379 份还包含 `PtVortexelWind`。源可以在 `TypeNoDraw` 上工作。Stage 的 Scene → Local wind emitters 默认开启。Wind sources… 接受额外 EFX 资源路径，MCP 的 `scene.wind_sources` 也接受 `pak://` 和 `doc://`。只共享风场，各文件独立播放。`scene.local_wind=false` 暂停局部风的影响，保留 `scene.wind` 和属性本身。`wind=null` 关闭风输入。新 CPU 路径需要重编 `fastparticles` 并确认 `LOCAL_WIND=1`。
+
+- 每帧采集仍活着的源粒子，下一次更新统一采样，避免依赖轨道顺序。暂停保留上次采样，重启清空。Solo 只过滤绘制。`VortexelWindEmitterExpression` 处理速度、三轴盒尺寸、半径、长度、两端半径和压力上下限。库存有 63 条表达式共 74 个使用中的槽，其中 61 个速度、12 个半径、1 个盒深度。`WIND_SPEED` 仍取全局风速，避免风源对自身递归求值。
+- GPU 使用 Wilds `vfxincludes` 的 `EmitCS_Phase1WithVortexel` 与 `UpdateCS_Phase1WithVortexel` 场外分支。`gOutOfRangeVelocityInfos` 记录为 80 字节，风速、半径比和八面体编码的方向为半精度，旋转四元数和形状的逆矩阵为单精度。场外网格的 8 格引用同一组记录，域为各轴 ±65536 米，以着色器做精确形状筛选。按 `vortexelturbulenceoutofrange` 的 Build 上限，每类取前 16 个，超出时提示。CPU 直接解码相同字节，按每个粒子的世界位置采样。
+- 盒子取归一坐标的最大绝对值，球取模，柱体只取 XZ 径向距离，圆台按 Y 插值两端半径。四种方向为定向、向外、水平向外、水平切向。五条衰减取 1、1−r²、1−r⁴、min(1,2−2r)、1−r。加速组含全局风，覆盖组从零开始，每组逐轴取正负极值相加，两组按该轴绝对值占比混合。
+- 源的中心、局部轴、长度按全长、粒子尺寸继承、`useLife` 按出现和消失系数调速、延迟一帧是预览假设。实际游戏中场内的流体传播、气压、遮挡、室内掩码、户外风标记及剔除没有参与这条场外路径。原生 CPU 也未对照。`status.approximations` 保留说明。
+- `efx_trace` 和 `efx_compare` 的 `wind_field.sources` 给出本帧输入，`next` 是选定源下一次更新的输出，`skipped` 是超过上限的数量。`origin` 和 `at_particles` 为世界原点和记录位置上的场速。粒子坐标是积分后的，仅供检查空间分布，实际加速还受采样时机、限速、阈值和过渡率影响。
+
+用 `efx_open` 打开 `pak://11_pl_slinger_042` 并命名为 `fx`。以下 `efx_compare` 请求可观察 #3 对 #8 的影响。
+
+```json
+{
+  "name": "fx", "container": 8, "frames": [0, 3, 6, 9, 14, 20],
+  "scene": {"stable_slots": true}, "variants": [{"scene": {"local_wind": false}}],
+  "out": "E:/Temp/efx-local-wind",
+  "render": {"width": 640, "height": 360, "yaw": 12, "pitch": -15}
+}
+```
+
+`tests/efx/check_local_wind.py` 将静止单粒子分别放到 CPU 和 GPU，在旋转和非均匀尺寸下比较 4 种形状 × 4 种方向，6 帧坐标分量误差不超过 0.0002 米。另测射程外、衰减、重叠组、跨文件、生命周期、动态表达式及绘制重放。在上述相机和帧下，`11_pl_slinger_042` #8、`11_pl_slinger_036` #9、`11_em0156_00_041` #4 的重复渲染全部一致，关闭局部风后第 20 帧分别改变 476、1623、115 个像素。这是离线程序和输入的对照，不能据此推定原生视觉一致。
+
+对包含风源的全部 441 份文件先用 `wind=[3,0,0]`、稳定槽位、24 帧检查，全部可回写相同字节。首轮 406 份发布非零场，357 份同时存在可用的受风路径。复查其余样本时修正了 `TypeBillboard3D` 未使用的 Z 尺寸会压平风盒的问题，`11_st101_wind_000` 的 15 个盒子均恢复。连同延长时间至 72 帧或延迟后 20 帧、移动宿主，共新增 22 份。另有 8 份 `11_gm008_*` 依赖 `PtProjection`，把测试地面设到各自局部 Y 下方 1 米均可出风。`11_em0082_00_000` 在第 8 帧发 `finish` 后，#20 的内嵌风源在第 10 帧开始生效。合计 437 份在至少一种场景下发布风场。余下 `11_evc0009_50_025` 原始速度为 0，`11_st101_sandstorm_002`、`11_st102_heavyrain_004`、`11_st104_blizzard_000` 的内嵌风源生成数区间均为 0。这里统计的是可采样场，未要求场内存在受风粒子。

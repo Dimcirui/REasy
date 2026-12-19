@@ -455,11 +455,12 @@ class Session:
         return held.host
 
     def _scene(self, scene):
-        if not isinstance(scene, dict) or not ("fluid_sources" in scene or "subscene_sources" in scene):
+        links = ("fluid_sources", "subscene_sources", "wind_sources")
+        if not isinstance(scene, dict) or not any(key in scene for key in links):
             return scene
         from file_handlers.efx.motion.linked import SourceEffect
         scene = scene.copy()
-        for key in ("fluid_sources", "subscene_sources"):
+        for key in links:
             if key not in scene:
                 continue
             sources = scene[key]

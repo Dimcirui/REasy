@@ -370,7 +370,7 @@ class Timeline:
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
                  enabled_parts=None, point_clouds=None, enemy=None, group_masks=None, decal_source=None,
-                 subscene_draws=(), light_scale=None, parameter_curves=None):
+                 subscene_draws=(), light_scale=None, parameter_curves=None, local_wind=True, wind_inputs=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -398,6 +398,10 @@ class Timeline:
         self.motion = None if motion is None else Staged(motion, effect, camera, device, resources, mirror,
                                                          None if joints is None else joints.partners, world, solid,
                                                          uvs, view, mesh, wind, stable_slots, collision_stencil)
+        self.wind_field, self.wind_sources, self.wind_inputs = None, {}, wind_inputs or {}
+        if local_wind and wind is not None and motion is not None and motion.get("borrower") == 5571972:
+            from ..motion.turbulence import Field
+            self.wind_field = self.motion.wind_field = Field()
         self.joints = joints
         self.uvs, self.found, self.files, self.tables, self.packs = uvs, found, files, tables, packs
         self.player = self.source.next() & 0xFFF
@@ -468,6 +472,17 @@ class Timeline:
                 track.undrawn = list(dict.fromkeys([*track.undrawn, *refused[id(emitter.motion)]]))
                 track.draw_checked = not track.unbuilt
             track.approximations = emitter.approximations
+            if emitter.wind_field is not None and (self.wind_sources or self.wind_inputs):
+                local = emitter.device is not None or emitter.motion.wind_field is not None
+                if local:
+                    track.approximations[:] = [s for s in track.approximations if s not in (
+                        "PtVortexelWind: uniform wind", "PtVortexelWind: CPU uniform wind estimated from GPU")]
+                    label = "GPU" if emitter.device is not None else "CPU estimated from GPU"
+                    track.approximations.append(f"PtVortexelWind: {label}, previous tick procedural wind, no fluid grid")
+                    if (dropped := emitter.wind_field.max_dropped):
+                        track.approximations.append(f"PtVortexelWind: up to {dropped} excess wind sources skipped")
+                elif emitter.gpu is None:
+                    track.approximations.append("PtVortexelWind: rebuild fastparticles for local wind")
             if emitter.motion is not None:
                 track.joint_names.update(emitter.motion.joint_names)
                 track.missing_joints.update(emitter.motion.missing_joints)
@@ -520,6 +535,14 @@ class Timeline:
         elif asked is not None:
             self.pausing = asked == "pause"
         self.asked, self.length = "pause" if asked == "step" else None, now + 1
+        field = self.wind_field
+        if field is not None and (field.producing or self.wind_inputs):
+            if play.request == START:
+                field.pending = ()
+            if not self.pausing or play.request == START:
+                field.begin(self.wind_inputs.get(now, ()))
+            if field.local:
+                self.wind_sources[now] = field.local
         if self.pausing:
             self.paused.append(now)
             for track in tracked(self.tracks):
@@ -533,6 +556,9 @@ class Timeline:
         live = play.update(tick, True)
         for run in tick.queue:
             run.resume(tick)
+        if field is not None and field.producing:
+            from ..motion.turbulence import sources
+            field.pending = tuple(row for run in walk(play) for row in sources(run))
         self.ending &= live
         return live
 
