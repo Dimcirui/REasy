@@ -35,9 +35,7 @@ def properties_by_name(properties):
 
 
 def _target(session, document, kind, which, item, scope):
-    effect = next((effect for path, effect in payloads(document.effect, ROOT) if path == scope), None)
-    if effect is None:
-        raise AgentError(f"no embedded effect {scope!r}. List scopes with efx_behavior.")
+    effect = session.scoped(document, scope)
     found = session.item(session._container(effect, kind, which), item)
     if found.type != "PtBehavior":
         raise AgentError(f"expected PtBehavior, got {found.type}")

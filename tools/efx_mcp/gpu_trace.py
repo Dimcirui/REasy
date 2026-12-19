@@ -93,12 +93,12 @@ class ItemTrace:
                                           slot_stride=self.slot[k][1] if k in self.slot else 0)
                                   for k, (start, size) in self.item.items()})
 
-    def request(self, tick):
+    def request(self, tick, frame=None):
         if tick is None or tick in self.frames:
             return
         dev = self.device
         inputs = dev.inputs[tick][0]
-        frame = self.frames[tick] = {}
+        frame = self.frames[tick] = {} if frame is None else frame
         ranges = []
         if self.explicit:
             frame["gpu_items"] = {name: words(inputs[start:start + size]) for name, (start, size) in self.item.items()}

@@ -149,18 +149,34 @@ class Session:
             held.editor.close()
             held.editor.deleteLater()
 
-    def outline(self, name: str) -> dict:
-        effect = self._doc(name).document.effect
+    @staticmethod
+    def scoped(document, scope):
+        if scope == "$root":
+            return document.effect
+        from file_handlers.efx.playback.selection import ROOT, payloads
+        for path, effect in payloads(document.effect, ROOT):
+            if path == scope:
+                return effect
+        raise AgentError(f"no embedded effect {scope!r}. List scopes with efx_outline.")
+
+    def outline(self, name: str, scope="$root") -> dict:
+        from file_handlers.efx.playback.selection import payloads
+        effect = self.scoped(self._doc(name).document, scope)
         out = {"version": effect.version, "path": self._doc(name).path,
                "extern_parameters": [{"name": p.name, "values": plain(p.values)} for p in effect.extern_parameters]}
+        if scope != "$root":
+            out["scope"] = scope
+        nested = [path for path, _ in payloads(effect, scope) if path != scope]
+        if nested:
+            out["embedded"] = nested
         for kind in KINDS:
             out[kind] = [{"index": at, "name": c.name, "items": [item.type for item in c.items],
                           **({"root": c.header["root"]} if "root" in c.header else {})}
                          for at, c in enumerate(getattr(effect, kind))]
         return out
 
-    def container(self, name: str, kind: str, which):
-        return self._container(self._doc(name).document.effect, kind, which)
+    def container(self, name: str, kind: str, which, scope="$root"):
+        return self._container(self.scoped(self._doc(name).document, scope), kind, which)
 
     @staticmethod
     def _container(effect, kind: str, which):
@@ -192,12 +208,12 @@ class Session:
             raise AgentError(f"{container.name} has {len(hits)} {kind} items; use #0 through #{len(hits)-1}")
         return hits[int(nth or 0)]
 
-    def get(self, name: str, kind: str, which, item=None) -> dict:
+    def get(self, name: str, kind: str, which, item=None, scope="$root") -> dict:
         from file_handlers.efx.expression import formula, string_formula
         from file_handlers.efx.schema import grammar
         from file_handlers.efx.structure import Structure
         held = self._doc(name)
-        target = self.container(name, kind, which)
+        target = self.container(name, kind, which, scope)
         if item is None:
             return {"name": target.name, "header": plain(target.header),
                     "items": [{"index": at, "type": one.type} for at, one in enumerate(target.items)]}
@@ -236,13 +252,13 @@ class Session:
             return int(new)
         return new
 
-    def set(self, name: str, kind: str, which, item, values: dict) -> dict:
+    def set(self, name: str, kind: str, which, item, values: dict, scope="$root") -> dict:
         from file_handlers.efx import edits, materials
         from file_handlers.efx.schema import editor_table
         from file_handlers.efx.structure import extras_of
         held = self._doc(name)
         document = held.document
-        one = self.item(self.container(name, kind, which), item)
+        one = self.item(self.container(name, kind, which, scope), item)
         # A resource path the item keeps beside its fields (meshHandle, materialHandle, ...), set as the editor does.
         codec = document.rules.items.get(one.type)
         paths = {extra["name"]: extra["kind"] for extra in (extras_of(codec) if codec else ())
@@ -270,9 +286,9 @@ class Session:
         return {"type": one.type, "set": plain({key: one.fields[key] if key in one.fields else one.extras[key]
                                                 for key in values})}
 
-    def set_header(self, name: str, kind: str, which, values: dict) -> dict:
+    def set_header(self, name: str, kind: str, which, values: dict, scope="$root") -> dict:
         from file_handlers.efx import edits
-        target = self.container(name, kind, which)
+        target = self.container(name, kind, which, scope)
         unknown = [key for key in values if key not in target.header]
         if unknown:
             raise AgentError(f"no header field {unknown}; it has {sorted(target.header)}")
@@ -280,27 +296,29 @@ class Session:
         edits.set_values(self._doc(name).document, target, target.header, made, "agent: header")
         return plain(target.header)
 
-    def set_formula(self, name: str, kind: str, which, item, slot: str, text: str | None) -> dict:
+    def set_formula(self, name: str, kind: str, which, item, slot: str, text: str | None, scope="$root") -> dict:
         from file_handlers.efx import edits
         document = self._doc(name).document
-        target = self.container(name, kind, which)
-        edits.set_formula(document, document.effect, target, self.item(target, item), slot, text)
-        return self.get(name, kind, which, item)
+        effect = self.scoped(document, scope)
+        target = self._container(effect, kind, which)
+        edits.set_formula(document, effect, target, self.item(target, item), slot, text)
+        return self.get(name, kind, which, item, scope)
 
-    def add_item(self, name: str, kind: str, which, type_name: str) -> dict:
+    def add_item(self, name: str, kind: str, which, type_name: str, scope="$root") -> dict:
         from file_handlers.efx import edits
         document = self._doc(name).document
-        target = self.container(name, kind, which)
+        effect = self.scoped(document, scope)
+        target = self._container(effect, kind, which)
         if type_name not in document.rules.items:
             raise AgentError(f"version {document.effect.version} has no item type {type_name}")
-        made = edits.add_item(document, document.effect, target, type_name)
+        made = edits.add_item(document, effect, target, type_name)
         return {"type": made.type, "fields": plain(made.fields)}
 
-    def remove_items(self, name: str, kind: str, which, items: list) -> dict:
+    def remove_items(self, name: str, kind: str, which, items: list, scope="$root") -> dict:
         from file_handlers.efx import edits
-        target = self.container(name, kind, which)
+        target = self.container(name, kind, which, scope)
         edits.remove_items(self._doc(name).document, target, [self.item(target, one) for one in items])
-        return self.get(name, kind, which)
+        return self.get(name, kind, which, scope=scope)
 
     def copy_items(self, source: str, kind: str, which, items: list, target: str, to_kind: str, to_which) -> dict:
         from file_handlers.efx import edits
@@ -388,9 +406,9 @@ class Session:
         from .clip import describe
         return describe(self, name, kind, which, item, **options)
 
-    def material(self, name: str, which, item, parameter=None, kind="emitters") -> dict:
+    def material(self, name: str, which, item, parameter=None, kind="emitters", scope="$root") -> dict:
         from .material import Material
-        return Material(self, name, kind, which, item).describe(parameter)
+        return Material(self, name, kind, which, item, scope).describe(parameter)
 
     def set_clip(self, name: str, which, item, track, **options) -> dict:
         return self.batch(name, which, [dict(op="set_clip", item=item, track=track, **options)])

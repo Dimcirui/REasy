@@ -114,7 +114,7 @@ def _changes(before, after, epsilon):
                 "surface", "cpu_events", "point_list", "gpu_items", "gpu_emitter", "gpu_unavailable", "bolt_impacts",
                 "subscene_draws", "parameters", "terminal_joint", "expressions", "instances", "wind_field",
                 "collision_influence", "vortexel_colliders", "vortexel_pairs", "particle_lighting", "radial_pass",
-                "shaken_camera"):
+                "shaken_camera", "children"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -146,7 +146,7 @@ def _save(directory, filename, data):
 
 def compared(session, name, which, frames, variants, sample=0, scene=None, actions=None, repeat=True,
              out=None, render=None, slots=None, limit=4, epsilon=1e-6, pixel_tolerance=0, constants=None,
-             ribbons=False, fluid=False, gpu_items=None, expressions=None, instances=None):
+             ribbons=False, fluid=False, gpu_items=None, expressions=None, instances=None, children=None):
     frames = frame_numbers(frames)
     if not variants or not isinstance(variants, list):
         raise AgentError("provide at least one variant")
@@ -187,6 +187,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
         report["expressions"] = expressions
     if instances:
         report["instances"] = instances
+    if children is not None:
+        report["children"] = children
     baseline, original_images, noise, control = {}, {}, {}, {}
     for folder, variant in runs:
         with scratch(session, name) as key:
@@ -215,7 +217,9 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
             trace = session.trace(key, index, frames, sample=sample, scene=environment, actions=actions,
                                   slots=slots, limit=limit, fields=["*"], materials=True, statistics=True,
                                   constants=constants, ribbons=ribbons, fluid=fluid, gpu_items=gpu_items,
-                                  expressions=expressions, instances=instances)
+                                  expressions=expressions, instances=instances, children=children)
+            if "child_tracks" in trace:
+                row["child_tracks"] = trace["child_tracks"]
             if gpu_items:
                 row["gpu_layout"] = trace["gpu_layout"]
             if "evaluation_layout" in trace:
@@ -236,7 +240,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                                                  "gpu_emitter", "gpu_unavailable", "bolt_impacts", "subscene_draws",
                                                  "parameters", "terminal_joint", "expressions", "instances", "wind_field",
                                                  "collision_influence", "vortexel_colliders", "vortexel_pairs",
-                                                 "particle_lighting")
+                                                 "particle_lighting", "children")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
                 if "constant_source" in current:

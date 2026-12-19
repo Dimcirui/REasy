@@ -948,3 +948,25 @@ Wilds 的 `PtVortexelPhysics.interactParticle` 会在同一条 GPU 轨道上启�
 本机 97 个文件的 275 条原版顶层轨道，最大容量 250，3 条只有单槽。上例场景、样本 0、前 24 帧，177 条提交过粒子，58 个文件的 103 条找到候选邻居。共 131769 个球次，其中 5398 个半径为零，970 个有邻居的轨道帧共有 37994 条候选。两次统计及各轨首次采样一致，无计数异常、非有限读数或构建绘制错误，97 个输入重新序列化后字节相同。这里只核对了模拟数据和绘制准备。
 
 `tests/efx/check_vortexel_pairs.py` 包含五种形状、两颗静止相邻球、零厚度盒子、密集重放和容量边界。另将双球实验的 `FadeByDepth` 近端改为 0.1 到 0.5 米，从 1.25 米外渲染。第 0、3、10、16 帧与关掉 `interactParticle` 时相比，480×270 画面有 0、1124、1506、1756 个像素不同。相同输入重画差异为零。
+
+## 从父轨追踪嵌套 EFX
+
+`efx_outline` 列出本文件所有 `embedded` 路径。再次传入 `scope` 就能查看子特效自己的轨道号。`$root#0.0` 表示第 0 个 action 中第 0 项的 PlayEmitter，路径可以继续向下拼。`efx_get`、`efx_set`、`efx_set_header`、`efx_set_formula`、`efx_add_item`、`efx_remove_items` 和曲线、材质、脚本读写都可指定这个路径。`efx_compare`、`efx_batch` 的每一步编辑可以独立给出 `scope` 和 `container`。省略 `scope` 始终选顶层。外链 PlayEfx 的源文件要另行打开编辑。
+
+追踪或对比的主 `container` 仍选发射动作的顶层轨道。加 `children={}` 追踪它启动的所有层级，或者按子轨的 `scope`、`container`（编号或名字）、`item`（属性类型）筛选。只读外链也可以用 `child_tracks` 返回的资源路径作为 `scope`。`child_tracks` 中保留被关闭的轨道及原因，空表表示没有匹配目标。每个采样帧的 `children` 通过 `id` 对应到该表。`running` 统计当前仍运行的动作实例，子发射器还在等待时粒子数可为 0。`via` 中的 `pool` 和 `frame` 可以区分同一池位的多次触发。`limit` 分别限制每轨显示的实例数和每个实例的粒子数。父轨的 `slots` 对子轨不起作用。
+
+在 `11_it12_103_hit` 上对照 `EmitMask`。以下 `efx_compare` 只改变副本。
+
+```json
+{"name":"x","container":1,"frames":[0,2,8,15],"scene":{"camera_shake":true,"stable_slots":true},
+ "children":{"scope":"$root#0.0","container":5},
+ "variants":[{"edits":[{"scope":"$root#0.0","container":5,"item":"EmitMask","values":{"maskBit":1}}]}]}
+```
+
+- 原版 `CamShake` 的 `maskBit=0`，`child_tracks[0].disabled` 显示 `EmitMask`。改为 1 后，`PtLife` 在第 0 帧启动它，持续 60 帧。共享随机流时，增加一条轨道也会改变其他发射器的随机序列，不能把图像差全部归到震动上。
+- `11_gm565_000_06` 第 19 轨，`children={"scope":"$root#3.0","container":1,"item":"PtBehavior"}`，`scene={"ground":-6,"owner":{"0":[0,0,0],"18":[0,-5,0]},"camera_shake":true}`。子轨 `shake_M3` 由 `PtColliderAction` 在第 3、4 帧各触发一次，改成 `ground=null` 时两次均不触发。另一个例子 `11_gm607_000_00` 第 8 轨的 `$root#2.0` 第 5 轨在第 31 帧启动。
+- `11_em0070_11_006` 第 2 轨，`children={"scope":"$root#1.0","container":4,"gpu_items":["Spawn","Life"]}`，`stable_slots=true`。GPU 子轨第 0、5、12 帧有 1、14、33 个活粒子。第 5 条是 CPU 网格，可同时测 `Transform3DClip`、`TypeMesh` 的 EmissiveIntensity 和 `Spawn` 的 `spawn.emitterDelayFrame`。见 `tests/efx/check_child_trace.py`，包含同批编辑、逐字节撤销和 stdio 调用。
+
+### 镜头脚本的离线触发范围
+
+759 个原文件，725 条 EffectShakeCameraCustom 中有 59 条嵌套，437 条 EffectRadialBlur 中有 54 条嵌套。先跑 24 帧，再对 118 个文件延长至 180 帧。默认相机和测试挂点下分别观察到 659 和 382 条非零请求。针对剩余记录延长时间（最久 412 帧）、补参数、下落轨迹或地面，再对 44 条震动和 33 条径向模糊移动相机重跑。最后保持文件原样得到 724 和 437 条非零请求。唯一例外是上面的零掩码。`11_em0166_00_201` 第 53 轨到第 215 帧才出现。输入重新序列化一致。另有 `11_em0156_00_156` 中三条无主网格的 MeshEmitter，未计入镜头脚本。这些数字是多个场景的并集，验证的是离线脚本请求。实际 C# 调度、画面和游戏环境依赖仍需对照。

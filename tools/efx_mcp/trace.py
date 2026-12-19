@@ -167,7 +167,7 @@ class GridTrace:
 
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
            actions=None, check_draws=True, materials=False, statistics=False, ribbons=False, constants=None,
-           fluid=False, gpu_items=None, expressions=None, instances=None):
+           fluid=False, gpu_items=None, expressions=None, instances=None, children=None):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
@@ -202,6 +202,10 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     capacity, brancher, impact = 0, None, None
     emitter, pending = None, set()
     item_trace = None
+    descendants = root = None
+    if children is not None:
+        from .child_trace import ChildTrace
+        descendants = ChildTrace(children, limit, document.effect.version == 5571972)
     evaluations = None
     if expressions is not None or instances is not None:
         from .evaluations import Evaluations
@@ -231,10 +235,13 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                     row["mesh_world"] = worlds[row["slot"]].ravel().tolist()
 
     def prepare(play):
-        nonlocal gpu, capacity, emitter, brancher, impact, item_trace
+        nonlocal gpu, capacity, emitter, brancher, impact, item_trace, root
         run = next((r for r in play.runs if r.track.index == index), None)
         if run is None:
             return
+        if descendants is not None:
+            root = run
+            descendants.bind(run.track)
         emitter, brancher, impact = run.emitter, run.brancher, run.impact
         if evaluations is not None:
             evaluations.bind(emitter)
@@ -257,6 +264,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if root is not None:
+            row["children"] = descendants.record(root, materials, ribbons)
         if emitter is not None and (bodies := emitter.collider_field) is not None:
             row["vortexel_colliders"] = dict(sources=[b.summary() for b in bodies.active], skipped=bodies.dropped)
             if emitter.collider_source is not None:
@@ -421,7 +430,10 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                 row["fluid"] = grid.sample(grid.record.ticks[now])
             if constants and emitter is not None:
                 row.update(read_constants(emitter, draws, set(constants)))
+    if descendants is not None and root is None:
+        descendants.bind(track)
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,
+                **({"child_tracks": plain(descendants.layout(), None)} if descendants is not None else {}),
                 **({"gpu_layout": item_trace.layout if item_trace else None} if gpu_items else {}),
                 **({"evaluation_layout": evaluations.layout} if evaluations is not None else {}),
                 backend="inactive" if emitter is None else "gpu" if gpu else "cpu",

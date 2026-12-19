@@ -20,6 +20,8 @@ _ADDRESS = {
     "kind": {"type": "string", "enum": ["emitters", "actions", "fields"]},
     "container": {"type": ["integer", "string"], "description": "index or name of the emitter / action / field"},
 }
+_SCOPE = {"type": "string", "description": "Effect scope, $root or an embedded PlayEmitter such as $root#1.0."}
+_SCOPED = {**_ADDRESS, "scope": _SCOPE}
 _ITEM = {"type": ["integer", "string"],
          "description": "item type name (e.g. Spawn, Life, RgbCommon), its index, or Type#n for a repeated type"}
 _ACTIONS = {"type": "object", "additionalProperties": {"type": "string"},
@@ -167,26 +169,27 @@ TOOLS = {
                           "replace": {"type": "boolean", "description": "Discard unsaved edits under this name."}},
                          ["path"])),
     "efx_close": ("close", "Close an open effect.", _schema({"name": _ADDRESS["name"]}, ["name"])),
-    "efx_outline": ("outline", "The effect's emitters, actions and fields with their item types.",
-                    _schema({"name": _ADDRESS["name"]}, ["name"])),
+    "efx_outline": ("outline", "The effect's emitters, actions and fields with their item types. Lists embedded "
+                    "PlayEmitter scopes. Pass a scope to inspect its own container indices.",
+                    _schema({"name": _ADDRESS["name"], "scope": _SCOPE}, ["name"])),
     "efx_get": ("get", "Without item: a container's header and item list. With item: the item's fields (exact "
                 "file keys), its formulas as text, and its other data.",
-                _schema({**_ADDRESS, "item": _ITEM}, ["name", "kind", "container"])),
+                _schema({**_SCOPED, "item": _ITEM}, ["name", "kind", "container"])),
     "efx_set": ("set", "Set an item's fields: {field key: value}. Keys as efx_get shows them; tuples as lists. Resource "
                 "paths among its extras (meshHandle, materialHandle) are set the same way, as strings.",
-                _schema({**_ADDRESS, "item": _ITEM, "values": {"type": "object"}},
+                _schema({**_SCOPED, "item": _ITEM, "values": {"type": "object"}},
                         ["name", "kind", "container", "item", "values"])),
     "efx_set_header": ("set_header", "Set fields of a container's header.",
-                       _schema({**_ADDRESS, "values": {"type": "object"}}, ["name", "kind", "container", "values"])),
+                       _schema({**_SCOPED, "values": {"type": "object"}}, ["name", "kind", "container", "values"])),
     "efx_set_formula": ("set_formula", "Set (text) or clear (null) the formula of one field slot of an item, as "
                         "the editor's expression box does; the Expression companion item is made or pruned.",
-                        _schema({**_ADDRESS, "item": _ITEM, "slot": {"type": "string"},
+                        _schema({**_SCOPED, "item": _ITEM, "slot": {"type": "string"},
                                  "text": {"type": ["string", "null"]}},
                                 ["name", "kind", "container", "item", "slot", "text"])),
     "efx_add_item": ("add_item", "Add a blank item of a type to a container (efx_types lists what fits).",
-                     _schema({**_ADDRESS, "type": {"type": "string"}}, ["name", "kind", "container", "type"])),
+                     _schema({**_SCOPED, "type": {"type": "string"}}, ["name", "kind", "container", "type"])),
     "efx_remove_items": ("remove_items", "Remove items (and their companions) from a container.",
-                         _schema({**_ADDRESS, "items": {"type": "array", "items": _ITEM}},
+                         _schema({**_SCOPED, "items": {"type": "array", "items": _ITEM}},
                                  ["name", "kind", "container", "items"])),
     "efx_copy_items": ("copy_items", "Copy items from one container into another, in the same or another open "
                        "effect of the same version.",
@@ -236,6 +239,14 @@ TOOLS = {
                   _schema({"name": _ADDRESS["name"], "container": _ADDRESS["container"],
                            "frames": {"type": "array", "items": {"type": "integer", "minimum": 0}},
                            "slots": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                           "children": {"type": "object", "properties": {"scope": _SCOPE,
+                                        "container": _ADDRESS["container"], "item": {"type": "string"},
+                                        "gpu_items": {"type": "array", "items": {"type": "string"},
+                                                      "description": "Wilds child GPU item types or ['*']."}},
+                                        "additionalProperties": False,
+                                        "description": "Inspect launched descendants, including disabled tracks. "
+                                        "Use {} for all, or filter by scope, child emitter and attribute type. "
+                                        "Limit applies per track to instances and per instance to live slots."},
                            "limit": {"type": "integer", "minimum": 1}, "sample": {"type": "integer"},
                            "fields": {"type": "array", "items": {"type": "string"},
                                       "description": "CPU or Wilds GPU record fields, or ['*'] for all. GPU supports "
@@ -316,7 +327,7 @@ TOOLS = {
 }
 
 
-_AT = {**_ADDRESS, "item": _ITEM}
+_AT = {**_SCOPED, "item": _ITEM}
 _FRAMES = {"type": "array", "items": {"type": "number"}}
 _KEYS = {"type": "array", "items": _schema({
     "frame": {"type": "number"}, "value": {"type": "number"},
@@ -330,17 +341,16 @@ _MATERIAL = {"parameter": _PARAMETER, "storage": {"enum": ["Float", "Range", "Te
              "saturate": {"type": "boolean"}, "part": {"type": "string"}, "text": {"type": "string"},
              "operator": {"enum": ["Assign", "Addition", "Subtraction", "Multiplication", "Division"]}, "keys": _KEYS}
 _CLIP = {"track": _TRACK, "keys": _KEYS, "frames": _FRAMES}
-_SCOPE = {"type": "string", "description": "Effect scope, $root or an embedded PlayEmitter such as $root#1.0."}
 TOOLS["efx_behavior"] = (
     "behavior", "List PtBehavior scripts in the open file including embedded PlayEmitter scopes. "
     "With container, read the serialized property values, types and available decal and light enums. "
     "Use values keys in efx_set_behavior and property_names in efx_copy_behavior. No managed scripts run.",
-    _schema({**_AT, "scope": _SCOPE}, ["name"]))
+    _schema(_AT, ["name"]))
 TOOLS["efx_set_behavior"] = (
     "set_behavior", "Change existing PtBehavior properties by name. Use values such as "
     "{\"Extent.x\":2.5,\"BaseColorMod\":[255,60,20,128],\"ScaleXYZ.s\":1.1}. "
     "Nested objects use dotted names from efx_behavior. One undo step.",
-    _schema({**_AT, "scope": _SCOPE, "values": {"type": "object"}}, ["name", "container", "values"]))
+    _schema({**_AT, "values": {"type": "object"}}, ["name", "container", "values"]))
 _BEHAVIOR_COPY = {"source": _ADDRESS["name"], "source_kind": _ADDRESS["kind"],
                   "source_container": _ADDRESS["container"], "source_item": _ITEM, "source_scope": _SCOPE,
                   "properties": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": True}}
@@ -348,7 +358,7 @@ TOOLS["efx_copy_behavior"] = (
     "copy_behavior", "Copy whole named PtBehavior properties from an open source document to the target name. "
     "Requires the same EFX version and script class. Adds or replaces only the selected top-level properties "
     "including nested members. Example properties [\"Mesh\", \"Material\"]. One undo step.",
-    _schema({**_AT, "scope": _SCOPE, **_BEHAVIOR_COPY},
+    _schema({**_AT, **_BEHAVIOR_COPY},
             ["name", "container", "source", "source_container", "properties"]))
 TOOLS["efx_material"] = (
     "material", "Inspect a base item's MDF overrides, available parameters, and named formulas and curve bindings. "
@@ -399,6 +409,7 @@ TOOLS["efx_compare"] = (
              "gpu_items": TOOLS["efx_trace"][2]["properties"]["gpu_items"],
              "expressions": TOOLS["efx_trace"][2]["properties"]["expressions"],
              "instances": TOOLS["efx_trace"][2]["properties"]["instances"],
+             "children": TOOLS["efx_trace"][2]["properties"]["children"],
              "ribbons": TOOLS["efx_trace"][2]["properties"]["ribbons"],
              "fluid": TOOLS["efx_trace"][2]["properties"]["fluid"],
              "pixel_tolerance": {"type": "integer", "minimum": 0, "maximum": 255},

@@ -19,9 +19,9 @@ def number(value):
     return value
 
 
-def _clip(session, name, kind, which, item):
+def _clip(session, name, kind, which, item, scope):
     doc = session._doc(name).document
-    container = session.container(name, kind, which)
+    container = session.container(name, kind, which, scope)
     base = session.item(container, item)
     rules = doc.rules
     own = any(e["kind"] == "clip" for e in extras_of(rules.items[base.type]))
@@ -41,8 +41,8 @@ def _at(props, track):
     return found[0]
 
 
-def describe(session, name, kind, which, item, track=None, frames=None):
-    doc, container, base, holder, key = _clip(session, name, kind, which, item)
+def describe(session, name, kind, which, item, track=None, frames=None, scope="$root"):
+    doc, container, base, holder, key = _clip(session, name, kind, which, item, scope)
     rules = doc.rules
     props = holder.extras.get("clip", []) if holder else []
     selected = _at(props, track) if track is not None else None
@@ -123,12 +123,12 @@ def change_keys(doc, holder, index, action, keys, frames=None):
     curves.set_keys(doc, holder, index, result, "agent: edit keys")
 
 
-def edit(session, name, kind, which, item, track, action="put", keys=None, frames=None):
-    doc, container, base, holder, key = _clip(session, name, kind, which, item)
+def edit(session, name, kind, which, item, track, action="put", keys=None, frames=None, scope="$root"):
+    doc, container, base, holder, key = _clip(session, name, kind, which, item, scope)
     if action == "add":
-        if track not in describe(session, name, kind, which, item)["available"]:
+        if track not in describe(session, name, kind, which, item, scope=scope)["available"]:
             raise AgentError(f"{track!r} is not available on {key}")
-        curves.add_property(doc, doc.effect, container, base, track)
+        curves.add_property(doc, session.scoped(doc, scope), container, base, track)
         if keys is None:
             return
         holder, action = session.item(container, key), "replace"

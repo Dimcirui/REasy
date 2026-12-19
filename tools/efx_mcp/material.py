@@ -12,11 +12,12 @@ from .session import AgentError, plain
 
 
 class Material:
-    def __init__(self, session, name, kind, which, item):
+    def __init__(self, session, name, kind, which, item, scope="$root"):
         held = session._doc(name)
         self.doc = held.document
         self.rules = self.doc.rules
-        self.container = session.container(name, kind, which)
+        self.effect = session.scoped(self.doc, scope)
+        self.container = session._container(self.effect, kind, which)
         self.base = session.item(self.container, item)
         self.key = m.rows_name(self.rules, self.base)
         if not self.key:
@@ -132,11 +133,11 @@ class Material:
         elif curve:
             paired = sum("name" not in p for p in holder.extras.get("clip", ())) if holder else 0
             index = min(paired, len(drivers))
-            m.add_curve(doc, doc.effect, self.container, self.base, row, parts[part], title)
+            m.add_curve(doc, self.effect, self.container, self.base, row, parts[part], title)
             holder, key, drivers = self.drivers(True)
         else:
             index = len(drivers)
-            m.add_formula(doc, doc.effect, self.container, self.base, row["hash"], parts[part], title)
+            m.add_formula(doc, self.effect, self.container, self.base, row["hash"], parts[part], title)
             holder, key, drivers = self.drivers(False)
         if curve:
             tracks = [i for i, p in enumerate(holder.extras.get("clip", ())) if "name" not in p]
@@ -165,8 +166,8 @@ class Material:
 
 
 def edit(session, name, kind, which, item, parameter, action="set", storage=None, value=None, saturate=None,
-         part=None, text=None, operator=None, keys=None):
-    target = Material(session, name, kind, which, item)
+         part=None, text=None, operator=None, keys=None, scope="$root"):
+    target = Material(session, name, kind, which, item, scope)
     at = target.add(parameter, storage) if action == "add" else target.find(parameter)
     if action in ("set", "add"):
         if value is not None or saturate is not None:
