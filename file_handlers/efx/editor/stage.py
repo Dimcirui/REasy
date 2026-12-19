@@ -394,7 +394,7 @@ class StagePanel(QWidget):
         return html.escape(text)
 
     def fit(self, *_) -> None:
-        from ..motion.capture import strip_bounds
+        from ..motion.capture import mesh_bounds, strip_bounds
         timeline, shots = self.shown(), self.shots()
         if self.view is None or not shots:
             return
@@ -403,6 +403,7 @@ class StagePanel(QWidget):
                   for track, final, _points in shot]
         points += [held for shot in shots for _track, _final, held in shot if len(held)]
         points.extend(strip_bounds(timeline.draws))
+        points.extend(mesh_bounds(timeline.mesh_draws, self.state.library.resource))
         if points:
             points = np.concatenate(points).astype(np.float64)
             low, high = points.min(axis=0), points.max(axis=0)

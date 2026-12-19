@@ -4,7 +4,10 @@ from __future__ import annotations
 import tempfile
 import unittest
 
+import numpy as np
+
 from stock import VERSION
+from file_handlers.efx.motion.capture import transformed_box
 from file_handlers.efx.motion.rules import motion_rules
 from tools.efx_mcp.session import Session
 
@@ -52,6 +55,19 @@ class WaveTests(unittest.TestCase):
         for entry in (static, black, control):
             self.assertGreater(entry["samples"][-1]["pixels"]["outside_repeat"], 100)
         self.assertEqual(black["samples"][0]["pixels"]["changed"], 0)
+
+    def test_fit(self):
+        worlds = np.zeros((3, 3, 4), np.float32)
+        worlds[1] = [[0, -2, 0, 10], [1, 0, 0, 4], [0, 0, -1, 5]]
+        worlds[2, 0, 0] = np.nan
+        np.testing.assert_allclose(transformed_box([[0, 1, 2], [1, 3, 5]], worlds), [[4, 4, 0], [8, 5, 3]])
+        self.s.open("pak://11_em0157_00_100", "x", summary=True)
+        with tempfile.TemporaryDirectory() as out:
+            r = self.s.render("x", [5, 15, 32], out, only=[3], size=(640, 360), fit="all", yaw=20, pitch=-30)
+        self.assertGreater(r["camera"]["extent"], 10)
+        for image in r["images"]:
+            x, y, right, bottom = image["pixels"]["bounds"]
+            self.assertTrue(0 < x < right < 639 and 0 < y < bottom < 359)
 
 
 if __name__ == "__main__":

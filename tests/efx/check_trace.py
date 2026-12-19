@@ -67,6 +67,17 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(len(rows[0]["lanes"]), 8)
         self.assertNotEqual(rows, b["particles"][0]["material"])
         self.assertIn("2 curves", str(r["status"]["approximations"]))
+        self.assertAlmostEqual(a["particles"][0]["mesh_world"][0], 9.6, places=4)
+
+    def test_mesh_world(self):
+        self.session.open("pak://11_em0022_00_310", "x", summary=True)
+        r = self.session.trace("x", 23, [0, 7, 63, 64, 65], limit=240, scene={"stable_slots": True})
+        for frame in r["samples"]:
+            self.assertGreater(frame["count"], 0)
+            self.assertEqual(len(frame["particles"]), frame["count"])
+            for particle in frame["particles"]:
+                self.assertEqual(particle["mesh_world"][3::4], particle["world"])
+        self.assertLess(r["samples"][-1]["count"], 240)
 
     def test_protocol(self):
         _, traced = stdio(("efx_open", dict(path="pak://11_it01_902", name="x", summary=True)),

@@ -332,9 +332,11 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
         camera.pos = np.asarray(position, np.float32)
 
     def aim(chosen) -> None:
-        from file_handlers.efx.motion.capture import strip_bounds
+        from file_handlers.efx.motion.capture import mesh_bounds, strip_bounds
         points = _points(timeline, chosen)
         boxes = list(strip_bounds(timeline.draws[i] for i in chosen if i < len(timeline.draws)))
+        boxes.extend(mesh_bounds((timeline.mesh_draws[i] for i in chosen if i < len(timeline.mesh_draws)),
+                                 state.library.resource))
         if boxes:
             points = np.concatenate([points, *boxes])
         if not len(points):

@@ -7,6 +7,51 @@ import numpy as np
 NONE = np.zeros((0, 3), np.float32)
 
 
+def transformed_box(bounds, worlds):
+    """World AABB of affine 3x4 transforms, including reflected or nonuniform scales."""
+    if not len(worlds):
+        return None
+    low, high = np.asarray(bounds, np.float32)[:, :3]
+    if not np.all(low <= high):
+        return None
+    # Inactive instance slots have no basis. A zero translation is perfectly valid.
+    linear = worlds[:, :, :3]
+    mid = linear @ ((low + high) * 0.5) + worlds[:, :, 3]
+    radius = np.abs(linear) @ ((high - low) * 0.5)
+    valid = np.any(linear, axis=(1, 2)) & np.isfinite(mid).all(1) & np.isfinite(radius).all(1)
+    if valid.any():
+        return np.array([(mid - radius)[valid].min(0), (mid + radius)[valid].max(0)])
+    return None
+
+
+def mesh_worlds(data):
+    # World and InstanceWorldInfo have two row-major 3x4 matrices per 128-byte row.
+    return np.ndarray((len(data) // 128, 3, 4), "<f4", data, strides=(128, 16, 4))
+
+
+def mesh_bounds(draws, resource):
+    """Use the mesh's own bounds and transforms. Each GPU part shares one set of instances."""
+    models = {}
+    for frame in draws:
+        seen = set()
+        for draw in frame:
+            if draw.run is not None:
+                key = id(draw.run), draw.updates
+                if key not in seen:
+                    seen.add(key)
+                    if (box := draw.run.mesh_boxes.get(draw.updates - 1)) is not None:
+                        yield box
+                continue
+            if not draw.world or len(draw.world) % 128:
+                continue
+            if draw.mesh not in models:
+                model = resource(draw.mesh)
+                models[draw.mesh] = model.meshes[0].bounding_box if model and model.meshes else None
+            bounds = models[draw.mesh]
+            if bounds is not None and (box := transformed_box(bounds, mesh_worlds(draw.world))) is not None:
+                yield box
+
+
 def strip_bounds(draws):
     """Bounds from the CPU strip vertices. A ribbon can extend metres beyond its one live slot."""
     for frame in draws:

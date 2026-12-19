@@ -920,12 +920,12 @@ def light_indices(instances: bytes, temporal: tuple, start: int, stride: int) ->
     return held.tobytes()
 
 
-def construct_mesh(emitter) -> None:
+def construct_mesh(emitter, bounds=False) -> None:
     """Finish a pending GPU mesh update, including the depth pass and chunked readback."""
     if emitter.device is not None and emitter.device.waiting:
         motion = emitter.motion
         motion.vs.current(motion.instances, motion.engine.final(), emitter.readings.delta)
-        emitter.device.construct(bytes(motion.vs.data[:motion.rules["draw"]["gpu"]["size"]]))
+        emitter.device.construct(bytes(motion.vs.data[:motion.rules["draw"]["gpu"]["size"]]), bounds)
 
 
 def frame_draws(runs, packs: Packs, refused: dict, emitters: dict,
@@ -945,7 +945,7 @@ def frame_draws(runs, packs: Packs, refused: dict, emitters: dict,
                                                             emitter.readings.delta)
             if motion.tint is not None:
                 motion.tint.current(motion.instances, motion.engine.final(), emitter.readings.delta)
-            construct_mesh(emitter)
+            construct_mesh(emitter, bounds=True)
         if id(motion) not in refused and (emitter.stepped or emitter.device is None):
             refused[id(motion)] = refusals(emitter, packs)
         if not emitter.drawn or not motion.visible or refused.get(id(motion), True):

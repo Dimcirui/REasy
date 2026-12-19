@@ -222,7 +222,8 @@ def meshed(name: str, fields: dict, items: dict[str, dict], rule: dict, resource
                 (group.submeshes[at].indices_count, 0, group.submeshes[at].faces_index_offset,
                  group.submeshes[at].verts_index_offset, 0) if at < len(group.submeshes) else (0,) * 5))
                 for group in groups for at in range(most))} | (
-        trailed(fields, mesh, rule["trail"]) if name == rule["trail"]["item"] else {})
+        trailed(fields, mesh, rule["trail"]) if name == rule["trail"]["item"] else
+        {"@box": mesh.meshes[0].bounding_box} if rule.get("streamed") else {})
 
 
 def layout(items: dict[str, dict], rules: dict) -> tuple[bytes, dict[str, tuple[int, int]], int, int]:

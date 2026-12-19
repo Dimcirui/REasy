@@ -26,6 +26,7 @@ lazy from utils.resource_file_utils import resource_version_from_path
 
 from ..playback.generator import truncated
 lazy from . import stable_slots, vortexel
+from .capture import mesh_worlds, transformed_box
 lazy from .listening import Listening
 
 MASK, CHUNK = 0xFFFFFFFF, 64
@@ -360,6 +361,8 @@ class Run:
             name: size for spec in specs for name, size in spec["sizes"].items()}
         self.steps, self.shots, self.spent, self.done = [], [], [], []
         self.capture = None
+        self.mesh_capture = None
+        self.mesh_boxes, self.mesh_reads = {}, {}
         self.listener = None
         self.trigger_bytes, self.triggered = 0, {}
         if trigger_limit is not None:
@@ -564,7 +567,7 @@ class Run:
         for program in programs[1:] if rest else ():
             self.dispatch(program, held, (struct.unpack_from("<I", info, 20)[0], 1, 1), pack)
 
-    def construct(self, vs: bytes) -> None:
+    def construct(self, vs: bytes, bounds=False) -> None:
         mesh, scene, self.waiting = self.mesh, self.scene, False
         if self.taking:
             self.inputs[-1] = (*self.inputs[-1], vs)
@@ -585,6 +588,14 @@ class Run:
                           (self.capacity, 1, 1), mesh["pack"])
         if self.depth is not None:
             self.dispatch(self.depth[0], self.bound | self.depth[1], pack=self.rules["depth"]["pack"])
+        if bounds and self.taking and self.shots and "@box" in mesh["fields"]:
+            # Only retain two points per tick after the chunk has completed. No
+            # readback on the replay path or in simulations without draw data.
+            size = self.capacity * 128
+            target = scene.buffer(bytes(size), UNORDERED_ACCESS, 0)
+            self.steps.append(scene.copy_bytes(target, 0, self.buffers["VfxWorldInstances"], 0, size))
+            self.mesh_reads[len(self.shots) - 1] = target
+            self.spent.append(target)
         if len(self.shots) == CHUNK:
             self.flush()
 
@@ -594,7 +605,16 @@ class Run:
     def flush(self) -> None:
         rows, capacity, (mask, alive) = self.rules["rows"], self.capacity, self.rules["alive"]
         pending = self.listener.ready() if self.listener is not None else []
-        for i, data in enumerate(self.scene.run(self.steps, self.shots + pending)):
+        first, masks = len(self.done), []
+        buffers = self.shots + list(self.mesh_reads.values()) + pending
+        for i, data in enumerate(self.scene.run(self.steps, buffers)):
+            if len(self.shots) <= i < len(self.shots) + len(masks):
+                tick, live = masks[i - len(self.shots)]
+                worlds = mesh_worlds(data)[:capacity]
+                self.mesh_boxes[tick] = transformed_box(self.mesh["fields"]["@box"], worlds[live])
+                if self.mesh_capture is not None:
+                    self.mesh_capture(tick, worlds)
+                continue
             if i >= len(self.shots):
                 self.listener.history.append(bytes(data))
                 continue
@@ -603,6 +623,8 @@ class Run:
             offset = np.frombuffer(data, np.float32, 3 * capacity,
                                    capacity * (rows["state"][1] + rows["position"][1])).reshape(-1, 3)
             live = state & mask == alive
+            if i in self.mesh_reads:
+                masks.append((first + i, live))
             if self.capture is not None:
                 if self.trigger_bytes:
                     at = capacity * sum(size for _, size in rows.values())
@@ -613,6 +635,7 @@ class Run:
                 self.capture(len(self.done), live, state, position, offset)
             self.done.append((position + offset)[live])
         self.scene.release(sorted(set(self.spent)))
+        self.mesh_reads.clear()
         self.steps, self.shots, self.spent = [], [], []
 
     def finish(self) -> list[np.ndarray]:

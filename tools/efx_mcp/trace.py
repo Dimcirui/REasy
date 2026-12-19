@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from file_handlers.efx.motion.capture import mesh_worlds
+
 from .metrics import _points, _stats, status, timeline
 from .scene import inputs
 from .session import AgentError, plain
@@ -95,6 +97,12 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             rows.append(row)
         readbacks[tick] = int(np.count_nonzero(live)), rows
 
+    def mesh_capture(tick, worlds):
+        if tick in readbacks:
+            for row in readbacks[tick][1]:
+                if row["alive"]:
+                    row["mesh_world"] = worlds[row["slot"]].ravel().tolist()
+
     def prepare(play):
         nonlocal gpu, capacity, emitter, brancher
         run = next((r for r in play.runs if r.track.index == index), None)
@@ -108,6 +116,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             raise AgentError(f"slot {max(slots)} outside capacity {capacity}")
         if device is not None:
             device.capture = capture
+            device.mesh_capture = mesh_capture
 
     def record(now, play):
         if now not in wanted:
@@ -147,6 +156,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     track = next(t for t in made.tracks if t.index == index)
     if emitter is not None and emitter.device is not None:
         emitter.device.capture = None
+        emitter.device.mesh_capture = None
     for now, row in result.items():
         tick = ticks.get(now)
         if tick is not None:
@@ -165,6 +175,18 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             points = next((p for t, _, p in made.shots[now] if t is track), [])
             row.setdefault("stats", {}).update(_points(points))
         if check_draws:
+            if emitter is not None and emitter.parts is not None:
+                by_slot = {p["slot"]: p for p in row["particles"] if p["alive"]}
+                for draw in made.mesh_draws[now]:
+                    if draw.top_index == draw.track == index and draw.world:
+                        worlds = mesh_worlds(draw.world)
+                        if draw.offsets:
+                            for slot, particle in by_slot.items():
+                                if slot < len(worlds):
+                                    particle["mesh_world"] = worlds[slot].ravel().tolist()
+                            break
+                        if draw.slot in by_slot:
+                            by_slot[draw.slot]["mesh_world"] = worlds[0].ravel().tolist()
             row["draws"] = [draw_record(draw, family)
                             for family, groups in (("particles", made.draws), ("gpu", made.gpu_draws),
                                                    ("mesh", made.mesh_draws))
