@@ -61,7 +61,8 @@ def inputs(version, scene=None):
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
                 "collision_stencil", "triangles", "enemy_triangles", "fluid_sources", "enabled_parts", "point_clouds",
                 "groups", "parameters", "decals", "lights", "light_scale", "subscene_sources",
-                "local_wind", "wind_sources", "indirect", "particle_atlas", "clusters", "cluster_origin", "radial_blur")
+                "local_wind", "wind_sources", "indirect", "particle_atlas", "clusters", "cluster_origin",
+                "radial_blur", "camera_shake")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
@@ -93,6 +94,9 @@ def inputs(version, scene=None):
     radial = scene.get("radial_blur", False)
     if type(radial) is not bool or "radial_blur" in scene and not wilds:
         raise ValueError("radial_blur requires a Wilds effect and true or false")
+    shake = scene.get("camera_shake", False)
+    if type(shake) is not bool or "camera_shake" in scene and not wilds:
+        raise ValueError("camera_shake requires a Wilds effect and true or false")
     lights = scene.get("lights", False)
     if type(lights) is not bool or "lights" in scene and not wilds:
         raise ValueError("lights requires a Wilds effect and true or false")
@@ -168,7 +172,7 @@ def inputs(version, scene=None):
                  stable_slots=stable, collision_stencil=stencil, solid=solid, local_wind=local_wind, **linked,
                  point_clouds=clouds, enemy=enemy, groups=groups, decals=decals, light_scale=scale if lights else None,
                  parameters=parameters, indirect=indirect, particle_atlas=atlas, clusters=clusters,
-                 cluster_origin=origin, radial_blur=radial, **rig),
+                 cluster_origin=origin, radial_blur=radial, camera_shake=shake, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"enemy_triangles": scene["enemy_triangles"]} if enemy is not None else {}),
@@ -177,6 +181,7 @@ def inputs(version, scene=None):
                  **({"decals": True} if decals else {}),
                  **({"clusters": True, "cluster_origin": origin} if clusters else {}),
                  **({"radial_blur": True} if radial else {}),
+                 **({"camera_shake": True} if shake else {}),
                  **({"lights": True, "light_scale": scale} if lights else {}),
                  **({"indirect": indirect.describe()} if indirect is not None else {}),
                  **descriptions,

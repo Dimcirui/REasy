@@ -10,18 +10,12 @@ import math
 
 lazy import numpy as np
 
-from ..playback.behavior import property_values
+from ..playback.behavior import distance_fade, property_values
 from ..playback.lightning import owner
 
 
 def _unit(value):
     return max(0., min(1., value))
-
-
-def distance_fade(distance, start, end):
-    if start == end:
-        return float(distance <= start)
-    return _unit((end - distance) / (end - start))
 
 
 @dataclass(frozen=True, slots=True)

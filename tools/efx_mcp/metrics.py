@@ -44,7 +44,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
              mesh_timer="emitter", owner_mesh=None, joints=None, prepared=None, stable_slots=False, collision_stencil=0,
              solid=None, fluid_sources=(), enabled_parts=None, point_clouds=None, enemy=None, groups=None, decals=False,
              subscene_sources=(), light_scale=None, parameters=None, local_wind=True, wind_sources=(), indirect=None,
-             particle_atlas=True, clusters=False, cluster_origin="authored", radial_blur=False):
+             particle_atlas=True, clusters=False, cluster_origin="authored", radial_blur=False, camera_shake=False):
     """REasy's own Timeline for this document, as the editor's Stage builds it."""
     from file_handlers.efx.editor.library import Library
     from file_handlers.efx.editor.timeline import _timeline
@@ -67,7 +67,7 @@ def timeline(document, host, frames: int, sample: int, actions: dict | None = No
                      enabled_parts=enabled_parts, point_clouds=point_clouds, enemy=enemy, groups=groups,
                      parameters=parameters, indirect=indirect, particle_atlas=particle_atlas,
                      decal_source=library.decal if decals else None, light_scale=light_scale, clusters=clusters,
-                     cluster_origin=cluster_origin, radial_blur=radial_blur,
+                     cluster_origin=cluster_origin, radial_blur=radial_blur, camera_shake=camera_shake,
                      packs=library.packs(motion["draw"]) if packs and motion and "draw" in motion else None)
 
 
@@ -99,7 +99,7 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
     from .scene import inputs
     setup, environment = inputs(document.effect.version, scene)
     wanted = None if not only else {str(one) for one in only}
-    records, lights, clusters, radial = {}, {}, {}, {}
+    records, lights, clusters, radial, shakes = {}, {}, {}, {}, {}
 
     def selected(track):
         return wanted is None or track.container.name in wanted or str(track.index) in wanted
@@ -143,6 +143,19 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
                         if row["alpha"] > info["peak_alpha"]:
                             info.update(peak_frame=now, peak_alpha=row["alpha"], power=row["power"],
                                         center=row["screen"], sharp=row["sharp"])
+        if setup["camera_shake"]:
+            for run in walk(play) if include_children else play.runs:
+                for source in run.emitter.shake_sources:
+                    for shake in source.rows.values():
+                        row = shake.summary(source.camera)
+                        if not row.get("strength"):
+                            continue
+                        info = shakes.setdefault(run.track, dict(first_frame=now, peak_translation=0., peak_degrees=0.))
+                        info["last_frame"] = now
+                        for field in ("translation", "degrees"):
+                            size = float(np.linalg.norm(row[field]))
+                            if size > info["peak_" + field]:
+                                info["peak_" + field], info[field + "_frame"] = size, now
         if setup["light_scale"] is not None:
             for run in walk(play) if include_children else play.runs:
                 for source in run.emitter.point_sources:
@@ -182,6 +195,8 @@ def played(document, host, frames: int, sample: int, every: int, only=None, acti
             row["lights"] = lights[track]
         if track in radial:
             row["radial_blur"] = radial[track]
+        if track in shakes:
+            row["camera_shake"] = shakes[track]
         if track in clusters:
             row["clusters"] = clusters[track] | {"groups": sorted(clusters[track]["groups"])}
         if include_children:

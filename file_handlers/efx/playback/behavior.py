@@ -21,3 +21,10 @@ def collect(play, attr):
             instance.update(run)
             result.extend(instance.rows.values())
     return result
+
+
+def distance_fade(distance, start, end):
+    """Approximate the distance or angular envelope in Wilds camera scripts."""
+    if start == end:
+        return float(distance <= start)
+    return max(0., min(1., (end - distance) / (end - start)))

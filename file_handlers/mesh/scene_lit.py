@@ -860,6 +860,9 @@ class SceneLitDrawer(LitDrawer):
              gravity: Callable | None = None, effects: Mapping[str, int] = frozendict()) -> SceneLitFrame:
         # Particle instances have no editable placements or hidden keys in the viewport.
         source_view, source_placements = view, placements
+        if any(effect.source.shakes for effect in content.effects):
+            from file_handlers.efx.motion.camera_shake import shaken
+            view = shaken(view, content.effects, effects)
         if content.script_meshes is not None:
             view, placements = content.script_meshes.place(view, placements, effects)
         if content is not self._scene:

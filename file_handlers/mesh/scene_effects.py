@@ -61,6 +61,8 @@ class SceneEffectSource:
     handler: object | None = None
     radial_draws: Sequence[Sequence] = ()
     radial_trace: dict | None = None
+    shakes: Sequence[Sequence] = ()
+    shake_trace: dict | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)

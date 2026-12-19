@@ -45,6 +45,8 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                        "in .mot clips. The default authored keeps the original translations."},
     "radial_blur": {"type": "boolean", "description": "Estimate EffectRadialBlur from Wilds CPU particles and "
                     "run the game's radial post-process. Try checkerboard=true to see screen sampling."},
+    "camera_shake": {"type": "boolean", "description": "Estimate EffectShakeCameraCustom on the Wilds Stage view. "
+                     "Keep visible siblings in render.only. The simulation and base camera stay fixed."},
     "lights": {"type": "boolean", "description": "Estimate Wilds point and spot lights on particles. "
                "Try ground=-1, pitch=-45 for lights near the origin. No C# execution."},
     "light_scale": {"type": "number", "minimum": 0, "description": "Preview multiplier when lights=true and "

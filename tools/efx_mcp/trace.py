@@ -49,6 +49,8 @@ def cpu_record(emitter, slot, fields):
         result["lights"] = [d.rows[slot].summary() for d in emitter.point_sources if slot in d.rows]
     if emitter.radial_sources:
         result["radial_blur"] = [d.rows[slot].summary(d.camera) for d in emitter.radial_sources if slot in d.rows]
+    if emitter.shake_sources:
+        result["camera_shake"] = [d.rows[slot].summary(d.camera) for d in emitter.shake_sources if slot in d.rows]
     if emitter.cluster_sources:
         result["clusters"] = [d.rows[slot].summary() for d in emitter.cluster_sources if slot in d.rows]
     sequence = emitter.sequence

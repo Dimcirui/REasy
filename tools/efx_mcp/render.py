@@ -287,6 +287,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_trace = stage.indirect_trace
         state = stage.state
         previous_radial = state.radial_blur, stage.radial_trace
+        previous_shake = state.camera_shake, stage.shake_trace
         previous_timer, previous_stable = state.mesh_timer, state.stable_slots
         previous_stencil = state.collision_stencil
         previous_sources = state.fluid_sources
@@ -317,6 +318,8 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.lighting_probe = probe
             state.radial_blur = setup["radial_blur"]
             stage.radial_trace = {} if state.radial_blur else None
+            state.camera_shake = setup["camera_shake"]
+            stage.shake_trace = {} if state.camera_shake else None
             state.mesh_timer, state.stable_slots = setup["mesh_timer"], setup["stable_slots"]
             state.collision_stencil = setup["collision_stencil"]
             state.fluid_sources = setup.get("fluid_sources", ())
@@ -352,6 +355,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             stage.checkerboard = previous_checker
             stage.lighting_probe = previous_probe
             state.radial_blur, stage.radial_trace = previous_radial
+            state.camera_shake, stage.shake_trace = previous_shake
             stage.indirect_trace = previous_trace
             state.mesh_timer, state.stable_slots = previous_timer, previous_stable
             state.collision_stencil = previous_stencil
@@ -505,9 +509,10 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
                       "pixels": pixels(box[0], stage.checkerboard, source),
                       **({"particle_lighting": stage.lighting_probe.at(frame)} if stage.lighting_probe else {}),
                       **({"radial_blur": stage.radial_trace.get(frame)} if stage.radial_trace is not None else {}),
+                      **({"camera_shake": stage.shake_trace.get(frame)} if stage.shake_trace is not None else {}),
                       "draws": {key: len(getattr(timeline, key)[frame])
                                 for key in ("draws", "gpu_draws", "mesh_draws", "decal_draws", "subscene_draws",
-                                            "point_lights", "clusters", "radial_draws")
+                                            "point_lights", "clusters", "radial_draws", "shakes")
                                 if frame < len(getattr(timeline, key))},
                       "not_drawn": reasons, "missing_textures": list(frame_state.missing_textures),
                       "failures": list(dict.fromkeys(str(error) for error in frame_state.failures.values()))})

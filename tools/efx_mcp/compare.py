@@ -113,7 +113,7 @@ def _changes(before, after, epsilon):
     for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss", "fluid",
                 "surface", "cpu_events", "point_list", "gpu_items", "gpu_emitter", "gpu_unavailable", "bolt_impacts",
                 "subscene_draws", "parameters", "terminal_joint", "expressions", "instances", "wind_field",
-                "particle_lighting", "radial_pass"):
+                "particle_lighting", "radial_pass", "shaken_camera"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -228,6 +228,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                     current = current | {"particle_lighting": images[at]["particle_lighting"]}
                 if "radial_blur" in images.get(at, {}):
                     current = current | {"radial_pass": images[at]["radial_blur"]}
+                if "camera_shake" in images.get(at, {}):
+                    current = current | {"shaken_camera": images[at]["camera_shake"]}
                 entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener",
                                                  "hqss", "fluid", "surface", "cpu_events", "point_list",
                                                  "gpu_emitter", "gpu_unavailable", "bolt_impacts", "subscene_draws",
@@ -242,7 +244,7 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 if at in images:
                     entry["image"] = {k: v for k, v in images[at].items()
                                       if k in ("path", "error", "pixels", "failures", "missing_textures", "draws",
-                                               "radial_blur")}
+                                               "radial_blur", "camera_shake")}
                 if folder == "base":
                     baseline[at] = current
                 else:

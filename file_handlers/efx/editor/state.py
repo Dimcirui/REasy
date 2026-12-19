@@ -38,6 +38,7 @@ class EditorState(QObject):
         self.decals = False
         self.light_scale = None
         self.radial_blur = False
+        self.camera_shake = False
         self.clusters = False
         self.cluster_origin = "authored"
         self.indirect = None

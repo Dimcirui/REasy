@@ -281,13 +281,14 @@ def _timeline(effect, *given, **named) -> Timeline:
         sources = tuple(subscenes(subscene, named["files"]))
         if named.get("packs") is not None:
             options = named | dict(early=None, prepared=None, observe=None, decal_source=None, fluid_inputs=None,
-                                   light_scale=None, clusters=False, radial_blur=False)
+                                   light_scale=None, clusters=False, radial_blur=False, camera_shake=False)
             named["subscene_draws"] = subscene_frames(
                 (label, _timeline(source, *given, **options)) for label, source in sources)
     if wind and named.get("local_wind", True):
         from ..motion.linked import wind_frames, wind_sources
         options = named | dict(early=None, prepared=None, observe=None, decal_source=None, fluid_inputs=None,
-                               subscene_draws=(), light_scale=None, clusters=False, radial_blur=False, packs=None)
+                               subscene_draws=(), light_scale=None, clusters=False, radial_blur=False,
+                               camera_shake=False, packs=None)
         named["wind_inputs"] = wind_frames(
             (label, _timeline(source, *given, **options)) for label, source in wind_sources(wind, named["files"]))
     if parameters:
@@ -775,6 +776,7 @@ class TimelinePanel(QWidget):
             decal_source=library.decal if staged and self.state.decals else None,
             light_scale=self.state.light_scale if staged else None,
             radial_blur=staged and self.state.radial_blur,
+            camera_shake=staged and self.state.camera_shake,
             clusters=staged and self.state.clusters, cluster_origin=self.state.cluster_origin,
             indirect=self.state.indirect if staged else None,
             particle_atlas=self.state.particle_atlas,
