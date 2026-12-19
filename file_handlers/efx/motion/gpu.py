@@ -418,6 +418,10 @@ class Items:
                 "@start": truncated(start), "@first": first if cutout else 0}
         fields = {name: held | {"@final": final, "@mirror": int(motion.mirror and name not in self.rewritten)}
                   for name, held in derived(exported(current, motion), self.rules, motion.constant.inputs).items()}
+        if (name := self.rules["device"].get("repeat")) in fields:
+            held = fields[name]
+            held["@extent"] = tuple(F(length) * F(held["size." + axis])
+                                    for length, axis in zip(held["@lengths"], "xyz"))
         if self.wind is not None:
             name = self.rules["device"]["wind"]
             held = fields[name]

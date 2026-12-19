@@ -96,7 +96,8 @@ class Device:
         if packed.field is not None:
             spec, path = rules["fields"][packed.field[0]], packed.field[1]
             needed += [spec["pack"], spec["default"], *[path] * ("texture" in spec)]
-        return [*packed.unfound, *(path for path in needed if self.file(path) is None)]
+        needed += [spec["pack"] for name, spec in rules.get("coprocessors", {}).items() if name in packed.fields]
+        return [*packed.unfound, *(path for path in dict.fromkeys(needed) if self.file(path) is None)]
 
     def run(self, packed, shots: bool = True) -> Run:
         rules = packed.rules["device"]
@@ -132,10 +133,18 @@ class Device:
             for name, dimension in rule.get("zero_pages", {}).items():
                 page = resident.scene.texture(DXGI_FORMAT_R32_UINT, 1, 1, 1, 1, VIEW_DIMENSIONS[dimension], 0, bytes(4))
                 views[terrain][name] = (DXGI_FORMAT_R32_UINT, page)
-        coprocessors = [field if name == owner else {
-            "programs": rule["programs"][height is not None], "pack": rule["pack"],
-            "views": {} if height is None else views[terrain]} for name in packed.fields
-            if name == rule["item"] or field is not None and name == owner]
+        coprocessors = []
+        for name in packed.fields:
+            if name == owner and field is not None:
+                coprocessors.append(field)
+            elif name == rule["item"]:
+                coprocessors.append({"programs": rule["programs"][height is not None], "pack": rule["pack"],
+                                     "views": {} if height is None else views[terrain]})
+            elif name in rules.get("coprocessors", {}):
+                spec = rules["coprocessors"][name]
+                pair = next((pair for key, pair in spec.get("overrides", {}).items() if key in packed.fields),
+                            spec["programs"])
+                coprocessors.append({"programs": pair, "pack": spec["pack"], "views": {}})
         rule = rules["depth"]
         program = rule["programs"][packed.fields[rule["item"]][rule["by"]]] if rule["item"] in packed.fields else None
         depth = None if program is None or packed.view is None else (program, self.seen(rule, program, packed))

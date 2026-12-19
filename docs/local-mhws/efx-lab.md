@@ -92,3 +92,9 @@ Wilds 的 `meshvfx` 使用单一的 `UpdateInstanceId`，每次派发一组 32 �
 - `11_em5223_000`、`11_em5223_001` #1 的材质读取 `DynamicMat_BAB` 和两项 `FoliageBAB`。离线 Stage 使用零资源，不施加场景动态材质或植被覆盖，实际 MDF 和粒子参数仍生效。`prepared_programs[].scene_defaults` 列出本次新绑定程序使用的空资源。两项样本均在 20、55、105 帧可见。
 
 `tests/efx/check_gpu_mesh.py` 包括流缺失和像素检查。仍不支持可变形网格、多流混合的拖尾和未实现的独立碰撞程序。调查脚本可用 `--contains /effecteditor/ --item TypeGpuMesh --item TypeGpuMeshTrail` 选择含有任一指定属性的文件，仍会模拟每个选中文件里的所有发射器。
+
+## GPU RepeatArea
+
+第 49 号记录 32 字节。0 处是半精度四元数，8 处是三个半精度半宽和 `fadeoutStart`，16 处是中心坐标的三个 float，28 处低三位分别禁用 X、Y、Z 轴。复用 CPU Repeat 步骤逐帧计算的发射器旋转、中心和各轴长度。按属性顺序派发 `UpdateRepeatArea`，跟随拖尾使用带 `WithRibbonFollow` 后缀的版本。GPU 属性必须放在 Type 项之前。
+
+`tests/efx/check_repeat.py` 覆盖五种 GPU Type，另测固定单粒子、轴开关和挂点平移旋转。6 m/s 匀速时，半宽 0.25 m 的 X 轴在第 3 帧从 +0.2 回到 −0.2。转动 90° 后在第 4 帧按 Y 的 0.35 m 半宽回绕。

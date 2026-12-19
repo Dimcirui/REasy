@@ -54,6 +54,13 @@ _WRITERS = {5571972: {
     "Noise": {"size": 32, "fields": [
         [at * 4, "half2", f"{name}.s", f"{name}.r"] for at, name in enumerate(
             ("lowFrequency", "lowFrequencyWidth", "highFrequency", "highFrequencyWidth"))]},
+    # coprocess, item 49. Use the very same world frame as the CPU Repeat step.
+    "RepeatArea": {"size": 32, "fields": [
+        [0, "half2", "@turn[0]", "@turn[1]"], [4, "half2", "@turn[2]", "@turn[3]"],
+        [8, "half2", "@extent[0]", "@extent[1]"], [12, "half2", "@extent[2]", "fadeoutStart"],
+        [16, "floats", "@at"],
+        [28, "field", "disableRepeatX", 0, 1], [28, "field", "disableRepeatY", 1, 1],
+        [28, "field", "disableRepeatZ", 2, 1]]},
     # vfxincludes, item 23. Emit reads the initial rate at +4. Update reads the
     # running rate at +0 and either the slot's counters or the emitter blend at +16.
     "PtVortexelWind": {"size": 24, "fields": [
@@ -113,6 +120,12 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
             device["wind"] = "PtVortexelWind"
             device["unbuilt"].remove(device["wind"])
             device["strides"]["gOutOfRangeVelocityInfos"] = 80
+            device["repeat"] = "RepeatArea"
+            device["unbuilt"].remove(device["repeat"])
+            device["coprocessors"] = {
+                "RepeatArea": {"pack": device["fields"]["VectorField"]["pack"],
+                               "programs": [None, "UpdateRepeatArea"],
+                               "overrides": {"TypeGpuRibbonFollow": [None, "UpdateRepeatAreaWithRibbonFollow"]}}}
     return rules
 
 
