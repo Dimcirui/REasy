@@ -6,6 +6,7 @@ import math
 import numpy as np
 
 from file_handlers.efx.editor.owner import owner_inputs
+from file_handlers.efx.playback.cloud import PointClouds, transform
 
 _DEFAULT_VIEW = dict(position=[0.0, 0.0, 10.0], pitch=0.0, yaw=0.0, near=0.05, far=500.0, size=[640, 360])
 
@@ -48,22 +49,7 @@ def owner_keys(keys) -> dict:
         at = int(frame)
         if at < 0 or at in result or str(frame) != str(at):
             raise ValueError(f"invalid owner frame {frame}")
-        values = np.asarray(raw, dtype=np.float64)
-        if not np.isfinite(values).all():
-            raise ValueError(f"non-finite owner transform at {frame}")
-        if values.shape == (3,):
-            matrix = np.eye(4)
-            matrix[3, :3] = values
-        elif values.shape in ((4, 4), (16,)):
-            matrix = values.reshape(4, 4)
-            if not np.allclose(matrix[:, 3], [0, 0, 0, 1]) or np.linalg.det(matrix[:3, :3]) <= 0:
-                raise ValueError(f"owner at {frame} needs an affine matrix with positive scale")
-            axes = matrix[:3, :3] / np.linalg.norm(matrix[:3, :3], axis=1)[:, None]
-            if not np.allclose(axes @ axes.T, np.eye(3), atol=1e-5):
-                raise ValueError(f"owner at {frame} cannot contain shear")
-        else:
-            raise ValueError(f"owner at {frame} needs [x, y, z] or a row-vector 4x4 matrix")
-        result[at] = matrix
+        result[at] = transform(raw, f"owner at {frame}")
     return result
 
 
@@ -91,10 +77,15 @@ def inputs(version, scene=None):
 
     scene = {} if scene is None else scene
     accepted = ("camera", "ground", "mirror", "owner", "wind", "mesh_timer", "owner_mesh", "joints", "stable_slots",
-                "collision_stencil", "triangles", "fluid_sources", "enabled_parts")
+                "collision_stencil", "triangles", "fluid_sources", "enabled_parts", "point_clouds")
     if not isinstance(scene, dict) or scene.keys() - set(accepted):
         raise ValueError("scene accepts " + ", ".join(accepted))
     wilds = version == 5571972
+    clouds = None
+    if "point_clouds" in scene:
+        if not wilds:
+            raise ValueError("point_clouds requires a Wilds effect")
+        clouds = PointClouds(scene["point_clouds"])
     sources, labels = scene.get("fluid_sources", []), []
     if "fluid_sources" in scene:
         if not wilds or not isinstance(sources, list):
@@ -142,10 +133,12 @@ def inputs(version, scene=None):
         wind = tuple(_number(v, "wind") for v in wind)
     return (dict(view=view, camera=camera_world(view.view) if view is not None else None,
                  world=ground, mirror=mirror, owner=OwnerPath(keys) if keys else None, wind=wind, mesh_timer=timer,
-                 stable_slots=stable, collision_stencil=stencil, solid=solid, fluid_sources=tuple(sources), **rig),
+                 stable_slots=stable, collision_stencil=stencil, solid=solid, fluid_sources=tuple(sources),
+                 point_clouds=clouds, **rig),
             dict(camera=description, ground=ground, mirror=mirror, owner=scene.get("owner", {}), wind=wind,
                  **({"triangles": scene["triangles"]} if solid is not None else {}),
                  **({"fluid_sources": labels} if sources else {}),
                  **({"owner_mesh": path, "joints": poses} if rig else {}),
                  **({"enabled_parts": scene["enabled_parts"]} if "enabled_parts" in scene else {}),
+                 **({"point_clouds": clouds.values} if clouds is not None else {}),
                  **({"mesh_timer": timer, "stable_slots": stable, "collision_stencil": stencil} if wilds else {})))

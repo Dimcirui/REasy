@@ -486,3 +486,16 @@ Stage → Scene → Enabled mesh parts… 和 MCP `scene.enabled_parts` 接受�
 只有引用宿主且打开 `MeshEmitter.syncEmissionWithPartsEnabled` 的轨道受影响。使用实际选中 LOD 的部件 ID，`efx_trace` 和 `efx_compare` 返回 `surface.part_id` 及组号 `surface.part`。`11_em0071_00_000` 第 1 轨对应 ID 10、组号 0，临时打开同步后，第 0、2、5、6、8 帧依次有 0、0、21、21、42 个粒子。实现假设部件隐藏时继续走时间和更新已有粒子，丢弃当次发射，不累积补发。没有原生可见性数据验证这点。
 
 实测 `11_evc2003_50_020` 第 0 轨，指定 `11_evc2003_fish_02.mesh`，部件 7。固定相机和 GPU 分配顺序，比对第 4、10、20 帧，原样重复每帧 0 像素差。`enabled_parts=[]` 后每帧均从 50 个粒子降为 0，2,676 个像素改变。再单独关闭该轨同步开关，三帧与基线完全一致。
+
+### 用点云布置火点
+
+Stage → Scene → Point clouds… 可输入下例 `point_clouds` 内部的 JSON 对象，MCP 可以把整段作为 `scene`。打开 `pak://11_cm_grassburn_fire` 第 5 轨，观察第 6、18、34、41 帧。
+
+```json
+{"point_clouds":{"2":{"0":[[-1,0,0]],"10":[[1,0,0],[2,0,0]],"35":[]}},"stable_slots":true}
+```
+
+- `PointCloudEmitter.usePointListID` 打开时，按 `pointListID` 选列表，关闭时用 0。每个列表可以直接给固定点数组，或按播放帧切换整个数组。点可写世界坐标三元组，或平移放在最后一行的 4×4 矩阵，支持朝向和正缩放。首个键之前和 `[]` 之后为空。清空会影响新发射，旧粒子继续更新。
+- `useSpawnNumFromPointCloud` 用点数代替每次发射的数量，延迟、间隔和池容量仍生效。没有提供对应 ID 时保留 `limits.spawns` 提示。`efx_trace` 和 `efx_compare` 报告 `point_list` 的 ID、是否提供、点数与开关。每次选点允许重复，3 个点发射 3 个粒子时可能有未用的点。
+- Wilds GPU 读第 42 号记录，依次为 local 标记、资源字节偏移、当帧和前帧点数。`EmitCS_Phase1` 将随机数乘以 N−1 后四舍五入，保存索引。`usePointCloudLocal` 打开时使用对应世界矩阵，关闭时把点的位置换到发射器局部坐标。后续跟随还受 `ParentOptions.particleUseLocal` 和继承时间影响。CPU 端用相同思路估算，保留 CPU 随机源，`point_index` 给出选择结果。需要带 `POINT_CLOUD` 的 fastparticles。没有游戏侧的动态点来源或 CPU 逐粒子实测。
+- 本机 4 个燃烧和烟雾文件的 13 条轨在配置点列表后均有粒子且完成绘制检查。两条 `TypeNoDraw` 的脚本贴花仍未执行。上例第 34 帧有 60 个粒子，关闭按点数发射后是 35 个，固定相机 640×360 有 289 像素变化。4 帧原样重复的像素差均为 0。见 `tests/efx/check_cloud.py`。

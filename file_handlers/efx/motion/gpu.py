@@ -450,6 +450,13 @@ class Items:
                 self.unwritten.append(result)
             else:
                 self.fields[name] = self.fields[name] | result
+        self.cloud = None
+        if "PointCloudEmitter" in self.fields and rules.get("borrower") == 5571972:
+            if motion.spawn is not None and motion.spawn.points is not None:
+                self.cloud = motion.spawn.points.pack(unified)
+            else:
+                self.fields["PointCloudEmitter"] = self.fields["PointCloudEmitter"] | {
+                    "@cloudOffset": 0, "@points": 0, "@previous": 0}
         self.unified = bytes(unified).ljust(rule["least"], b"\0")
         rule = rules["clip"]
         held = items.get(rule["item"]) if rule["owner"] in self.fields else None
@@ -510,6 +517,8 @@ class Items:
         current = {name: held if name not in motion.instances else written(
             {"members": self.rules["members"][name]} if name in self.rules["members"] else steps[name], held,
             motion.instances[name].held) for name, held in self.fields.items()}
+        if self.cloud is not None:
+            current["PointCloudEmitter"] = current["PointCloudEmitter"] | self.cloud(motion.spawn.point_frame)
         rule = self.rules["lightning"]
         if rule["item"] in current:
             names = [motion.partners.get(name, name) for name in (current[rule["item"]][key] for key in rule["joints"])]

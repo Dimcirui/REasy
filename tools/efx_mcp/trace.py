@@ -34,6 +34,7 @@ def cpu_record(emitter, slot, fields):
     if not particle.alive:
         return dict(slot=slot, alive=False)
     raw = engine.record(slot)
+    point_index = raw.get("pointIndex")
     if fields is not None and "*" not in fields:
         if unknown := set(fields) - raw.keys():
             raise AgentError(f"unknown CPU record fields {sorted(unknown)}, available: {list(raw)}")
@@ -43,6 +44,8 @@ def cpu_record(emitter, slot, fields):
                   life=dict(alpha=particle.alpha, state=particle.state, event=particle.event,
                             remaining=particle.remaining, total=particle.total, held=particle.held))
     sequence = emitter.sequence
+    if point_index is not None:
+        result["point_index"] = point_index
     runs = getattr(sequence, "runs", ())
     if slot < len(runs) and (run := runs[slot]) is not None and hasattr(run, "pattern"):
         result["uv"] = dict(sequence=int(run.sequence), pattern=int(run.pattern), timer=float(run.timer),
@@ -169,6 +172,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     gpu = False
     capacity, brancher = 0, None
     emitter, pending = None, set()
+    point_item = next((it.fields for it in document.effect.emitters[index].items if it.type == "PointCloudEmitter"),
+                      None)
 
     def capture(tick, live, state, position, offset):
         # The submission can flush on the tick itself, before observe() sees it.
@@ -213,6 +218,14 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             return
         active = emitter is not None and bool(emitter.drawn)
         row = result[now] = dict(frame=now, active=active, count=0, particles=[])
+        if point_item is not None:
+            from file_handlers.efx.playback.cloud import list_id
+            clouds = setup["point_clouds"]
+            points = clouds.lookup(point_item) if clouds is not None else None
+            row["point_list"] = dict(id=list_id(point_item), supplied=points is not None,
+                                     count=len(points.at(now)[0]) // 64 if points else 0,
+                                     use_count=bool(point_item.get("useSpawnNumFromPointCloud")),
+                                     local=bool(point_item.get("usePointCloudLocal")))
         if emitter is not None and emitter.item_buffer is not None and (surface := emitter.item_buffer.contoured):
             lod, part, cluster = surface.held
             row["surface"] = dict(lod=lod, part=part, part_id=surface.part_id, cluster=cluster,

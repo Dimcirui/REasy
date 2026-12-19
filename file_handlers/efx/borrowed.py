@@ -52,6 +52,10 @@ _TERRAIN = {5571972: {
 # The borrower's GPU item records where they differ from the lender's: Wilds' Noise has no per-frame decay
 # coefficients, so its four frequency pairs are packed one after another.
 _WRITERS = {5571972: {
+    # EmitCS and UpdateCS item 42. Index a pair of 64-byte matrix lists.
+    "PointCloudEmitter": {"size": 16, "fields": [
+        [0, "bit", "usePointCloudLocal", 0], [4, "u32", "@cloudOffset"],
+        [8, "u32", "@points"], [12, "u32", "@previous"]]},
     "Listener": {"size": 84, "fields": [[0, "words", "@spawn"], [28, "f32", "@distance"],
                                         [32, "field", "actionType", 0, 15], [36, "floats", "@relative"]]},
     # Item 52. EmitCS_Phase1 copies the low bit to state bit 8.

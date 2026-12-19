@@ -931,6 +931,14 @@ struct Engine {
     int64_t spawned = 0;
     bool spawning = false, flat = false;
     bool cloud = false, cloud_local = false;
+    Step* cloud_step = nullptr;
+    std::vector<Mat> points, previous_points;
+    std::vector<size_t> point_indices;
+
+    const Mat* point_at(size_t slot) const {
+        if (point_indices.empty() || point_indices[slot] >= points.size()) return nullptr;
+        return &points[point_indices[slot]];
+    }
 
     Random random(const Step& step, uint32_t extra) const { return salted(step.salt, seed, state, extra); }
     float cloud_scale(const Record& r) const {
@@ -1517,7 +1525,7 @@ struct Parent : Step {
     static Mat blended(const Engine& engine, const Mat& near, const Mat& far, float by) {
         return blend(near, far, by, engine.constants.epsilon, engine.constants.most, engine.constants.whole);
     }
-    void begin(const Engine& engine, Record& record, size_t slot, Block& block, Random& random,
+    void begin(Engine& engine, Record& record, size_t slot, Block& block, Random& random,
                const Context& context) {
         if (local) {
             const float drawn = within(random, rate);
@@ -1532,8 +1540,24 @@ struct Parent : Step {
             block.wait = block.fade = block.length = 0;
         }
         record.transform = context.final;
+        const Mat* before = &previous;
+        if (engine.cloud_step && !engine.point_indices.empty()) {
+            size_t& index = engine.point_indices[slot];
+            index = SIZE_MAX;
+            if (!engine.points.empty()) {
+                // Model the rounded choice in Wilds EmitCS, with a separate CPU salt.
+                Random selection = engine.random(*engine.cloud_step, record.spawnNo);
+                const size_t last = engine.points.size() - 1;
+                index = std::min(last, (size_t)(real(selection) * (float)last + 0.5f));
+                if (engine.cloud_local) {
+                    record.transform = engine.points[index];
+                    before = index < engine.previous_points.size() ? &engine.previous_points[index]
+                                                                   : &engine.points[index];
+                }
+            }
+        }
         if (emission && emission->spread)
-            record.transform = blended(engine, previous, record.transform, emission->shares[slot]);
+            record.transform = blended(engine, *before, record.transform, emission->shares[slot]);
     }
     void particle(Engine& engine, Record& record, size_t slot, Context& context) override {
         if (record.start) {
@@ -1555,9 +1579,11 @@ struct Parent : Step {
             }
         }
         const float by = inherited(slot);
+        const Mat* target = engine.cloud_local ? engine.point_at(slot) : nullptr;
+        const Mat& far = target ? *target : context.final;
         record.transform = context.mirror
-                               ? mirrored(blended(engine, mirrored(record.transform), mirrored(context.final), by))
-                               : blended(engine, record.transform, context.final, by);
+                               ? mirrored(blended(engine, mirrored(record.transform), mirrored(far), by))
+                               : blended(engine, record.transform, far, by);
     }
 };
 
@@ -1908,7 +1934,7 @@ struct Shape : Step {
                                           : ORIGIN;
         return rotated(spin, at);
     }
-    void particle(Engine& engine, Record& record, size_t, Context& context) override {
+    void particle(Engine& engine, Record& record, size_t slot, Context& context) override {
         if (!record.start || record.reusePosition || record.projected) return;
         Vec at = ORIGIN;
         if (present) {
@@ -1916,6 +1942,10 @@ struct Shape : Step {
             at = made(engine, random, context);
         }
         record.position = record.assignedPosition ? added(at, record.position) : at;
+        if (engine.cloud && !engine.cloud_local) {
+            if (const Mat* p = engine.point_at(slot))
+                record.position = added(record.position, point(cramer(record.transform), (*p)[12], (*p)[13], (*p)[14]));
+        }
         record.save(engine.constants.least);
         if (context.first) record.prevGlobal = record.world();
     }
@@ -4489,6 +4519,7 @@ struct PointCloud : Step {
     void link(Engine& engine) override {
         engine.cloud = true;
         engine.cloud_local = local;
+        engine.cloud_step = this;
     }
 };
 
@@ -11479,6 +11510,8 @@ PyObject* motion_record(Motion* self, PyObject* args) {
     for (const auto& [name, value] : flags) ok = ok && put(out, name, PyBool_FromLong(value));
     for (const auto& [name, value] : vectors) ok = ok && put(out, name, floats_of(*value));
     for (const auto& [name, value] : scalars) ok = ok && put(out, name, PyFloat_FromDouble(value));
+    if (!self->engine->point_indices.empty() && self->engine->point_indices[(size_t)slot] != SIZE_MAX)
+        ok = ok && put(out, "pointIndex", PyLong_FromSize_t(self->engine->point_indices[(size_t)slot]));
     if (ok) return out;
     Py_DECREF(out);
     return nullptr;
@@ -13675,6 +13708,29 @@ PyObject* motion_ground(Motion* self, PyObject* args) {
     Py_RETURN_NONE;
 }
 
+PyObject* motion_point_cloud(Motion* self, PyObject* args) {
+    PyObject *current, *previous;
+    static_assert(sizeof(Mat) == 64);
+    if (!PyArg_ParseTuple(args, "SS", &current, &previous)) return nullptr;
+    if (PyBytes_GET_SIZE(current) % 64 || PyBytes_GET_SIZE(previous) % 64) {
+        PyErr_SetString(PyExc_ValueError, "expected packed 4x4 point matrices");
+        return nullptr;
+    }
+    return guarded(self->error, [&]() -> PyObject* {
+        Engine& engine = *self->engine;
+        const auto copy = [](std::vector<Mat>& target, PyObject* raw) {
+            const size_t bytes = (size_t)PyBytes_GET_SIZE(raw);
+            target.resize(bytes / 64);
+            if (bytes) std::memcpy(target.data(), PyBytes_AS_STRING(raw), bytes);
+        };
+        engine.point_indices.resize(engine.records.size(), SIZE_MAX);
+        copy(engine.points, current);
+        if (current == previous) engine.previous_points.clear();
+        else copy(engine.previous_points, previous);
+        Py_RETURN_NONE;
+    });
+}
+
 PyObject* motion_length(Motion* self, PyObject* args) {
     Py_ssize_t index;
     if (!PyArg_ParseTuple(args, "n", &index)) return nullptr;
@@ -13710,6 +13766,7 @@ PyObject* motion_hits(Motion* self, PyObject* args) {
 }
 
 PyMethodDef motion_methods[] = {
+    {"point_cloud", (PyCFunction)motion_point_cloud, METH_VARARGS, nullptr},
     {"update", (PyCFunction)motion_update, METH_VARARGS, nullptr},
     {"run", (PyCFunction)motion_run, METH_VARARGS, nullptr},
     {"end", (PyCFunction)motion_end, METH_VARARGS, nullptr},
@@ -14819,6 +14876,7 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     PyObject* module = PyModule_Create(&module_def);
     if (!module) return nullptr;
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
+        PyModule_AddIntConstant(module, "POINT_CLOUD", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
         PyModule_AddIntConstant(module, "RIBBON_UPDATES", 1) < 0 ||
         PyModule_AddIntConstant(module, "PARTICLE_GRID", 1) < 0) {

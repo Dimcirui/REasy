@@ -14,6 +14,7 @@ class Spawn(Pairs):
     def __init__(self, fields: dict, rules: dict, options: dict, seeds: Seeds, externs: dict | None = None,
                  fixed: bool = False, formulas: Formulas | None = None, cloud: bool = False):
         self.fields, self.rules, self.options, self.seeds, self.cloud = fields, rules, options, seeds, cloud
+        self.points, self.point_frame, self.point_count = None, 0, 0
         self.externs, self.formulas, self.ratio = externs or {}, formulas, None
         self.fixed = fixed and "resync" in rules and not options["LegacyFixRandomGeneration"]
         self.bursts, self.intervals, self.delays = (self.words(name) for name in ("burst", "interval", "delay"))
@@ -139,7 +140,7 @@ class Spawn(Pairs):
         if held:
             return self.count, held, raised
         if self.cloud:
-            self.bursts = [0, 0]
+            self.bursts = [self.point_count, self.point_count]
         count, held, again = self.step(first or raised, frames, delta, stop, pause)
         return count, held, raised or again
 

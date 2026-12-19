@@ -47,6 +47,11 @@ def unbuilt(items: dict[str, dict], staged, playback: dict, tables: dict) -> lis
     skipped = {*rules["apart"], *rules["unrun"], *rules["scene"], *playback["draws"]["gpu"], *shadowed}
     found = [name for name in items if name not in rules["steps"] and name not in rules["types"]
              and name not in skipped and name not in rules["faults"]]
+    if ("PointCloudEmitter" in items and "point_clouds" in playback
+            and playback["point_clouds"].lookup(items["PointCloudEmitter"]) is not None
+            and not any(name in items for name in playback["draws"]["gpu"])
+            and not getattr(fastparticles, "POINT_CLOUD", False)):
+        found.append("PointCloudEmitter: rebuild fastparticles for CPU point transforms")
     found += [f"{name}: {reason}" for name, reason in rules["faults"].items() if name in items and name not in shadowed
               and rules["steps"].get(name, {}).get("transform") not in items]
     found += [rule["refused"] for name, rule in rules["steps"].items() if "refused" in rule and name in items

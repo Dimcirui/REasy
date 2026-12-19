@@ -266,12 +266,14 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
         previous_solid = state.solid
         previous_cast = panel.cast_override
         previous_parts = state.enabled_parts
+        previous_clouds = state.point_clouds
         old = state.wind, state.mirror, state.world, state.owner, stage.only, stage.hide_helpers, panel.action_override
         hidden = stage.view.hidden_keys
         try:
             panel.action_override = overrides
             panel.cast_override = owner_inputs(state.library, setup["owner"], setup.get("owner_mesh"), setup.get("joints"))
             state.enabled_parts = setup.get("enabled_parts")
+            state.point_clouds = setup.get("point_clouds")
             if depth is not None:
                 depth.setChecked(ground_depth)
             stage.checkerboard = checkerboard
@@ -296,6 +298,7 @@ def rendered(session, held, frames: list[int], out: str, size: tuple, yaw, pitch
             state.solid = previous_solid
             panel.cast_override = previous_cast
             state.enabled_parts = previous_parts
+            state.point_clouds = previous_clouds
             stage.marking.setChecked(marking)
             stage.view.set_hidden_keys(hidden)
             state.wind, state.mirror, state.world, state.owner, previous_only, stage.hide_helpers, panel.action_override = old

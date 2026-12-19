@@ -192,6 +192,9 @@ def limits(items: dict[str, dict], rules: dict, field: str | None = None, flat: 
             continue
         if rule.get("held") and not holds(items, rules):
             continue
+        if (rule["why"] == "cloud" and "point_clouds" in rules
+                and rules["point_clouds"].lookup(items[rule["item"]]) is not None):
+            continue
         if "member" in rule and "range" not in rule and not any(member(items[rule["item"]], rule["member"])):
             continue
         if "range" in rule:
@@ -329,7 +332,7 @@ class Timeline:
                  joints=None, resources=None, mirror: bool = False, world: float | None = None, solid=None,
                  packs=None, view=None, mesh=None, early: tuple | None = None, observe=None, wind=(0.0, 0.0, 0.0),
                  mesh_timer="emitter", prepared=None, stable_slots=False, collision_stencil=0, fluid_inputs=None,
-                 enabled_parts=None):
+                 enabled_parts=None, point_clouds=None):
         """``early`` gets the first frames drawn (see ``drawn_so_far``).
 
         ``prepared(play)`` runs once before the first tick, e.g. to capture GPU slot indices.
@@ -340,6 +343,8 @@ class Timeline:
             rules = rules | {"formula": rules["formula"] | {"mesh_timer": mesh_timer}}
         if enabled_parts is not None:
             rules = rules | {"enabled_parts": enabled_parts}
+        if point_clouds is not None:
+            rules = rules | {"point_clouds": point_clouds}
         if device is not None and motion is not None and motion.get("borrower") == 5571972:
             # Real source particle data lets SpawnListener handle collision,
             # timing and moving-source limits that the counter model cannot.

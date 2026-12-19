@@ -36,6 +36,9 @@ _SCENE = {"type": "object", "additionalProperties": False, "properties": {
                   "description": "Static world-space Wilds collision triangles, three XYZ points each. "
                                  "Used for CPU solid tests and DepthOperator. No visible mesh."},
     "mirror": {"type": "boolean"},
+    "point_clouds": {"type": "object", "additionalProperties": {"type": ["array", "object"]},
+                     "description": "Wilds PointCloudEmitter. Map list IDs to arrays of world XYZ points or "
+                                    "4x4 row transforms, optionally keyed by frame (stepped). [] clears a list."},
     "enabled_parts": {"type": ["array", "object"],
                       "description": "For syncEmissionWithPartsEnabled on owner_mesh. IDs of emitting parts, "
                                      "or frame -> ID list (null restores all). Empty list suppresses new births."},

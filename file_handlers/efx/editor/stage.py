@@ -225,6 +225,7 @@ class StagePanel(QWidget):
         if effect.version == 5571972:
             menu.addAction(self.tr("Emitter mesh…"), self._surface)
             menu.addAction(self.tr("Enabled mesh parts…"), self._parts)
+            menu.addAction(self.tr("Point clouds…"), self._clouds)
         if shared_target(effect) and any(it.type == SIMULATOR for row in effect.emitters for it in row.items):
             menu.addAction(self.tr("Fluid sources…"), self._fluid_sources)
         menu.addSection(self.tr("Comparison"))
@@ -295,6 +296,25 @@ class StagePanel(QWidget):
             try:
                 self.state.enabled_parts = PartKeys(json.loads(text)) if text.strip() else None
             except ValueError as error:
+                self.state.refused.emit(str(error))
+                return
+            self.state.staging.emit()
+
+    def _clouds(self):
+        from ..playback.cloud import PointClouds, list_id
+        ids = sorted({list_id(it.fields) for row in self.state.document.effect.emitters
+                      for it in row.items if it.type == "PointCloudEmitter"})
+        current = self.state.point_clouds
+        text, ok = QInputDialog.getMultiLineText(
+            self, self.tr("Point clouds"),
+            self.tr("Point list IDs in this file\n{0}\n\nMap IDs to world positions or 4×4 row transforms.\n"
+                    'Example with frame keys   {{"0":{{"0":[[1,0,0]],"10":[]}}}}\n'
+                    'Fixed points   {{"0":[[1,0,0],[2,0,0]]}}').format(", ".join(map(str, ids)) or "—"),
+            json.dumps(current.values) if current is not None else "")
+        if ok:
+            try:
+                self.state.point_clouds = PointClouds(json.loads(text)) if text.strip() else None
+            except (ValueError, TypeError, OverflowError) as error:
                 self.state.refused.emit(str(error))
                 return
             self.state.staging.emit()

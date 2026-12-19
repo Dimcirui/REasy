@@ -160,6 +160,9 @@ class Emitter:
         self.spawn = (Spawn(spawn, rules["spawn"], options, self.seeds, externs, self.fixed, solved.get(ITEMS[0]),
                             cloud is not None and cloud[0] in items and bool(member(items[cloud[0]], cloud[1])))
                       if spawn is not None else None)
+        self.point_data = (None, None)
+        if "PointCloudEmitter" in items and self.spawn is not None and "point_clouds" in rules:
+            self.spawn.points = rules["point_clouds"].lookup(items["PointCloudEmitter"])
         listening = "listener" in rules and rules["listener"]["item"] in items
         reacting = listening and "reaction" in rules["listener"]
         heard = listening and rules["listener"]["item"] not in self.after
@@ -224,6 +227,15 @@ class Emitter:
         self.slotless, self.lasting = not slots(items, rules), any(name in items for name in rules["draws"]["lasting"])
         self._fitted(items, rules, motion, tables, readings, setup, uvs, started, flat, seen, referenced,
                      patterns, solved)
+
+    def cloud_at(self, now):
+        self.spawn.point_frame = now
+        current, previous = self.spawn.points.at(now)
+        self.spawn.point_count = len(current) // 64
+        if self.gpu is None and self.motion is not None and (
+                current is not self.point_data[0] or previous is not self.point_data[1]):
+            self.motion.engine.point_cloud(current, previous)
+            self.point_data = current, previous
 
     def _seeded(self, items: dict[str, dict], rules: dict, source: Generator, player: int, values: dict | None,
                 index: int, lanes: dict | None, fixed: dict | None, capacity: int) -> tuple:
@@ -310,6 +322,8 @@ class Emitter:
             else motion.device.missing(self.item_buffer)
         self.device = None if packing is None or programs or self.unfound else motion.device.run(self.item_buffer)
         self.approximations = [] if self.materials is None else list(self.materials.approximations)
+        if self.spawn is not None and self.spawn.points is not None and not gpu:
+            self.approximations.append("PointCloudEmitter: estimated CPU point selection and transform from GPU")
         if self.layout_note is not None:
             self.approximations.append(self.layout_note)
         if self.motion is not None and self.motion.single_stretch:

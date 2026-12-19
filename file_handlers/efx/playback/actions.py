@@ -142,6 +142,8 @@ class EffectRun:
         lives = []
         for run in self.runs:
             run.emitter.owner, run.emitter.joints = self.owner, tick.joints
+            if run.emitter.spawn is not None and run.emitter.spawn.points is not None:
+                run.emitter.cloud_at(tick.now)
             if run.emitter.part_keys is not None:
                 run.emitter.part_enabled = run.emitter.part_keys(tick.now, run.emitter.item_buffer.contoured.part_id)
             lives.append(run.update(tick, muted))

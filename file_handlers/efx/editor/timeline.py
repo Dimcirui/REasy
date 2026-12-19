@@ -726,6 +726,7 @@ class TimelinePanel(QWidget):
             world=self.state.world, solid=self.state.solid, wind=self.state.wind, mesh_timer=self.state.mesh_timer,
             stable_slots=self.state.stable_slots, collision_stencil=self.state.collision_stencil,
             enabled_parts=self.state.enabled_parts if staged else None,
+            point_clouds=self.state.point_clouds if staged else None,
             fluid_sources=self.state.fluid_sources if staged else (),
             packs=library.packs(motion["draw"]) if motion is not None and "draw" in motion else None,
             view=self.state.view if staged else None,
