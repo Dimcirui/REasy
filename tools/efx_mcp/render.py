@@ -331,7 +331,10 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
         preview = _current(app, stage, panel)
         timeline = stage.shown()
         frame_state = preview._frame
-        reasons = [part for part in frame_state.effects_refused.split("; ") if part]
+        # Stage can refuse a resource while gathering the scene or during a draw.
+        # Both are independent of the per-object failures reported on the frame.
+        reasons = list(dict.fromkeys(part for source in (preview._scene, frame_state) if source is not None
+                                     for part in source.effects_refused.split("; ") if part))
         refused.update(dict.fromkeys(reasons))
         box = _read(app, preview)
         if not box or isinstance(box[0], Exception) or box[0] is None:

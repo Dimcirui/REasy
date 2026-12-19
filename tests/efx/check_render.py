@@ -106,6 +106,27 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(image["pixels"]["pixels_changed"] > 0, visible)
         self.assertEqual(write_effect(self.session.documents["x"].document.effect), source)
 
+    def test_flow_disables_cutout(self):
+        from file_handlers.efx.motion.rules import motion_rules
+        from tools.efx_mcp.metrics import timeline
+        from tools.efx_mcp.scene import inputs
+
+        self.stock.load(self.stock.named("11_hit_elem_stun"))
+        held = self.session.documents["x"]
+        made = timeline(held.document, self.session._host(held), 4, 0, packs=True, **inputs(5571972)[0])
+        motion = next(run.emitter.motion for run in made.effect_run.runs if run.track.index == 1)
+        self.assertTrue(motion.constant.uvs.header.attributes & 1)
+        self.assertFalse(motion.cutting)
+        draw = next(draw for draw in made.draws[3] if draw.track == 1)
+        self.assertEqual(draw.vertices, 4)
+        self.assertFalse(draw.cutouts)
+        self.assertEqual(next(row[3][0] for row in motion.columns if row[0] == "uv"), 1)
+        dd2 = motion_rules(5965310)["vertex"]["columns"]["UVSequence"]
+        self.assertIn("uv_cutout", str(dd2["forms"]))
+        result = self.render(1, [3, 16], fit="all", yaw=20, pitch=-30)
+        for image in result["images"]:
+            self.assertGreater(image["pixels"]["pixels_changed"], 0)
+
     def test_ground_projection(self):
         import numpy as np
         from file_handlers.mesh.lit_preview import free_camera

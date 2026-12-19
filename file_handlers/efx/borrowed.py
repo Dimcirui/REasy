@@ -116,6 +116,11 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         if version == 5571972:
             _wilds_forward(rules["draw"])
             rules["draw"]["texture"]["flow"] = ("FlowMap", "texture", "FlowMapTex")
+            # A cutout-capable UVS can still use the quad program (e.g. FlowMap).
+            # Its vertex shader fetches two extra pairs of half2s after the UV
+            # header. Use the same decision as the vertex count and cutout table.
+            uv_forms = rules["vertex"]["columns"]["UVSequence"]["forms"]
+            next(form for form in uv_forms if form[1] == 0)[0] = rules["draw"]["cut"]
             if has_cpu_wind():
                 item = "PtVortexelWind"
                 rules["apart"].remove(item)

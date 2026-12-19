@@ -163,3 +163,9 @@ Wilds CPU 粒子沿用 DD2 的 `flowStrength` 和 `flowPhase` 顶点列。现在
 负的 `ShaderSettings.softParticleDist` 会把一部分粒子限制在场景表面附近。只在模拟时设置地面高度，离屏画面仍可能只有背景。Wilds Stage 的 `Ground` 旁新增 `Depth`。打开后，渲染器在背景与透明粒子之间把同一水平面的相机深度写入深度缓冲。使用当前帧的视图投影求交，保留更近的实物。平面无颜色、法线、阴影或材质，不替代关卡。它可能遮住地下粒子，默认关闭。
 
 `efx_render` 对照用 `11_it10_002`、`only=[1]`、`frames=[3,9,16]`、`size=[640,360]`、`fit="all"`、`pitch=-30`、`yaw=20`。`scene={"ground":0}` 时将参数 `ground_depth` 由 false 改为 true。第 9 帧从背景变为水花，改为 `scene={"ground":-20}` 应回到背景。`ground=null` 表示没有地面，不能启用深度。这个选项只影响透明层渲染，模拟中的地面由 `scene.ground` 单独决定。
+
+## UVSequence 与裁切
+
+Wilds 有些 UVS 在资源头声明有裁切轮廓，但发射器实际选择四边形。如 `FlowMap` 置 fc 的第 16 位，`ProceduralDistortion` 置第 4 位，这两种情况下 UVSequence 绑定会关闭 f8 的第 25 位。原来的列打包仍可能只分配 4 字节。`Billboard3DAcFmDefault` 的顶点程序在 UV 头之后还读取两对坐标和两对 UV 矩形数据。现在非混帧列与绘制顶点数、轮廓表共同读取最终 f8 位，四边形 20 字节，裁切 4 字节，混帧维持 28 字节。DD2 规则未改。
+
+固定 `fit="all"`、640×360、yaw 20、pitch −30、帧 3/9/16，`11_hit_elem_stun` 第 1 号、`11_it05_ss` 第 3 号和 `11_it13_903` 第 4 号均从全背景恢复可见。`test_flow_disables_cutout` 检查资源特性、实际列类型、顶点数和画面。MCP 诊断同时收集场景准备阶段和帧提交阶段的 `not_drawn`。`failures` 是另一组按对象报告的错误。
