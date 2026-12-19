@@ -51,11 +51,18 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(inputs(5571972)[0]["mesh_timer"], "emitter")
 
     def test_fluid_scope(self):
+        import fastparticles
         for stem, index, reason in (("11_em0159_00_001", 5, "motion blur requires fluid velocity"),
                                     ("11_pl_pfluid_000", 1, "shared render target")):
             self.stock.load(self.stock.named(stem))
             row = self.play(index, check_draws=True)
-            self.assertIn(f"FluidParticle2DSimulator: {reason}", row["status"]["not_built"])
+            if getattr(fastparticles, "PARTICLE_GRID", False):
+                self.assertFalse(row["status"]["not_built"])
+                self.assertTrue(any(reason.split()[0] in text for text in row["status"]["approximations"]))
+                self.assertEqual("FluidParticle2DSimulator: no GPU producer" in row["status"]["scene_missing"],
+                                 index == 1)
+            else:
+                self.assertIn(f"FluidParticle2DSimulator: {reason}", row["status"]["not_built"])
 
     def test_scene(self):
         self.stock.load(self.stock.named("11_it00_907"))

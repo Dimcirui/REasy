@@ -7276,11 +7276,16 @@ struct FluidParticles : Step {
     std::string family;
     int64_t order;
     bool unturned, roll, seen = false;
+    bool grid, reset = true;
+    std::array<float, 14> plane{};
 
     FluidParticles(const Values& values, const Values& extras)
         : columns((float)(uint32_t)values.integer("columns")), rows((float)(uint32_t)values.integer("rows")),
           family(extras.text("family")), order(extras.integer("order")), unturned(extras.on("unturned")),
-          roll(extras.on("roll")) {
+          roll(extras.on("roll")), grid(PyDict_GetItemString(extras.dict, "grid") && extras.on("grid")) {
+        // Wilds' GPU pass consumes this step's snapped plane and supplies
+        // its own density/velocity targets. Keep the DD2 guards otherwise.
+        if (grid) return;
         if (extras.on("targets"))
             throw Fault{"a FluidParticle2DSimulator with a render target shares it with the game's other fluid "
                         "effects, which REasy does not run"};
@@ -7293,6 +7298,7 @@ struct FluidParticles : Step {
     }
     void update(Engine&, Context& context, PyObject*) override {
         if (context.first) seen = false;
+        reset = !seen;
     }
     std::array<Vec, 3> frame(const Engine& engine, const Record& record, const Context& context) const {
         if (family == "polygon") {
@@ -7318,7 +7324,7 @@ struct FluidParticles : Step {
         const float m1 = sy * (cz * sx) - cy * sz, n1 = sy * sz + cz * (cy * sx);
         return {Vec{k * b + n1 * sx, n1 * f - k * m1, m1 * -sx - f * b}, Vec{m1, b, n1}, Vec{f, -sx, k}};
     }
-    void particle(Engine& engine, Record& record, size_t, Context& context) override {
+    void particle(Engine& engine, Record& record, size_t slot, Context& context) override {
         if (!record.alive || family.empty()) return;
         const auto [r0, r1, r2] = frame(engine, record, context);
         float wide = record.sizeScalar * record.size[0] * record.sizeFix[0];
@@ -7341,7 +7347,18 @@ struct FluidParticles : Step {
             record.positionOffset[2] = (w[2] - l[2]) + record.positionOffset[2];
             record.usePositionOffset = true;
         }
+        if (grid && !slot) {
+            const Vec origin = record.world();
+            plane = {origin[0], origin[1], origin[2], wide, high,
+                     r0[0], r0[1], r0[2], r1[0], r1[1], r1[2], r2[0], r2[1], r2[2]};
+        }
         seen = true;
+    }
+    std::vector<uint32_t> held(size_t) const override {
+        if (!grid || !seen) return {};
+        std::vector<uint32_t> out{(uint32_t)reset};
+        for (const float lane : plane) out.push_back(raw(lane));
+        return out;
     }
 };
 
@@ -14803,7 +14820,8 @@ PyMODINIT_FUNC PyInit_fastparticles() {
     if (!module) return nullptr;
     if (PyModule_AddIntConstant(module, "VORTEXEL_WIND", 1) < 0 ||
         PyModule_AddIntConstant(module, "BOLT_FILTER", 1) < 0 ||
-        PyModule_AddIntConstant(module, "RIBBON_UPDATES", 1) < 0) {
+        PyModule_AddIntConstant(module, "RIBBON_UPDATES", 1) < 0 ||
+        PyModule_AddIntConstant(module, "PARTICLE_GRID", 1) < 0) {
         Py_DECREF(module);
         return nullptr;
     }

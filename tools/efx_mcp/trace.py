@@ -104,8 +104,52 @@ def read_constants(emitter, draws, selected):
     return {}
 
 
+def grid_stats(data, width, channels, dtype):
+    values = np.frombuffer(data, dtype).reshape(-1, width, channels).astype(np.float32)
+    amount = np.hypot(values[..., 0], values[..., 1]) if channels == 2 else values[..., 0]
+    invalid = ~np.isfinite(amount)
+    amount[invalid] = 0.
+    y, x = np.unravel_index(np.abs(amount).argmax(), amount.shape)
+    return dict(size=[width, len(values)], nonzero=int(np.count_nonzero(amount)), invalid=int(invalid.sum()),
+                peak=float(amount[y, x]), peak_xy=[int(x), int(y)] if amount[y, x] else None,
+                sum=float(amount.sum(dtype=np.float64)))
+
+
+class GridTrace:
+    """Read only the requested frames. The renderer can run on a different D3D scene."""
+
+    def __init__(self, record, device):
+        from file_handlers.efx.motion.particle_fluid import ParticleGridRun
+        # No CPU FluidEmitter2D rows, renderer textures or environment inputs.
+        self.grid = ParticleGridRun(record, device, lambda name, layout, clock: bytes(layout.byte_size))
+        self.record, self.cursor, self.last = record, 0, None
+
+    def sample(self, count):
+        if count == self.cursor:
+            return self.last
+        g = self.grid
+        for tick in self.record.inputs[self.cursor:count]:
+            g.update(tick, {})
+        self.cursor = count
+        names = {"density": ("density", g.sizes["visual"][0], 1, np.float16),
+                 "velocity": ("velocity", g.sizes["grid"][0], 2, np.float16),
+                 "source": ("source_density", g.upres[0], 1, np.float32),
+                 "velocity_source": ("source_velocity", g.resolution[0], 2, np.float32),
+                 "field": ("source_pressure", g.resolution[0], 1, np.float32)}
+        if g.obstacle:
+            g.textures["external_obstacle"] = g.obstacle
+            names["external_obstacle"] = ("obstacle", g.sizes["grid"][0], 1, np.float32)
+        maps = g.flush(tuple(names))
+        details = {name: grid_stats(data, *spec) for (name, *spec), data in zip(names.values(), maps)}
+        current = self.record.inputs[count - 1]
+        self.last = dict(tick=count - 1, center=current.plane[:3], extent=current.plane[3:5],
+                         sources=[source.index for source in current.sources], **details)
+        return self.last
+
+
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
-           actions=None, check_draws=True, materials=False, statistics=False, ribbons=False, constants=None):
+           actions=None, check_draws=True, materials=False, statistics=False, ribbons=False, constants=None,
+           fluid=False):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
@@ -116,6 +160,8 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         raise AgentError("constants must be a list of member names or ['*']")
     if constants and not check_draws:
         raise AgentError("constants require check_draws")
+    if fluid and not check_draws:
+        raise AgentError("fluid requires check_draws")
     slots = list(dict.fromkeys(slots)) if slots is not None else None
     fields = CPU if fields is None else fields
     setup, environment = inputs(document.effect.version, scene)
@@ -198,6 +244,14 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     made = timeline(document, host, frames[-1] + 1, sample, actions, packs=check_draws, observe=record,
                     prepared=prepare, **setup)
     track = next(t for t in made.tracks if t.index == index)
+    grid = None
+    if fluid:
+        from file_handlers.efx.motion.particle_fluid import ParticleGrid
+        if not isinstance(getattr(getattr(emitter, "motion", None), "fluid", None), ParticleGrid):
+            raise AgentError("fluid requires a Wilds FluidParticle2DSimulator and rebuilt fastparticles")
+        if made.motion.view is None or made.motion.device is None:
+            raise AgentError("fluid needs a preview camera and shader packs")
+        grid = GridTrace(emitter.motion.fluid, made.motion.device)
     if emitter is not None and emitter.device is not None:
         emitter.device.capture = None
         emitter.device.mesh_capture = None
@@ -251,6 +305,11 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
                                                            ("mesh", made.mesh_draws))
                      for draw in groups[now] if draw.top_index == index]
             row["draws"] = [draw_record(draw, family) for draw, family in draws]
+            if grid is not None:
+                for draw, family in draws:
+                    if family == "particles" and draw.fluid and draw.fluid[0] is grid.record:
+                        row["fluid"] = grid.sample(draw.fluid[1])
+                        break
             if constants and emitter is not None:
                 row.update(read_constants(emitter, draws, set(constants)))
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,

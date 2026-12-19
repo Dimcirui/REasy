@@ -342,6 +342,9 @@ class Emitter:
             elif matches(draw["early_ribbon"], {}, self.motion.words):
                 self.approximations.append("drawGBuffer: blended ribbon drawn early in forward pass")
         if packing and packing.get("borrower") == 5571972:
+            if self.device is not None and "FluidParticleEmitter" in items and packing["device"].get("stable_slots"):
+                self.device.fluid_slots = []
+                self.approximations.append("FluidParticleEmitter: resolve overlapping writes in ascending slot order")
             if self.device is not None and "DepthOperator" in items:
                 value = packing["device"]["depth"]["surface"]
                 self.approximations.append(f"DepthOperator: preview depth with uniform collision stencil {value}")

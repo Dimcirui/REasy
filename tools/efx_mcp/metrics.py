@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-ACTIONS = ("start", "pause_start", "step", "finish", "kill")
+ACTIONS = ("start", "pause_start", "pause", "resume", "step", "finish", "kill")
 
 
 def player_actions(actions):

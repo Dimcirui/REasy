@@ -94,7 +94,7 @@ def _changes(before, after, epsilon):
         if key not in signals or item.get("max_delta", math.inf) > signals[key].get("max_delta", math.inf):
             signals[key] = item
 
-    for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss"):
+    for key in ("ended", "active", "count", "stats", "transform", "material", "trigger", "listener", "hqss", "fluid"):
         collect(key, before.get(key), after.get(key))
     if "constants" in before and "constants" in after:
         left, right = before["constants"], after["constants"]
@@ -126,7 +126,7 @@ def _save(directory, filename, data):
 
 def compared(session, name, which, frames, variants, sample=0, scene=None, actions=None, repeat=True,
              out=None, render=None, slots=None, limit=4, epsilon=1e-6, pixel_tolerance=0, constants=None,
-             ribbons=False):
+             ribbons=False, fluid=False):
     frames = frame_numbers(frames)
     if not variants or not isinstance(variants, list):
         raise AgentError("provide at least one variant")
@@ -157,6 +157,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
         report["constants"] = constants
     if ribbons:
         report["ribbons"] = True
+    if fluid:
+        report["fluid"] = True
     baseline, original_images, noise, control = {}, {}, {}, {}
     for folder, variant in runs:
         with scratch(session, name) as key:
@@ -182,13 +184,14 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
                 row["not_drawn"] = result["not_drawn"]
             trace = session.trace(key, index, frames, sample=sample, scene=environment, actions=actions,
                                   slots=slots, limit=limit, fields=["*"], materials=True, statistics=True,
-                                  constants=constants, ribbons=ribbons)
+                                  constants=constants, ribbons=ribbons, fluid=fluid)
             if directory:
                 row["trace"] = _save(destination, "trace.json", trace)
             row.update(status=trace["status"], scene=trace["scene"])
             for current in trace["samples"]:
                 at = current["frame"]
-                entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener", "hqss")
+                entry = {k: current[k] for k in ("frame", "ended", "active", "count", "stats", "trigger", "listener",
+                                                 "hqss", "fluid")
                          if k in current}
                 entry["draws"] = len(current.get("draws", ()))
                 if "constant_source" in current:

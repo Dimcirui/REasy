@@ -9,6 +9,7 @@ from ..playback.formula import Solver, Variable, passes
 from ..schema import name_hash
 from .constant import Constant
 from .fluid import FluidParticles, FluidRecord
+lazy from .particle_fluid import ParticleGrid, grid_problem
 from .node import texture_inputs
 from .plan import F, Instance, flat, members, resolved, zeros
 from .vertex import columns, unported, uv_words
@@ -131,10 +132,17 @@ class Motion:
         self.computed: list[bool] | None = None
         self.unbuilt = unbuilt(items, staged, playback, tables) + [
             f"{name}: {reason}" for name, reason in staged.rules["bound"]["items"].items() if name in setup["bound"]]
-        # fastparticles cannot model shared render targets or the simulation's
-        # velocity texture. Isolate these restrictions to the owning track.
+        self.grid_target = None
         for name in items:
             if (rule := rules["steps"].get(name)) and rule["model"] == "fluid_particles":
+                target = setup["rooted"].get("FluidParticleEmitterTarget")
+                if (rules.get("borrower") == 5571972 and target and target["valid"]
+                        and getattr(fastparticles, "PARTICLE_GRID", False)):
+                    self.grid_target = target
+                    if problem := grid_problem(target, items[name]):
+                        self.unbuilt.append(f"{name}: {problem}")
+                    continue
+                # Older extensions still lack the snapped plane and velocity.
                 fields = rule["members"]
                 if items[name][fields["threshold"]] != 0 or items[name][fields["iterations"]] > 1:
                     self.unbuilt.append(f"{name}: motion blur requires fluid velocity")
@@ -377,7 +385,11 @@ class Motion:
             extras = {key: (int(held == family and self.constant.items[item][member]),)
                       for key, (held, item, member) in rule["frames"].items()} | {
                 "family": (family,), "targets": (any(self.constant.inputs[name] for name in rule["targets"]),)}
-            self.fluid = FluidParticles(staged.gpu["fluid"], fields)
+            if self.grid_target is not None:
+                extras["grid"] = (True,)
+                self.fluid = ParticleGrid(staged, fields, self.keys.index(key), self.grid_target)
+            else:
+                self.fluid = FluidParticles(staged.gpu["fluid"], fields)
             self.rect = rule["rect"] if family else None
         elif rule["model"] == "recolor":
             extras = {"locked": (rule["clip"] in steps,)}

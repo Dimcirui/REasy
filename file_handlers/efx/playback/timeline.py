@@ -18,6 +18,7 @@ lazy from ..motion.capture import NONE, locus, resolved, shot
 lazy from ..motion.draws import construct_mesh, frame_draws
 lazy from ..motion.engine import unbuilt
 lazy from ..motion.fluid import FluidRecord
+lazy from ..motion.particle_fluid import ParticleGrid
 lazy from ..motion.rules import Staged
 lazy from ..motion.words import resources_loaded
 from .actions import IDLE, KILL, START, STOP, Branch, Collider, EffectRun, EmitterRun, Launcher, Tick, holds
@@ -302,17 +303,19 @@ def walk(play: EffectRun):
                 yield from walk(nested)
 
 
-def fluids(play: EffectRun, camera: tuple) -> None:
+def fluids(play: EffectRun, camera: tuple, paused=False) -> None:
     motions = [(run, run.emitter.motion) for run in play.runs if run.emitter.motion is not None]
     rows = b"".join(motion.engine.fluid_rows(motion.source, run.track.index) for run, motion in motions
                     if motion.source is not None)
     for run, motion in motions:
         if isinstance(motion.fluid, FluidRecord):
             motion.fluid.record(motion.engine, rows, camera, run.emitter.stepped)
+        elif not paused and isinstance(motion.fluid, ParticleGrid):
+            motion.fluid.record(run.emitter, play.runs)
     for run in play.runs:
         for launcher in (held for held in (run.launcher, run.brancher, run.collider) if held is not None):
             for nested in (play for instance in launcher.pool for play in instance.plays):
-                fluids(nested, camera)
+                fluids(nested, camera, paused)
 
 
 class Timeline:
@@ -368,7 +371,7 @@ class Timeline:
                 self.shots.append(shot(walk(play)))
                 if packs is not None:
                     if self.motion.camera is not None:
-                        fluids(play, self.motion.camera)
+                        fluids(play, self.motion.camera, self.pausing)
                     drawn, gpus, meshes = frame_draws(walk(play), packs, refused, emitters, now)
                     self.draws.append(drawn)
                     self.gpu_draws.append(gpus)
@@ -656,6 +659,10 @@ class Timeline:
             if run.emitter.reaction is not None and (target := self.heard(
                     {item.type: item.fields for item in run.track.container.items}, shown)) is not None:
                 run.emitter.reaction.bind(runs[found[target.index]].emitter, target.index < run.track.index)
+        for run in runs:
+            motion = run.emitter.motion
+            if motion is not None and isinstance(motion.fluid, ParticleGrid):
+                motion.fluid.describe(run.emitter, runs)
         return EffectRun(runs, file)
 
     def _device_covers(self, track: Track) -> bool:

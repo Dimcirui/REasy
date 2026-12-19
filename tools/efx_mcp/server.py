@@ -23,7 +23,8 @@ _ADDRESS = {
 _ITEM = {"type": ["integer", "string"],
          "description": "item type name (e.g. Spawn, Life, RgbCommon), its index, or Type#n for a repeated type"}
 _ACTIONS = {"type": "object", "additionalProperties": {"type": "string"},
-            "description": "frame -> start | pause_start | step | finish | kill; omitted = start at frame 0"}
+            "description": "frame -> start | pause_start | pause | resume | step | finish | kill. "
+                           "Starts at frame 0 by default."}
 _SCENE = {"type": "object", "additionalProperties": False, "properties": {
     "camera": {"type": ["object", "boolean", "null"],
                "description": "position [x,y,z], pitch, yaw (degrees), near, far, size [width,height]. "
@@ -153,6 +154,9 @@ TOOLS = {
                                                         "before renderer overrides. Requires check_draws."},
                            "ribbons": {"type": "boolean", "description": "Include native CPU ribbon, trail or lightning "
                                        "control points. Lightning branch triggers are included even when false."},
+                           "fluid": {"type": "boolean", "description": "Read Wilds FluidParticle2DSimulator fields "
+                                     "from the GPU, including upstream density, speed and pressure. Requires "
+                                     "check_draws and a camera."},
                            "check_draws": {"type": "boolean"}, "scene": _SCENE, "actions": _ACTIONS},
                           ["name", "container", "frames"])),
     "efx_simulate": ("simulate", "Play the effect offline as REasy's Stage does (MH Wilds through DD2's motion "
@@ -260,6 +264,7 @@ TOOLS["efx_compare"] = (
              "repeat": {"type": "boolean"}, "epsilon": {"type": "number", "minimum": 0},
              "constants": TOOLS["efx_trace"][2]["properties"]["constants"],
              "ribbons": TOOLS["efx_trace"][2]["properties"]["ribbons"],
+             "fluid": TOOLS["efx_trace"][2]["properties"]["fluid"],
              "pixel_tolerance": {"type": "integer", "minimum": 0, "maximum": 255},
              "slots": {"type": "array", "items": {"type": "integer", "minimum": 0}},
              "limit": {"type": "integer", "minimum": 1}, "out": {"type": "string"},

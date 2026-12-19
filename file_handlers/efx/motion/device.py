@@ -13,7 +13,7 @@ lazy from file_handlers.engine_math import crt
 lazy from file_handlers.mmtr.engine_buffers import camera_key, laid_out, scene_values
 lazy from file_handlers.mmtr.material_preview import (
     _RASTERIZER, _TRIANGLE_LIST, _UNBLENDED, RANGE_CBV, RANGE_SAMPLER, RANGE_SRV, RANGE_UAV, SHADER_VISIBILITY,
-    VIEW_DIMENSIONS)
+    VIEW_DIMENSIONS, _UAV_DIMENSIONS)
 lazy from file_handlers.mmtr.pretransform import SystemProgram
 lazy from file_handlers.mmtr.pretransform_passes import SystemPrograms
 lazy from file_handlers.mmtr.profiles.base import mmtr_profile_for_game
@@ -289,6 +289,8 @@ def bound_tables(programs, strides: dict, contract, bound: dict) -> list:
             out.append((RANGE_SRV, *place, VIEW_DIMENSIONS[resource.dimension], seen, ((0, *held),)))
         elif resource.register_class == "t":
             out.append((RANGE_SRV, *place, BUFFER, seen, ((0, 0, strides.get(resource.name, 0), held),)))
+        elif isinstance(held, tuple):
+            out.append((RANGE_UAV, *place, _UAV_DIMENSIONS[resource.dimension], seen, ((0, *held),)))
         else:
             out.append((RANGE_UAV, *place, BUFFER, seen, ((0, 0, strides.get(resource.name, 0), held),)))
     return out
@@ -374,6 +376,7 @@ class Run:
         self.steps, self.shots, self.spent, self.done = [], [], [], []
         self.capture = None
         self.mesh_capture = None
+        self.fluid_slots = None
         self.mesh_boxes, self.mesh_reads = {}, {}
         self.listener = None
         self.fetch = hqss.Fetch(self) if depth is not None and "@heap" in depth[1] else None
@@ -652,6 +655,10 @@ class Run:
             offset = np.frombuffer(data, np.float32, 3 * capacity,
                                    capacity * (rows["state"][1] + rows["position"][1])).reshape(-1, 3)
             live = state & mask == alive
+            if self.fluid_slots is not None:
+                # FluidParticleEmitterWrite checks only bit zero, including
+                # particles hidden from the regular GPU draw by bit 23.
+                self.fluid_slots.append(np.flatnonzero(state & 1).tolist())
             if i in self.mesh_reads:
                 masks.append((first + i, live))
             if self.capture is not None:

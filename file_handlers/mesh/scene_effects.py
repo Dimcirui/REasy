@@ -15,6 +15,7 @@ lazy from file_handlers.efx.motion.device import Device, Programs as MotionProgr
 lazy from file_handlers.efx.motion.draws import (flat_priority, flat_stretch, light_indices, ordered, ribbon_indices,
                                                     sort_priorities)
 lazy from file_handlers.efx.motion.fluid import FluidRecord, FluidRun
+lazy from file_handlers.efx.motion.particle_fluid import ParticleGrid, ParticleGridRun
 from file_handlers.mesh.scene_haze import HazeFrames
 lazy from file_handlers.mesh.scene_mesh_effects import master_document, master_program, material_surface, mesh_surface
 lazy from file_handlers.mmtr.engine_buffers import with_words
@@ -577,7 +578,8 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
 
     def _flowed(self) -> None:
         for kind, draw in self._current().items():
-            if draw.fluid is not None and isinstance(draw.fluid[0], FluidRecord):
+            if draw.fluid is not None and (isinstance(draw.fluid[0], FluidRecord)
+                                           or draw.fluid[1] and isinstance(draw.fluid[0], ParticleGrid)):
                 self._fluid(kind.number, draw)
 
     def _fluid(self, number: int, draw) -> FluidRun:
@@ -585,10 +587,12 @@ class EffectDraws(EffectPhase, LitFrames, HazeFrames):
         game = self.effects[number].source.game
         if id(record) not in self._fluids:
             device = Device(game, self.effects[number].source.resolve, resident=self.lit.device)
-            self._fluids[id(record)] = [FluidRun(
+            def engine(name, layout, clock):
+                return self.lit.engine_block(name, layout, clock_words(clock, name, layout))
+            run = ParticleGridRun(record, device, engine) if isinstance(record, ParticleGrid) else FluidRun(
                 self.lit.device.scene, MotionPrograms(game, device.load), record.rules, record.args,
-                partial(self._viewed, device), lambda name, layout, clock: self.lit.engine_block(
-                    name, layout, clock_words(clock, name, layout))), 0, None, record]
+                partial(self._viewed, device), engine)
+            self._fluids[id(record)] = [run, 0, None, record]
         held = self._fluids[id(record)]
         run, done, clock = held[:3]
         if clock is None or count < done:

@@ -408,3 +408,28 @@ Stage 的 Fit 和 `efx_render` 的 `fit=all/frame` 使用原网格的包围盒�
 - `efx_trace` 第 63、64、65 帧各有 50 个粒子。本机每帧有 22 个查询。渲染调用使用独立相机，移除 `camera` 后设 yaw 0、pitch -35、640×360，第 20 帧有 2,302 个非背景像素。
 - `hqss.count` 是本帧查询数。`samples` 按提交顺序抽取前 `limit` 条，顺序可受并行调度影响，与粒子槽位无对应保证。结果包含从 0 起计的 `triangle`、`query`、`input`、返回的 `position`、重心 `weights` 和解码的 `normal`。初次投射用位置，已贴附后可直接查询上一帧的三个权重。回读在 Post 清除查询计数前复制，随普通帧批次取回，常规播放不读回。
 - `tests/efx/check_depth.py` 以 6 m/s 向下发射。模式 3 在 −0.25、0、0.2、0.45 米的地面均停在相应高度，取消地面或忽略表面后第 25 帧为 −0.75 米。斜面在第二个索引块，命中点满足 Y=0.25X+0.4，法向约 [−0.2425, 0.9701, 0]。第 11 帧的返回权重与第 12 帧的输入完全一致。
+
+## GPU 粒子写入二维流体
+
+需要重编 `fastparticles` 并确认 `fastparticles.PARTICLE_GRID == 1`。旧扩展仍用空密度图，保留共享目标和运动模糊的拒绝条件。DD2 的 `FluidSimulator2D` 仍用原先的 CPU 源路径。
+
+- Wilds 的 `FluidParticle2DSimulator` 从原生运动步骤取对齐网格的平面、方向和尺寸，按帧保存上游 GPU 发射器的回放位置。Solo 模拟器仍会收到未显示的 `FluidParticleEmitter`。暂停保持网格不变，MCP `actions` 也可用 `pause`、`step`、`resume`。
+- `FluidParticleEmitterWrite` 把粒子写到密度、速度、压力和世界位置纹理。`PostProcess2CS` 处理历史输入，平面移动时由 `CalcSourceId` 和 `Reproject` 重投影，目标分辨率不同时使用 `UpresCS`。深度来自预览相机和场景几何，Vortexel 障碍使用水平地面占据位。
+- `gridfluid2d.sdf.250206176` 负责平流、旋度、散度、Jacobi 迭代和投影。绘制读回求解后的密度和速度，颜色使用 EFX 自带色带。单帧时间按 `delta / (1/60)` 归一化。
+- 同一格子允许多个粒子覆盖。`scene.stable_slots=true` 下按槽位递增顺序写，避免同时写入的调度差异。会增加派发次数，默认关闭。相机和各轨共用一套预览场景。投影参数、源衰减顺序、格子平移和密度恢复系数仍为推断，未复现外部水场、网格风、运动模糊阈值和游戏里的共享纹理生命周期。
+
+`efx_trace`、`efx_compare` 的 `fluid=true` 需要相机和绘制检查。`source_density`、`source_velocity`、`source_pressure` 是注入端，`density` 和 `velocity` 是求解结果。速度按向量长度统计。返回非零格子数、峰值及坐标、总量和非有限格子数，按需读取 `obstacle`。`draw_checked` 只表示能建立命令，验证密度请用 `fluid`。
+
+以 `pak://11_em0162_00_055` 为例，以下参数可用于 `efx_compare`。
+
+```json
+{"name":"smoke","container":1,"frames":[6,24,48],"fluid":true,"scene":{"stable_slots":true},
+ "render":{"pitch":-8,"yaw":10,"position":[0.35,1,4]},"out":"smoke-ab",
+ "variants":[{"edits":[{"container":2,"item":"FluidParticleEmitter","values":{"densityScale":0}}]},
+             {"edits":[{"item":"FluidParticle2DSimulator","values":{"sourceDensityScale":0}}]},
+             {"edits":[{"item":"FluidParticle2DSimulator","values":{"sourceVelocityScale":0.5}}]}]}
+```
+
+本机三帧 A/A 的数值和像素差均为零。第 48 帧基准源图 218 格、结果 2,615 格。前两组都消去 4,272 个变化像素，只有第一组让源图也为空。第三组源图仍有 218 格，结果增至 18,176 格，与基准相差 25,328 个像素。
+
+本机 PAK 找到 49 个带目标的文件、59 条源轨和 45 条模拟器。默认相机前 60 帧每 15 帧采样，38 条模拟器有非零密度。`11_em0082_00_020` 平面位于 Z=10，相机移到 [0,1,80]。两条 `debuf_stench` 要让 DepthEmitter 看到地面，相机移到 [0,1,5]、俯仰 −10°。`11_em0159_00_001` 等待 60 帧才发射，采至第 95 帧。调整后同文件有源的 42 条均有非零密度和速度，所有采样均为有限数。`tests/efx/check_particle_fluid.py` 覆盖两级注入、Solo 成像、暂停、双源、移动网格和占据位。

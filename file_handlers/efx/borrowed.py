@@ -190,6 +190,13 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["device"]["terrain"] |= _TERRAIN.get(version, {})
         if version == 5571972:
             device = rules["device"]
+            rules["fluid"].update(
+                pack="natives/stm/systems/shader/gridfluid2d.sdf.250206176",
+                post_pack="natives/stm/systems/shader/vfx/vfxfluidparticleemitter.sdf.250206176",
+                particle_pack="natives/stm/systems/shader/vfx/coprocess/fluid2d/fluid2d.vsdf.250206180")
+            # The non-MacCormack density pass also reads the scale texture
+            # swapped by EmitDensity every frame.
+            rules["fluid"]["passes"]["element_only"]["made"] = True
             device["listener"] = {"item": "Listener",
                                   "pack": "natives/stm/systems/shader/vfx/coprocess/listenercoprocessor.vsdf.250206180"}
             device["unbuilt"].remove("Listener")

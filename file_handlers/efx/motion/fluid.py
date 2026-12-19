@@ -253,7 +253,7 @@ class FluidRun:
             for target in targets:
                 self.dispatch(name, dict.fromkeys(bindings, target), (*(side + 7 >> 3 for side in self.sizes[size]), 1))
 
-    def update(self, inputs: tuple, clock: dict) -> None:
+    def update(self, inputs: tuple, clock: dict, *, offset=(0, 0)) -> None:
         reset, iterations, dt, cell, plane, motion, emitters, files = inputs
         rules, args = self.rules, self.args
         args["cell"] = cell
@@ -263,23 +263,27 @@ class FluidRun:
             self.clear(rules["resets"])
         if dt < rules["least"]:
             return
-        given = {}
+        given, views = {}, {}
         for name, (path, rect, uv) in files.items():
             if (held := self.view(path)) is not None:
                 form, texture, size = held
-                self.textures[name] = form, texture
+                # MakeObstacle reads the external scene mask while writing
+                # the grid's internal obstacle field. Keep the views distinct.
+                key = f"external_{name}" if name in rules["sets"] else name
+                self.textures[key] = form, texture
+                views[name] = f"{key}.srv"
                 given[name] = {"flag": True, "rect": rect, "uv": uv,
                                "size": struct.unpack("<2I", struct.pack("<2f", *size))}
         self.plan.given(args, given)
         lists = {name: emitters if name == "emitters" else b"" for name in rules["lists"]}
-        blocks = constants(rules["block"], args, dt, plane, motion, (0, 0), tuple(
+        blocks = constants(rules["block"], args, dt, plane, motion, offset, tuple(
             len(lists[name]) // stride for name, (_binding, stride, _most) in rules["lists"].items()))
         self.buffers = {f"cb:{name}": self.held(data, 1) for name, data in blocks.items()} | {
             f"list:{name}": self.held(lists[name][:args[most] * stride].ljust(args[most] * stride, b"\0"), 0)
             for name, (_binding, stride, most) in rules["lists"].items()} | {"clock": clock}
-        externals = {"velocity": "velocity", "density": "density"} | {name: f"{name}.srv" for name in given} | (
+        externals = {"velocity": "velocity", "density": "density"} | views | (
             {"alpha": "alpha.uav"} if "alpha" in self.textures else {})
-        for pipeline, table, groups in self.plan.step(args | {"offset": 0}, iterations, externals, self.sizes):
+        for pipeline, table, groups in self.plan.step(args | {"offset": any(offset)}, iterations, externals, self.sizes):
             self.dispatch(pipeline, table, groups)
 
     def dispatch(self, name: str, table: dict, groups: tuple) -> None:
