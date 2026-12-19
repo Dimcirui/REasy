@@ -7,6 +7,23 @@ import numpy as np
 NONE = np.zeros((0, 3), np.float32)
 
 
+def strip_bounds(draws):
+    """Bounds from the CPU strip vertices. A ribbon can extend metres beyond its one live slot."""
+    for frame in draws:
+        for draw in frame:
+            # fastparticles.put_vertex stores the world anchor after the slot,
+            # then the signed offset used to extrude the two sides at byte 28.
+            # motion_trails instead supplies already separated points.
+            if not draw.indices or draw.stride not in (36, 48) or not draw.instances:
+                continue
+            count = len(draw.instances) // draw.stride
+            points = np.ndarray((count, 3), "<f4", draw.instances, 4, (draw.stride, 4))
+            radius = np.abs(np.ndarray((count, 1), "<f2", draw.instances, 28, (48, 2))) if draw.stride == 48 else 0
+            box = np.array([(points - radius).min(0), (points + radius).max(0)])
+            if np.isfinite(box).all():
+                yield box
+
+
 def shot(runs) -> list[tuple]:
     out = []
     for run in runs:

@@ -53,6 +53,17 @@ class SolidTests(unittest.TestCase):
             self.assertLess(original[0], original[2])
             self.assertGreater(edited[0], edited[2])
 
+    def test_ribbon_fit(self):
+        self.s.open("pak://11_evc1006_50_000_013", "x", summary=True)
+        with tempfile.TemporaryDirectory() as out:
+            r = self.s.render("x", [5, 9, 16], out, only=[44], yaw=20, pitch=-30, fit="all", size=(640, 360))
+        self.assertGreater(r["camera"]["extent"], 5)
+        for image in r["images"]:
+            self.assertEqual(image["particles"], 1)
+            self.assertGreater(image["pixels"]["pixels_off_border"], 0)
+            x, y, right, bottom = image["pixels"]["bounds"]
+            self.assertTrue(0 < x < right < 639 and 0 < y < bottom < 359)
+
 
 if __name__ == "__main__":
     unittest.main()

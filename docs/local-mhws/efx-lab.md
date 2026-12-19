@@ -11,6 +11,10 @@ REasy 解析和保存 `.efx.5571972`。播放时 `borrowed.lifted` 在副本上�
 .\.venv\Scripts\python.exe -B -X utf8 tests/efx/check_wilds_reference.py --case water --seed 17
 ```
 
+## 带状几何取景
+
+REasy Stage 的 Fit 与 MCP 的自动相机都会从 `fastparticles` 已生成的 CPU ribbon、trail 顶点提取范围。宽度在顶点程序里展开的 ribbon 还计入偏移量。原先粒子中心可能只移动几厘米，整条带子却延伸数米。例如 `11_evc1006_50_000_013` 第 44 号在帧 5/9/16、640×360、yaw 20、pitch −30、`fit="all"` 下不再贴着相机被裁掉。取景点与模拟统计分开，三个帧的粒子数仍为 1。手动指定 `position` 可固定近景。
+
 ## Wilds 粒子材质 SolidExp
 
 Wilds 的 `via.render.MaterialShadingType` 新增 `PrimitiveSolidMaterialExpensive`，值为 22。沿用 DD2 的 20、21 判断会把它当作透明粒子，尝试选择不存在的 `RibbonPerPixelLighting` 等程序。现在按实体粒子材质处理。`material.enableDrawInGBuffer` 打开时选择实际的 `RibbonGBuffer` 或 `Billboard3DGBuffer`，支持实例变体。关闭时走材质自己的前向程序，补齐可选颜色目标、蓝噪声和 SSSProfiles，外部 DPGI 关闭。`PrimitiveMaterial` 20 的 Chroma 程序仍走透明路径。该修正针对有 MDF 的粒子，不提供通用粒子光照图集。
