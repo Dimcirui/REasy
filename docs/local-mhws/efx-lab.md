@@ -338,3 +338,10 @@ Wilds 的 `SpawnListener` 读取来源轨的粒子结构，每颗来源粒子有
 - `actionType=2` 看出生位 2，延迟由每个来源计时，整个监听轨必须从第一帧开始接收。预览将 `spawnNum`、`intervalFrame` 和 `emitterDelayFrame` 的上下限转换为下限与跨度，`loopNum`、`spawnFrame` 本身就是下限与跨度。单粒子延迟 0 在第 0 帧响应，延迟 2 在第 3 帧响应。游戏写入这些范围、距离和相对变换的惯例仍待对照。
 - `actionType=3` 看上一次存活、本次死亡的转换。`11_em0082_00_005` 第 4 轨监听第 3 轨，第 55 帧第一次有请求，第 64 帧以后仍可 Solo 预览。
 - 支持 `reactionType=1`、非嵌套 GPU 来源与整数槽数比。32 个文件中 55 条监听轨，带斜俯视相机、稳定选槽测 100 帧，53 条 GPU 来源的通过绘制命令检查，39 条有粒子。另两条来源在 CPU，`11_evc0010_50_013` 第 5 轨与 `11_evc0014_50_001` 第 1 轨需要 CPU 碰撞事件，返回未支持原因。检查见 `tests/efx/check_listener.py`。
+
+## 波浪网格的位移和法线
+
+`TypeMesh.recalculateNormals` 同时要求网格带法线重算区。Wilds 的 `VFX_ExpensiveTransparent_Wave` 用 `PreTransformStaticVFXCS` 读取世界矩阵、`UserMaterial` 和替换后的 `DisplacementMap`。预变形和重算法线使用当前帧与前一帧两份位置，绘制走 `ForwardPreTransformVfx`。普通 `ForwardStaticVfx` 自己就会算位移。系统法线程序指定 `computeskinning.sdf.250206176`，避免 PAK 中另一版同名文件的歧义。
+
+- 作用范围为单粒子、非实例化、无实例参数行、着色类型 16 的静态网格。仍禁用依赖场景的 DPGI。没有推断多粒子共享目的顶点缓冲的调度。
+- `11_em0157_00_100` 第 3 轨，固定机位，打开棋盘底，`efx_compare` 取第 5、15、32 帧。重复组均为 0 像素差。`DisplacementMap` 换 `systems/rendering/NullBlack.tex` 后分别改变 0、18,971、23,170 像素。改 `WaveControl` 为 `[0.5,0,0,0]` 后改变 0、24,559、28,459 像素。关法线重算则第 5 帧已能看到差异。颜色、光照和位移幅度尚未做游戏实拍校验。`11_evc0019_50_074` 第 24 轨要等到第 30 帧才发射。见 `tests/efx/check_wave.py`。

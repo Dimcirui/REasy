@@ -95,8 +95,9 @@ def mesh_surface(source, draw, files: dict) -> tuple | str:
             "MaterialPreview", "The effect mesh {path} or its material was not found."), {"path": draw.mesh}))
     precalc = source.rule["mesh"]["precalc"]
     chains = pretransform_catalog_for(mmtr_profile_for_game(source.game)) if mesh.header.normal_recalc_offset else None
+    versions = source.rule["mesh"]["normals"].get("files", {})
     for path in (precalc["white"], precalc["black"], *((chains.calculate.file, chains.write.file) if chains else ())):
-        if path not in files and (found := source.resolve(path)) is not None:
+        if path not in files and (found := source.resolve(versions.get(path, path))) is not None:
             files[path] = found[1]
     return mesh, surface
 
@@ -297,8 +298,8 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         if not 0 <= draw.part < len(groups):
             return {(-1, False): []}
         before: list[int] = []
-        tables = self._tables(kind, draw, name, which, {texture.texture_type: texture.texture_path
-                                                        for texture in surface.textures}, contracts, before)
+        textures = {texture.texture_type: texture.texture_path for texture in surface.textures}
+        tables = self._tables(kind, draw, name, which, textures, contracts, before)
         if not which:
             self._reaches[kind] = [(resource.name, reach) for role, contract in contracts.items()
                                    for resource in contract.resources
@@ -323,7 +324,7 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         if stencil == "mesh":
             stencil = drawing_rules(lit.scene.profile).stencil_reference(
                 MESH_COMPONENT, frozendict(), ((surface.material_flags, surface.flag_version),))
-        computes, destination, count = self._computed(kind, mesh, document, surface.mmtr_path) \
+        computes, destination, count = self._computed(kind, mesh, document, surface.mmtr_path, textures) \
             if draw.ring >= 0 and not which else ({(-1, False): []}, None, 0)
         drawn, trailed = {}, draw.run is not None and self.rule["gpu_mesh"]["trail"] in draw.run.mesh["fields"]
         for ring in {ring for ring, _previous in computes}:
@@ -374,7 +375,7 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
                 for entry in geometry["vertex_buffers"]]}
         return self._trails[key]
 
-    def _computed(self, kind: tuple, mesh, document, path: str) -> tuple[dict, int, int]:
+    def _computed(self, kind: tuple, mesh, document, path: str, textures: Mapping[str, str]) -> tuple[dict, int, int]:
         if kind in self._computes:
             return self._computes[kind]
         lit, rule = self.lit, self.rule["mesh"]["normals"]
@@ -400,26 +401,29 @@ class MeshEffectDraws(EffectPhase, LitFrames, DeviceReplays):
         shader, made = bytes(program.shader("compute").payload), {}
         for ring in range(rule["ring"]):
             skins: list[int] = []
-            skin = partial(self._skin, kind, shader, contract, owner, False, skins)
+            before: list[int] = []
+            skin = partial(self._skin, kind, shader, contract, owner, textures, before)
+            current = partial(skin, False, skins)
             deformation = Deformation(level, catalog, enabled, swapped=bool(ring), master=rule["program"])
             if ring:
-                steps = chains.made(owner, deformation, skin)
+                steps = chains.made(owner, deformation, current)
             else:
-                chains.add(owner, deformation, skin, lambda _contract, _resource: None)
+                chains.add(owner, deformation, current, lambda _contract, _resource: None)
                 steps = chains.steps(owner)
-            fills = [self._skin(kind, shader, contract, owner, True, [], step, chains.held(owner)) for step in
+            fills = [skin(True, [], step, chains.held(owner)) for step in
                      Deformation(level, catalog, enabled, swapped=not ring, master=rule["program"]).steps()
                      if step.material is not None]
             at = steps.index(skins[-1]) + 1
-            made[ring, False], made[ring, True] = steps, [*steps[:at], *fills, *steps[at:]]
+            made[ring, False] = [*before, *steps]
+            made[ring, True] = [*before, *steps[:at], *fills, *steps[at:]]
         self._computes[kind] = made, chains.destination(owner), level.vertex_count
         return self._computes[kind]
 
-    def _skin(self, kind: tuple, shader: bytes, contract, owner: int, previous: bool, skins: list[int], step,
-              held: Mapping[str, int]) -> int:
+    def _skin(self, kind: tuple, shader: bytes, contract, owner: int, textures: Mapping[str, str], before: list[int],
+              previous: bool, skins: list[int], step, held: Mapping[str, int]) -> int:
         constants = self._chains.constants(owner, step) | {"cBuildPrev": np.array([previous], "<u4")}
-        tables = self._tables(kind, self._current()[kind], step.program, "normals", {}, {"compute": contract}, [],
-                              (step, held, constants))
+        tables = self._tables(kind, self._current()[kind], step.program, "normals", textures, {"compute": contract},
+                              before, (step, held, constants))
         skins.append(dispatch_compute(self.lit.device.scene, shader, tables, (step.groups, 1, 1), step.program))
         return skins[-1]
 

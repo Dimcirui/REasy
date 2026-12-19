@@ -133,6 +133,7 @@ def own_packs(version: int, rules: dict | None) -> dict | None:
         rules["draw"]["mesh"]["bindings"] |= dict.fromkeys(_MESH_SCENE.get(version, ()), "none")
         if version == 5571972:
             _wilds_forward(rules["draw"])
+            _wilds_normals(rules["draw"]["mesh"])
             _wilds_ribbons(rules["draw"])
             _wilds_post(rules)
             rules["apart"].append("Listener")
@@ -272,11 +273,28 @@ def _wilds_ribbons(draw: dict) -> None:
             entry[1] = ["all", entry[1], ["not", plain]]
 
 
+def _wilds_normals(mesh: dict) -> None:
+    # Wave's PreTransformStaticVFXCS consumes UserMaterial and InstanceWorldInfo.
+    # ForwardStaticVfx would apply the displacement a second time.
+    normals = mesh["normals"]
+    normals["files"] = {"systems/shader/computeskinning.sdf": "systems/shader/computeskinning.sdf.250206176"}
+    wave = ["all", ["in", mesh["shading"], [16]], normals["test"][1],
+            ["not", ["field", "usePrimitiveMeshInstances"]]]
+    mesh["slots"]["transparent"]["unlit"].insert(0, [wave, 7])
+    mesh["pipelines"]["16"]["7"] = {
+        flags: [name.replace("ForwardStatic", "ForwardPreTransform") for name in names]
+        for flags, names in mesh["pipelines"]["16"]["0"].items()}
+    for row in mesh["refused"]:
+        if row[2] in ("recomputed normals in the transparent layer", "recomputed normals without instance rows"):
+            row[1] = ["all", row[1], ["not", wave]]
+
+
 def _wilds_forward(draw: dict) -> None:
     # MaterialShadingType.Forward (17), e.g. VFX_RoughTransparent_D. The CPU
     # stage table already assigns it to segment 8, just after the colour copy.
     mesh, gpu = draw["mesh"], draw["gpu_mesh"]
     mesh["bindings"].update(DPGIForwardCB="zero", DPGIGIDSRV3="none", DPGIGISSRV3="none",
+                            DPGITransCB="zero", DPGITransGIDSRV="none",
                             SolidGBufferNormalRoughnessSRV="normals", BlurredSolid="copy", RE_SceneColorTex="copy")
     mesh["segments"]["transparent"]["8"] = gpu["segments"]["transparent"]["8"] = "forward"
     mesh["own_depth"] = [8]
