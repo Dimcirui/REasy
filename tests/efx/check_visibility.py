@@ -49,7 +49,9 @@ class VisibilityTests(unittest.TestCase):
                 self.s.trace("x", 7, [0], **bad)
         self.assertNotIn("visibility", self.s.trace("x", 7, [0])["samples"][0])
         for tool in ("efx_trace", "efx_compare"):
-            self.assertEqual(TOOLS[tool][2]["properties"]["visibility"]["type"], "boolean")
+            flags, options = TOOLS[tool][2]["properties"]["visibility"]["oneOf"]
+            self.assertEqual(flags["type"], "boolean")
+            self.assertEqual(set(options["properties"]), {"triangle_depth", "ground_depth", "taps", "temporal_sample"})
 
     def test_stdio(self):
         self.stock.load(self.stock.named("11_hit_blow_000"))

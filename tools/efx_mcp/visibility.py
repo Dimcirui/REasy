@@ -27,6 +27,9 @@ _FIELDS = {
     "pt_rate": ("cbPtFadeAlphaRate", "fadeEmitterAlphaRate"),
     "start": ("cbPtFadeinStart", "fadeEmitterFadeinStart"),
     "end": ("cbPtFadeinEnd", "fadeEmitterFadeinEnd"),
+    "offset": ("cbOcclusionSphereOffset", "occlusionSphereOffset"),
+    "radius": ("cbOcclusionSphereRadius", "occlusionSphereRadius"),
+    "minimum": ("cbOcclusionSizeRate", "occlusionSizeRate"),
 }
 
 
@@ -97,7 +100,7 @@ def _angles(camera, point, c):
                 angle_blend=blend[c["blend"]])
 
 
-def _sample(particle, camera, viewport, size, c, instances):
+def _sample(particle, camera, viewport, size, c, instances, occlusion):
     point = np.asarray(particle["world"], np.float64)
     if not np.isfinite(point).all():
         return dict(slot=particle["slot"], unavailable="non-finite world position")
@@ -109,6 +112,12 @@ def _sample(particle, camera, viewport, size, c, instances):
     combined = depth * angles["angle_blend"]
     result = dict(slot=particle["slot"], w=w, pixel=pixel, inside=inside, depth_alpha=depth,
                   scale=_scale(w, c["limits"], c["scale"]), **angles, combined=combined)
+    if occlusion is not None:
+        taps = result["occlusion"] = occlusion.sample(x, y, w, c["offset"], c["radius"], c["minimum"],
+                                                       instances is None)
+        if "alpha" in taps:
+            combined *= taps["alpha"]
+            result["estimated_scale"] = result["scale"] * taps["scale"]
     # CPU packing applies life, vanish and alphaRate to the raw color
     # before quantization. Read the resulting byte and the actual sort order.
     if instances is not None:
@@ -121,12 +130,28 @@ def _sample(particle, camera, viewport, size, c, instances):
     return result
 
 
-def inspect_centers(track, emitter, draws, particles, setup, rule):
+def color_inputs(effect, index):
+    from file_handlers.efx.playback.parameters import describe
+    # Report known dependencies, not a claim that any particular input
+    # caused the zero. Other color modifiers can change the same byte.
+    return [dict(name=p["name"], kind=p["kind"], default=p["default"], item=r["type"], slot=r["slot"])
+            for p in describe(effect)["parameters"] for r in p["readers"]
+            if r["scope"] == "$root" and r["container"] == index
+            and ("color" in r["slot"].lower() or "alpha" in r["slot"].lower())]
+
+
+def inspect_centers(track, emitter, draws, particles, setup, rule, options, drawn=None):
     types = {t.type for t in track.container.items}
     if not types.intersection(("TypeGpuBillboard", "TypeBillboard3D")):
         return dict(unavailable="requires TypeBillboard3D or TypeGpuBillboard")
     if emitter is None or not any(not draw.nested for draw, _ in draws):
-        return dict(unavailable="no direct draw this frame")
+        result = dict(unavailable="no direct draw this frame")
+        if "TypeBillboard3D" in types:
+            zeros = [p["slot"] for p in particles if p["alive"] and
+                     (color := p.get("record", {}).get("color")) is not None and color[3] == 0]
+            if zeros:
+                result["zero_color_slots"] = zeros
+        return result
     gpu = "TypeGpuBillboard" in types
     names = {key: pair[int(gpu)] for key, pair in _FIELDS.items()}
     packet = read_constants(emitter, draws, set(names.values()))
@@ -139,6 +164,15 @@ def inspect_centers(track, emitter, draws, particles, setup, rule):
         c[key] = data[0] if len(data) == 1 else data
     c["blend"] = (c["blend"] >> (29 if gpu else 22)) & 3
     view, camera = setup["view"], setup["camera"][3, :3].astype(np.float64)
+    if drawn is not None:
+        from file_handlers.engine_math import camera_world
+        from file_handlers.mmtr.engine_buffers import Camera
+        view = Camera(np.asarray(drawn["view"]), tuple(drawn["scale"]), drawn["near"], drawn["far"],
+                      tuple(drawn["size"]), tuple(drawn["jitter"]))
+        camera = camera_world(view.view)[3, :3].astype(np.float64)
+    elif "temporal_sample" in options:
+        from file_handlers.mmtr.temporal import jittered
+        view = jittered(view, options["temporal_sample"])
     viewport = view.view_matrix().T @ view.projection()
     instances = None
     if not gpu:
@@ -148,12 +182,20 @@ def inspect_centers(track, emitter, draws, particles, setup, rule):
         words = np.frombuffer(data, "<u4").reshape(-1, rule["stride"] // 4)
         instances = {int(r[0]): (i, int(r[4]) >> 24) for i, r in enumerate(words)}
         source.update(instances=len(words), vertices_per_instance=draw.vertices)
-    slots = [_sample(p, camera, viewport, view.size, c, instances) for p in particles if p["alive"]]
-    result = dict(basis="particle center", source=source, angle_target="particle" if c["flags"] & 1 else "emitter",
+    occlusion = None
+    if c["radius"] > 0:
+        from .occlusion import DepthSamples
+        occlusion = DepthSamples(setup, options, camera, view)
+    slots = [_sample(p, camera, viewport, view.size, c, instances, occlusion) for p in particles if p["alive"]]
+    result = dict(basis="particle center", source=source, draw_camera=drawn is not None,
+                  size=view.size, jitter=view.jitter, angle_target="particle" if c["flags"] & 1 else "emitter",
                   inverse=bool(c["flags"] & 2), both_dirs=bool(c["flags"] & 4), blend=c["blend"],
                   angle_enable=c["enable"], emitter_enable=c["pt_enable"], depth=c["depth"],
                   occlusion_requested="FadeByOcclusion" in types, expanded_depth=gpu,
                   samples=slots, positive=sum(q.get("combined", 0) > 0 for q in slots))
+    if occlusion is not None:
+        result["occlusion"] = dict(radius=c["radius"], offset=c["offset"][:2], minimum=c["minimum"],
+                                   applies_minimum=not gpu, **options)
     if slots and all("estimated_alpha" in q for q in slots):
         result["positive_alpha"] = sum(q["estimated_alpha"] > 0 for q in slots)
     return result

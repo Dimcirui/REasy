@@ -163,6 +163,9 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
     index = held.document.effect.emitters.index(target)
     directory = Path(out).resolve() if out else None
     scene, render = scene or {}, dict(render or {})
+    if visibility is not False:
+        from .occlusion import settings
+        visibility = settings(visibility, render if out else None)
     size = (render.pop("width", 640), render.pop("height", 360))
     if "only" in render and not isinstance(render["only"], list):
         raise AgentError("render.only requires a list of emitters")
@@ -219,7 +222,8 @@ def compared(session, name, which, frames, variants, sample=0, scene=None, actio
             trace = session.trace(key, index, frames, sample=sample, scene=environment, actions=actions,
                                   slots=slots, limit=limit, fields=["*"], materials=True, statistics=True,
                                   constants=constants, ribbons=ribbons, fluid=fluid, gpu_items=gpu_items,
-                                  expressions=expressions, instances=instances, children=children, visibility=visibility)
+                                  expressions=expressions, instances=instances, children=children, visibility=visibility,
+                                  _draw_cameras={n: im["draw_camera"] for n, im in images.items() if "draw_camera" in im})
             if "child_tracks" in trace:
                 row["child_tracks"] = trace["child_tracks"]
             if gpu_items:

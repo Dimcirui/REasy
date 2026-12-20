@@ -534,7 +534,14 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
         box[0] = _framed(source, size)
         if not box[0].save(path):
             raise OSError(f"cannot save {path}")
+        # Keep the input camera suitable for a second render. Report the
+        # actual last subframe projection (shake and jitter) separately.
+        drawn = getattr(frame_state, "draw_camera", None)
+        projection = {} if drawn is None else dict(draw_camera=dict(
+            view=np.asarray(drawn.view).tolist(), size=list(drawn.size), scale=list(drawn.scale),
+            near=float(drawn.near), far=float(drawn.far), jitter=list(drawn.jitter)))
         saved.append({"frame": frame, "path": path, "size": [box[0].width(), box[0].height()],
+                      **projection,
                       "camera": {"yaw": float(camera.yaw), "pitch": float(camera.pitch),
                                  "position": np.asarray(camera.pos).tolist()},
                       "particles": int(len(_points(timeline, [frame]))),

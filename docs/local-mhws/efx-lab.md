@@ -1020,7 +1020,7 @@ Wilds 的 `PtVortexelPhysics.interactParticle` 会在同一条 GPU 轨道上启�
 - `samples[].visibility` 从该帧绘制常量读取表达式处理后的值。`depth` 为近起、近止、远起、远止。`samples` 中每项有 `slot`、中心裁剪坐标 `w`、左上原点的 `pixel`、中心是否在视锥内、`depth_alpha` 和 `scale`。深度按 w 计算，离轴时与相机到粒子的直线距离不同。
 - `angle_score` 是从目标指向相机的单位向量与锥轴的点积，双向取绝对值。`emitter_score` 是发射器到相机和到粒子两个方向的点积。无方向时为 null。`angle_alpha` 和 `emitter_alpha` 分别应用锥角、过渡区、最低 alpha、反转或近距离恢复及启用系数。`blend` 取 0、1 时按 (alpha+1)×启用系数选较大、较小的分支，取 2 时相乘，3 时为 1。`combined` 为 `angle_blend` 乘深度因子。`positive` 只统计已采样的活槽。
 - `input_alpha` 在 CPU 取按相机排序后的实例字节，含生命期与消失倍率，`instance` 是该次绘制中的序号，未提交的槽位为 null。GPU 使用 `record.color`，手动排除该字段就不估算 alpha。`estimated_alpha` 为输入值乘 `combined`，`positive_alpha` 统计其中大于零的槽位。`11_guide_006` #1 第 16 帧槽 0 的原始颜色 alpha 为 255，打包后为 76，实际读回 0.298039。`11_guide_005` #1 第 2 帧有 30 个活粒子通过淡化，只有 20 个输入颜色非零。
-- 估算使用未震动的相机和粒子中心，未包含遮挡采样、贴图、材质、额外顶点修正及像素测试。GPU 的 `expanded_depth=true` 提醒实际程序可按展开后的顶点深度处理，`occlusion_requested` 表示有遮挡属性。要确认输出请同时开 `vertex_samples`。
+- 估算使用粒子中心。单独 trace 用场景相机，带渲染的比较用最后一次实际绘制相机。静态遮挡见下节，未包含贴图、材质、额外顶点修正及像素测试。GPU 的 `expanded_depth=true` 提醒实际程序可按展开后的顶点深度处理，`occlusion_requested` 表示有遮挡属性。要确认输出请同时开 `vertex_samples`。
 
 按上一节机位和样本验证 7 个文件。3 组淡化示例各取两帧，另测 `11_guide_300` #7（6、10 帧）、`11_em0001_00_506` #16（14、18 帧）、`11_guide_005` #1（2、6 帧）、`11_guide_006` #1（14、16 帧）。两条缩放测试把自动缩放关掉，近端设 9 到 11，远端 100 到 120，再把 `nearScale` 从 1 改成 2。同一组顶点的横纵跨度均翻倍。基线与两个编辑分支共 42 次绘制、4458 个采样槽、35100 个输出顶点。按本批 CPU 每实例 18、GPU 每实例 6 个输出顶点换算，正 alpha 数量一致，alpha 峰值最大绝对差约 1.31e−7。`11_em0001_00_506` 的 6 次均到 3072 上限，只比较采样范围。14 次未编辑重跑无变化。见 `tests/efx/check_visibility.py`。
 
@@ -1038,3 +1038,15 @@ Stage → Scene → Comparison → **Collision triangle depth**，或者给 `efx
 ```
 
 打开 `11_em0100_51_103`。整面墙两帧均无有效顶点。半面墙下，`FadeByOcclusion` 的顶点 alpha 分别保留 14/25、12/25。`minSize=0.2`，横纵跨度相对无遮挡变为 0.648、0.584。换成 `11_hit_blow_000` #7 第 8 帧，整面墙挡住 18540 个变化像素，90 个正 w 顶点的输出完全不变。换成 `11_em5001_10_000` #6 加 `scene.radial_blur` 和 `render.checkerboard`，第 1、6 帧整面墙把 GPU `compute_alpha` 从 1 降到 0，半面墙时仍为 1。上述三例把整面墙移到 z=−4 都恢复原图。另测 `11_evc0043_50_021` #0，GPU 第 8 帧正 w 顶点从 72 降到 0，半面墙为 42，z=−4 为 66。该例有粒子在墙后，原始像素很暗，顶点读回更容易判断。见 `tests/efx/check_triangle_depth.py`。
+
+### 查看 25 个遮挡采样点
+
+把上例的 `visibility` 换成 `{"taps":true}`。在 `samples[].visibility.samples[].occlusion` 里读 `visible`、`blocked`、`alpha`、`scale` 和可选的 `taps`。位置按三圈从外到内，最后一个是中心。`blocked` 按屏外、解析地面、静态三角面和雷电目标面分类，重叠时只记第一种命中。独立 `efx_trace` 可传 `"visibility":{"triangle_depth":true,"ground_depth":true,"taps":true,"temporal_sample":7}`，配合 `scene.camera` 指定机位和尺寸。默认不开两个深度输入，不加抗锯齿偏移。显式 `temporal_sample` 接受 0 到 7。带渲染的比较从 `render` 取两个深度开关，用本次 `images[].draw_camera` 的实际视图、尺寸、投影和抖动，包含镜头震动。`images[].camera` 保持原始机位，用于复现。着色器读回只代表最后一次绘制，最终 PNG 会受多个抗锯齿采样影响。
+
+`combined` 仍只含深度与角度。`estimated_alpha` 再乘输入 alpha 和遮挡剩余比例。带遮挡时 `estimated_scale` 含深度缩放和遮挡尺寸修正。`scale` 单独表示深度缩放。遮挡计算按原程序的三圈半径和旋转角度重建采样点，纹素取整后按像素中心向场景发射线。范围仅含显式平面和静态碰撞面，未涵盖游戏中的其他物体、额外深度 pass、低分辨率深度副本及光栅化精度边界。半径为 0 时关闭整段采样。
+
+- `11_em0100_51_200` #3，沿用上面的半墙。第 1 帧居中投影有 14、5 点可见，640×360 的最后一次采样横向移动 0.4375 像素，变成 15、6，对应两个实际输出 alpha 0.60 和 0.24。宽度改为 1280，输出变回 0.56 和 0.20。单独比较时保留相同分辨率和抗锯齿采样。
+- `11_em0100_51_103` #5 第 8 帧，半墙下保持 12/25 可见，`FadeByOcclusion.minSize` 从 0 改到 1，横纵跨度由 48% 变为 100%，alpha 不变。`offset.x` 改为 +0.3 或 −0.3 分别剩 18、5 点。`11_evc0043_50_021` #0 把墙右边移到 x=2.126，首个槽有 13/25 可见，改偏移分别剩 22、4 点。该 GPU `BillboardShader` 的 `occlusionSizeRate` 常量随 `minSize` 变化，顶点跨度、alpha 和像素均不变。对其他程序不能直接类推。
+- `11_pl_guidecage_000` 和 `11_gm150_002_00` 的第 3 轨都有粒子存活且原始颜色 alpha 为零。`visibility.zero_color_slots` 标出已采样的这些槽，`color_inputs` 按表达式引用列出可查的外部参数。此处 `blendType.colorAlpha` 读取范围参数 `Darkness`，设 `scene.parameters={"Darkness":1.0}` 两条轨道均有输出。引用关系本身不证明因果，建议用单变量比较核实。
+
+复测用本机 14 个原文件带 `FadeByOcclusion` 的全部 44 条顶层 `TypeBillboard3D` 或 `TypeGpuBillboard`，第 1、8、19、34、60 帧。机位 [0,0,7]，yaw、pitch 为 0，640×360，`ground=null`，半墙用 `triangles`，样本 0，`stable_slots=true`，仅上面两条 `dark0` 另设 `Darkness=1.0`。220 个轨道时点中 155 次有可采的主绘制，合计 590 个槽、10632 个顶点。216 个槽部分遮挡。按每个程序的输出顶点数换算，估算正 alpha 数与实测有效正 w 数逐次一致，峰值 alpha 最大绝对差 1.16e−7 以内。`11_em0166_00_201` #61 在相机背面，两次提交均被消隐。单独移到 [0,0,25]、墙面 z=17 后，第 34、60 帧分别有 12 和 126 个有效顶点，估算仍一致。至此每条轨都至少有一次正 w 输出。此检查不含另 5 条嵌入式 CPU 广告牌或 16 条条带和网格，也不代表实机画面吻合。回归脚本见 `tests/efx/check_occlusion.py`，含抗锯齿边缘采样、地面、偏移、GPU 尺寸和颜色参数。

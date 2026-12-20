@@ -267,11 +267,16 @@ TOOLS = {
                                                         "For example TypeNoDraw.color or Attractor.offset. "
                                                         "Includes fields selected by expressions before particle draws."},
                            "materials": {"type": "boolean", "description": "Include raw material override lanes."},
-                           "visibility": {"type": "boolean", "description":
-                                          "Wilds CPU/GPU billboard centers. Estimate depth, scale and both angle "
-                                          "fades from draw constants for the sampled slots. Excludes occlusion, "
-                                          "vertex expansion, material and camera shake. Estimated alpha uses "
-                                          "CPU packed instances or GPU record.color when available. Needs a camera."},
+                           "visibility": {"oneOf": [{"type": "boolean"}, _schema({
+                               "triangle_depth": {"type": "boolean"}, "ground_depth": {"type": "boolean"},
+                               "taps": {"type": "boolean"},
+                               "temporal_sample": {"type": "integer", "minimum": 0, "maximum": 7}}, [])],
+                               "description":
+                               "Wilds CPU/GPU billboard centers. Estimate depth, scale, angle and static occlusion "
+                               "fades. Use taps to show all 25 samples. With out, use actual final draw camera and "
+                               "render depth options. Otherwise temporal_sample selects an optional jitter. "
+                               "Excludes vertex expansion and material. Estimated alpha uses CPU packed "
+                               "instances or GPU record.color. Needs a camera."},
                            "constants": {"type": "array", "items": {"type": "string"},
                                          "description": "Named values or ['*'] from the first direct Stage draw "
                                                         "at each frame. Read both float and unsigned bit patterns "

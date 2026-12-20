@@ -231,6 +231,7 @@ class SceneLitFrame:
     drawn: bool
     failures: Mapping[int, Exception]
     missing_textures: tuple[str, ...]
+    draw_camera: Camera | None = field(default=None, kw_only=True, compare=False, repr=False)
     pickable: ScenePickable | None = field(default=None, kw_only=True)
     settling: bool = field(default=False, kw_only=True)
     stepped: Stepped | None = field(default=None, kw_only=True)
@@ -970,6 +971,7 @@ class SceneLitDrawer(LitDrawer):
             return SceneLitFrame(source_view, False, failures, ())
         self._looked = self._looking(view, camera)
         return SceneLitFrame(source_view, True, failures, drawn[0].missing_textures, pickable=self._scenes.pickable(),
+                             draw_camera=drawn[0].camera,
                              settling=self._settling or drawn[0].streaming
                              or not _same_look(self._filled, self._looked),
                              stepped=None if drawn[3] is None else drawn[3].chain.stepped,

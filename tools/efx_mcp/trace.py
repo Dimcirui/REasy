@@ -167,7 +167,8 @@ class GridTrace:
 
 def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=None, scene=None,
            actions=None, check_draws=True, materials=False, statistics=False, ribbons=False, constants=None,
-           fluid=False, gpu_items=None, expressions=None, instances=None, children=None, visibility=False):
+           fluid=False, gpu_items=None, expressions=None, instances=None, children=None, visibility=False,
+           _draw_cameras=None):
     frames = frame_numbers(frames)
     wanted = set(frames)
     if slots is not None and (not slots or any(type(i) is not int or i < 0 for i in slots)):
@@ -196,7 +197,9 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
         validate_fields(fields)
     cpu_fields = CPU if fields is None else fields
     setup, environment = inputs(document.effect.version, scene)
-    if type(visibility) is not bool or visibility and (
+    from .occlusion import settings
+    visibility = settings(visibility)
+    if visibility and (
             document.effect.version != 5571972 or not check_draws or setup["view"] is None):
         raise AgentError("visibility requires a Wilds effect, check_draws and a camera")
     result, readbacks, ticks = {}, {}, {}
@@ -344,6 +347,7 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
     made = timeline(document, host, frames[-1] + 1, sample, actions, packs=check_draws, observe=record,
                     prepared=prepare, **setup)
     track = next(t for t in made.tracks if t.index == index)
+    color_inputs = None
     if evaluations is not None:
         if emitter is None:
             evaluations.bind(None)
@@ -436,9 +440,14 @@ def traced(document, host, index, frames, sample=0, slots=None, limit=4, fields=
             if constants and emitter is not None:
                 row.update(read_constants(emitter, draws, set(constants)))
             if visibility:
-                from .visibility import inspect_centers
+                from .visibility import color_inputs as readers, inspect_centers
                 row["visibility"] = inspect_centers(track, emitter, draws, row["particles"], setup,
-                                                    made.packs.rule if made.packs is not None else None)
+                                                    made.packs.rule if made.packs is not None else None, visibility,
+                                                    (_draw_cameras or {}).get(now))
+                if "zero_color_slots" in row["visibility"]:
+                    if color_inputs is None:
+                        color_inputs = readers(document.effect, index)
+                    row["visibility"]["color_inputs"] = color_inputs
     if descendants is not None and root is None:
         descendants.bind(track)
     return dict(index=index, name=track.container.name, sample=sample, scene=environment, capacity=capacity,
