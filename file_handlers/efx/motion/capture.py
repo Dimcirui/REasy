@@ -100,4 +100,11 @@ def resolved(shots: list[list[tuple]]) -> list[list[tuple]]:
 def locus(motion) -> np.ndarray:
     rule = motion.rules["locus"]
     made = motion.engine.locus(motion.keys.index(rule["step"]), rule["count"], motion.seeds.seed, motion.seeds.state)
-    return np.zeros((1, 3), np.float32) if made is None else np.frombuffer(made, np.float32).reshape(-1, 3)
+    # Some emitter shapes yield non-finite helper samples even when live particles
+    # are valid. Keep them out of both Stage fitting and the Marks overlay.
+    if made is not None:
+        points = np.frombuffer(made, np.float32).reshape(-1, 3)
+        valid = np.isfinite(points).all(axis=1)
+        if valid.any():
+            return points if valid.all() else points[valid]
+    return np.zeros((1, 3), np.float32)

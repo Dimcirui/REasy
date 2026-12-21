@@ -480,6 +480,7 @@ def _drawn(app, stage, panel, frames, out, size, yaw, pitch, fit, sample, marker
                                 state.world))
         if boxes:
             points = np.concatenate([points, *boxes])
+        points = points[np.isfinite(points).all(axis=1)]
         if not len(points):
             return
         low, high = points.min(axis=0), points.max(axis=0)

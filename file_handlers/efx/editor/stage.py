@@ -802,6 +802,9 @@ class StagePanel(QWidget):
             points.extend(bounds(timeline.point_lights, self.state.world))
         if points:
             points = np.concatenate(points).astype(np.float64)
+            points = points[np.isfinite(points).all(axis=1)]
+            if not len(points):
+                return
             low, high = points.min(axis=0), points.max(axis=0)
             spare = max(_ROOM - float((high - low).max()), 0.0) / 2
             self.mark = (float((high - low).max()) + 2 * spare) * _MARK

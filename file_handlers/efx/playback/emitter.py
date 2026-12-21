@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isfinite
 
 lazy import numpy as np
 
@@ -125,6 +126,17 @@ def slots(items: dict[str, dict], rules: dict) -> int:
     return member(items["Spawn"], rules["spawn"]["slots"])
 
 
+def preview_ranges(items):
+    """Repair non-finite shape ranges only in the inputs to the preview."""
+    shape = items.get("EmitterShape3D", {})
+    invalid = {key: 0.0 for key in ("rangeX.s", "rangeX.r", "rangeY.s", "rangeY.r", "rangeZ.s", "rangeZ.r")
+               if key in shape and not isfinite(shape[key])}
+    if not invalid:
+        return items, None
+    return (items | {"EmitterShape3D": shape | invalid},
+            "EmitterShape3D: non-finite " + ", ".join(invalid) + " previewed as zero")
+
+
 class Emitter:
     def __init__(self, items: dict[str, dict], rules: dict, source: Generator, count: int, player: int = 0,
                  externs: dict | None = None, values: dict | None = None, index: int = 0, uvs: UvsFile | None = None,
@@ -132,6 +144,9 @@ class Emitter:
                  motion=None, lanes: dict | None = None, referenced: dict[str, dict] | None = None,
                  started: bool = False, setup: dict | None = None):
         self.source, options, self.flat, self.stepped = source, rules["options"], flat, False
+        range_note = None
+        if rules["formula"].get("effect_version") == 5571972:
+            items, range_note = preview_ranges(items)
         self.legacy, self.by_slot = options["LegacyMode2018"], "by_slot" in rules["life"]
         states = rules["life"]["states"]
         self.states, self.counted = States(**states), rules["life"]["counted"]
@@ -227,6 +242,8 @@ class Emitter:
         self.slotless, self.lasting = not slots(items, rules), any(name in items for name in rules["draws"]["lasting"])
         self._fitted(items, rules, motion, tables, readings, setup, uvs, started, flat, seen, referenced,
                      patterns, solved)
+        if range_note:
+            self.approximations.append(range_note)
 
     def cloud_at(self, now):
         self.spawn.point_frame = now
